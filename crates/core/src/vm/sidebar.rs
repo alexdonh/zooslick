@@ -1,0 +1,477 @@
+use std::collections::HashMap;
+
+use url::Url;
+use zoolip_api::Channel;
+
+use super::{ListDiff, diff::Listener, person};
+use crate::{
+    Core, Result,
+    store::{Count, Counts, Store},
+};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SidebarRow {
+    /// The rows up to the next section belong to it. Empty sections are left out.
+    Section(Section),
+    Channel(ChannelRow),
+    Dm(DmRow),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Section {
+    /// Pinned channels.
+    Starred,
+    Folder {
+        id: u64,
+        name: String,
+    },
+    /// All others.
+    Channels,
+    Dms,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChannelRow {
+    pub id: u64,
+    pub name: String,
+    pub is_private: bool,
+    /// We are in it.
+    pub is_joined: bool,
+    pub is_muted: bool,
+    /// Not counting what is muted.
+    pub unread: u32,
+    pub mentions: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DmRow {
+    /// Everyone but us; empty for messages to self.
+    pub user_ids: Vec<u64>,
+    /// The name, or all names.
+    pub name: String,
+    /// Only for one person.
+    pub avatar_url: Option<String>,
+    pub is_bot: bool,
+    pub unread: u32,
+    pub mentions: u32,
+}
+
+impl Core {
+    /// Reports the rows as soon as they are known, then every change. Ends when the account is
+    /// disconnected or connected again.
+    pub fn sidebar(
+        &self,
+        account_id: i64,
+    ) -> Result<async_channel::Receiver<Vec<ListDiff<SidebarRow>>>> {
+        self.with_live(account_id, |live| {
+            let (listener, updates) = Listener::new();
+            live.sidebars.push(listener);
+            Ok(updates)
+        })
+    }
+}
+
+#[derive(PartialEq, Eq, Hash)]
+pub(crate) enum Key {
+    /// Folders come after the fixed ones.
+    Section(u8, u64),
+    Channel(u64),
+    Dm(Vec<u64>),
+}
+
+impl SidebarRow {
+    pub(crate) fn key(&self) -> Key {
+        match self {
+            Self::Section(Section::Starred) => Key::Section(0, 0),
+            Self::Section(Section::Channels) => Key::Section(1, 0),
+            Self::Section(Section::Dms) => Key::Section(2, 0),
+            Self::Section(Section::Folder { id, .. }) => Key::Section(3, *id),
+            Self::Channel(row) => Key::Channel(row.id),
+            Self::Dm(row) => Key::Dm(row.user_ids.clone()),
+        }
+    }
+}
+
+// ponytail: made anew after every event; look at what changed first if that shows in a profile
+pub(crate) fn rows(store: &Store, counts: &Counts, realm: &Url) -> Vec<SidebarRow> {
+    let mut folders: Vec<_> = store.channels.folders.values().collect();
+    folders.retain(|folder| !folder.is_archived);
+    folders.sort_by_key(|folder| (folder.order, folder.id));
+    let (mut starred, mut others) = (vec![], vec![]);
+    let mut in_folder: HashMap<u64, Vec<ChannelRow>> = HashMap::new();
+    for (id, subscribed) in &store.channels.subscribed {
+        let Some(channel) = store.channels.by_id.get(id).filter(|c| !c.is_archived) else {
+            continue;
+        };
+        let folder = channel.folder_id;
+        let section = if subscribed.settings.pin_to_top {
+            &mut starred
+        } else if let Some(folder) = folders.iter().find(|f| Some(f.id) == folder) {
+            in_folder.entry(folder.id).or_default()
+        } else {
+            &mut others
+        };
+        section.push(channel_row(store, counts, channel));
+    }
+
+    let mut out = vec![];
+    let mut add = |section, mut rows: Vec<ChannelRow>| {
+        if !rows.is_empty() {
+            rows.sort_by_cached_key(|row| (row.is_muted, row.name.to_lowercase(), row.id));
+            out.push(SidebarRow::Section(section));
+            out.extend(rows.into_iter().map(SidebarRow::Channel));
+        }
+    };
+    add(Section::Starred, starred);
+    for folder in folders {
+        let section = Section::Folder {
+            id: folder.id,
+            name: folder.name.clone(),
+        };
+        add(section, in_folder.remove(&folder.id).unwrap_or_default());
+    }
+    add(Section::Channels, others);
+
+    let mut dms: Vec<_> = store.recent_dms.iter().collect();
+    dms.retain(|(user_ids, _)| !store.is_dm_muted(user_ids));
+    dms.sort_by_key(|(_, last_message)| std::cmp::Reverse(**last_message));
+    if !dms.is_empty() {
+        out.push(SidebarRow::Section(Section::Dms));
+        let dms = dms.into_iter();
+        out.extend(dms.map(|(user_ids, _)| SidebarRow::Dm(dm_row(store, counts, realm, user_ids))));
+    }
+    out
+}
+
+pub(crate) fn channel_row(store: &Store, counts: &Counts, channel: &Channel) -> ChannelRow {
+    let id = channel.stream_id;
+    let subscribed = store.channels.subscribed.get(&id);
+    let Count { unread, mentions } = counts.channels.get(&id).copied().unwrap_or_default();
+    ChannelRow {
+        id,
+        name: channel.name.clone(),
+        is_private: channel.invite_only,
+        is_joined: subscribed.is_some(),
+        is_muted: subscribed.is_some_and(|s| s.settings.is_muted),
+        unread,
+        mentions,
+    }
+}
+
+pub(crate) fn dm_row(store: &Store, counts: &Counts, realm: &Url, user_ids: &[u64]) -> DmRow {
+    let Count { unread, mentions } = counts.dms.get(user_ids).copied().unwrap_or_default();
+    let single = match user_ids {
+        [] => Some(store.user_id),
+        [id] => Some(*id),
+        _ => None,
+    };
+    let user = single.and_then(|id| store.users.by_id.get(&id));
+    DmRow {
+        user_ids: user_ids.to_vec(),
+        name: dm_name(store, user_ids),
+        avatar_url: single.map(|id| person(store, realm, id, "", None).1),
+        is_bot: user.is_some_and(|u| u.is_bot),
+        unread,
+        mentions,
+    }
+}
+
+pub(crate) fn dm_name(store: &Store, user_ids: &[u64]) -> String {
+    let name = |id: &u64| {
+        let user = store.users.by_id.get(id);
+        user.map_or("Unknown user", |u| &u.full_name)
+    };
+    if user_ids.is_empty() {
+        return name(&store.user_id).to_owned();
+    }
+    let mut names: Vec<_> = user_ids.iter().map(name).collect();
+    names.sort_by_cached_key(|name| name.to_lowercase());
+    names.join(", ")
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+    use zoolip_api::{Event, Snapshot};
+
+    use super::*;
+    use crate::{
+        store::tests::snapshot,
+        vm::diff::tests::{apply, random},
+    };
+
+    const BOB: u64 = 9;
+    const CAROL: u64 = 10;
+
+    fn event(mut json: Value) -> zoolip_api::EventData {
+        json["id"] = 0.into();
+        Event::from_json(json).unwrap().data
+    }
+
+    fn quiet() -> Snapshot {
+        let mut s = snapshot();
+        s.unread_msgs = Default::default();
+        s.recent_private_conversations.clear();
+        s
+    }
+
+    fn realm() -> Url {
+        "https://zulip.example/".parse().unwrap()
+    }
+
+    fn shown(store: &Store) -> Vec<String> {
+        let rows = rows(store, &store.counts(), &realm());
+        let counts = |unread, mentions| match (unread, mentions) {
+            (0, 0) => String::new(),
+            _ => format!(" {unread}/{mentions}"),
+        };
+        rows.into_iter()
+            .map(|row| match row {
+                SidebarRow::Section(Section::Folder { name, .. }) => format!("= {name}"),
+                SidebarRow::Section(section) => format!("= {section:?}"),
+                SidebarRow::Channel(c) => {
+                    let muted = if c.is_muted { " muted" } else { "" };
+                    format!("{}{muted}{}", c.name, counts(c.unread, c.mentions))
+                }
+                SidebarRow::Dm(d) => format!("{}{}", d.name, counts(d.unread, d.mentions)),
+            })
+            .collect()
+    }
+
+    fn set(channel: u64, property: &str, value: Value) -> Value {
+        json!({"type": "subscription", "op": "update", "stream_id": channel,
+            "property": property, "value": value})
+    }
+
+    fn change(channel: u64, property: &str, value: Value) -> Value {
+        json!({"type": "stream", "op": "update", "stream_id": channel, "name": "",
+            "property": property, "value": value})
+    }
+
+    fn folder(id: u64, name: &str, order: i64) -> Value {
+        json!({"type": "channel_folder", "op": "add", "channel_folder": {"id": id, "name": name,
+            "description": "", "rendered_description": "", "order": order,
+            "is_archived": false}})
+    }
+
+    enum To<'a> {
+        Topic(u64, &'a str),
+        Dm(&'a [u64]),
+    }
+
+    /// From Bob to `others` and us, or to a topic.
+    fn message(id: u64, to: To<'_>, flags: &[&str]) -> Value {
+        let mut message = json!({"id": id, "type": "stream", "sender_id": BOB, "timestamp": 0,
+            "sender_full_name": "Bob", "avatar_url": null, "content": "", "subject": "",
+            "reactions": [], "submessages": [], "display_recipient": "x"});
+        match to {
+            To::Topic(channel, topic) => {
+                message["stream_id"] = channel.into();
+                message["subject"] = topic.into();
+            }
+            To::Dm(others) => {
+                message["type"] = "private".into();
+                let all = others.iter().chain([&8]);
+                let all = all.map(|id| json!({"id": id, "full_name": "x"}));
+                message["display_recipient"] = all.collect();
+            }
+        }
+        json!({"type": "message", "flags": flags, "message": message})
+    }
+
+    #[test]
+    fn order_of_sections_and_channels() {
+        let mut store = Store::new(quiet());
+        for json in [
+            folder(1, "Work", 2),
+            folder(2, "Play", 1),
+            folder(3, "Empty", 0),
+            folder(4, "Gone", 0),
+            json!({"type": "channel_folder", "op": "update", "channel_folder_id": 4,
+                "data": {"is_archived": true}}),
+            change(3, "folder_id", json!(1)),
+            change(2, "folder_id", json!(1)),
+            change(4, "folder_id", json!(2)),
+            change(5, "folder_id", json!(4)),
+            change(6, "folder_id", json!(1)),
+            set(6, "pin_to_top", json!(true)),
+            set(3, "is_muted", json!(true)),
+            set(8, "is_muted", json!(true)),
+            change(9, "is_archived", json!(true)),
+        ] {
+            store.apply(event(json)).unwrap();
+        }
+        let expected = [
+            "= Starred",
+            "chat-only",
+            "= Play",
+            "inherit-policy",
+            "= Work",
+            "sandbox",
+            "general muted",
+            "= Channels",
+            "private-team",
+            "topics-required",
+            // compared without case
+            "Zulip",
+            "no-moving muted",
+        ];
+        assert_eq!(shown(&store), expected);
+    }
+
+    #[test]
+    fn newest_conversations_first_with_their_counts() {
+        let mut store = Store::new(quiet());
+        for json in [
+            message(1, To::Dm(&[BOB]), &[]),
+            message(2, To::Dm(&[BOB, CAROL]), &["mentioned"]),
+            message(3, To::Dm(&[]), &["read"]),
+            message(4, To::Dm(&[CAROL]), &[]),
+            message(5, To::Dm(&[BOB]), &[]),
+            message(6, To::Topic(3, "a"), &["mentioned"]),
+            message(7, To::Topic(3, "b"), &[]),
+            message(8, To::Topic(2, "a"), &["mentioned"]),
+            set(2, "is_muted", json!(true)),
+            json!({"type": "muted_users", "muted_users": [{"id": CAROL, "timestamp": 0}]}),
+        ] {
+            store.apply(event(json)).unwrap();
+        }
+        let shown = shown(&store);
+        assert!(shown.contains(&"general 2/1".into()), "{shown:?}");
+        // a mention counts even there
+        assert!(shown.contains(&"sandbox muted 0/1".into()), "{shown:?}");
+        let dms = shown.iter().skip_while(|row| *row != "= Dms");
+        let dms: Vec<_> = dms.collect();
+        // not Carol, whom we muted
+        assert_eq!(dms, ["= Dms", "Bob 2/0", "Alice", "Bob, Carol 1/1"]);
+        // for the icon of the app: 3 direct messages and 2 mentions in channels
+        let counts = store.counts();
+        assert_eq!((counts.badge, counts.all.unread), (5, 5));
+    }
+
+    #[test]
+    fn changes_add_up() {
+        let mut below = random(0x1234_5678_9ABC_DEF1);
+        let mut store = Store::new(quiet());
+        let (mut listener, updates) = Listener::new();
+        let mut list = vec![];
+        for id in 1..2000 {
+            let channel = 1 + below(9) as u64;
+            let to = match below(4) {
+                0 => To::Dm(&[BOB]),
+                1 => To::Dm(&[BOB, CAROL]),
+                _ => To::Topic(channel, "a"),
+            };
+            let json = match below(6) {
+                0 => set(channel, "pin_to_top", json!(below(2) == 0)),
+                1 => set(channel, "is_muted", json!(below(2) == 0)),
+                2 => change(channel, "name", json!(format!("c{}", below(99)))),
+                3 => json!({"type": "update_message_flags", "op": "add", "flag": "read",
+                    "messages": [below(id) as u64], "all": false}),
+                _ => message(id as u64, to, &[["mentioned", "x"][below(2)]]),
+            };
+            store.apply(event(json)).unwrap();
+            let rows = rows(&store, &store.counts(), &realm());
+            assert!(listener.publish(&rows, SidebarRow::key));
+            while let Ok(diffs) = updates.try_recv() {
+                assert!(!diffs.is_empty());
+                apply(&mut list, diffs);
+            }
+            assert_eq!(list, rows);
+        }
+        drop(updates);
+        assert!(!listener.publish(&[], SidebarRow::key));
+    }
+
+    /// Bob follows his lists while Alice writes.
+    #[test]
+    fn live_lists_follow_messages() {
+        use std::time::{Duration, Instant};
+
+        use futures_executor::block_on;
+        use zoolip_api::{Destination, FlagOp, NewMessage};
+
+        use crate::{ConnectionState, tests::core_with, vm::AccountRow};
+
+        if std::env::var("ZULIP_LIVE").as_deref() != Ok("1") {
+            return;
+        }
+        let core = core_with(Default::default());
+        let accounts = core.account_rows().unwrap();
+        let mut account_rows: Vec<AccountRow> = vec![];
+        let login = |name: &str| {
+            let login = core.login_password(
+                "zulip.localhost:8443".into(),
+                format!("{name}@zoolip.test"),
+                "zoolip-dev-password".into(),
+            );
+            block_on(login).unwrap()
+        };
+        let (alice, bob) = (login("alice"), login("bob"));
+        let client = core.session.client(alice.id).unwrap().unwrap();
+        let _states = core.connect(bob.id).unwrap();
+        let sidebar = core.sidebar(bob.id).unwrap();
+        let mut rows = vec![];
+
+        let start = Instant::now();
+        // waits until Alice's row has `unread` more than `before`, and reports row and badge
+        let mut wait = |done: &dyn Fn(&DmRow, u32) -> bool| loop {
+            while let Ok(diffs) = sidebar.try_recv() {
+                apply(&mut rows, diffs);
+            }
+            while let Ok(diffs) = accounts.try_recv() {
+                apply(&mut account_rows, diffs);
+            }
+            let account = account_rows.iter().find(|row| row.id == bob.id).unwrap();
+            let dm = rows.iter().find_map(|row| match row {
+                SidebarRow::Dm(dm) if dm.user_ids == [alice.user_id] => Some(dm.clone()),
+                _ => None,
+            });
+            if let Some(dm) = dm
+                && account.state == Some(ConnectionState::Live)
+                && done(&dm, account.badge)
+            {
+                return (dm, account.badge);
+            }
+            assert!(
+                start.elapsed() < Duration::from_secs(20),
+                "{account:?} {rows:#?}"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        let (before, badge) = wait(&|_, _| true);
+
+        let id = {
+            let client = client.clone();
+            block_on(core.run(async move {
+                let to = [bob.user_id];
+                let message = NewMessage {
+                    to: Destination::Direct(&to),
+                    content: "for the sidebar",
+                    queue_id: "",
+                    local_id: "",
+                    idempotency_key: "8e03978e-40d5-43e8-bc93-6894a57f9324",
+                };
+                Ok(client.send_message(message).await?.id)
+            }))
+            .unwrap()
+        };
+        wait(&|dm, sum| dm.unread == before.unread + 1 && sum == badge + 1);
+        let reader = core.session.client(bob.id).unwrap().unwrap();
+        block_on(core.run(async move {
+            reader.update_flags(&[id], FlagOp::Add, "read").await?;
+            Ok(client.delete_message(id).await?)
+        }))
+        .unwrap();
+        wait(&|dm, sum| dm.unread == before.unread && sum == badge);
+
+        core.disconnect(bob.id);
+        while block_on(sidebar.recv()).is_ok() {}
+        core.remove_account(bob.id).unwrap();
+        while let Ok(diffs) = accounts.try_recv() {
+            apply(&mut account_rows, diffs);
+        }
+        let ids: Vec<_> = account_rows.iter().map(|row| row.id).collect();
+        assert_eq!(ids, [alice.id]);
+    }
+}

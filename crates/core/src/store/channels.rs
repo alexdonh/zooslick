@@ -108,7 +108,6 @@ impl Channels {
     }
 
     /// A topic's own policy wins over its channel's. Channels we are not in count as muted.
-    #[allow(dead_code)] // only counts ask, which wait for their view models
     pub fn is_topic_muted(&self, channel_id: u64, topic: &TopicKey) -> bool {
         match self.topic_policies.get(&(channel_id, topic.clone())) {
             Some(VisibilityPolicy::Muted) => true,

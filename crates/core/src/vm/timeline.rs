@@ -21,7 +21,11 @@ use zoolip_api::{
     Anchor, Client, Error, EventData, Message, MessagePage, Narrow, Range, Reaction, ReactionType,
 };
 
-use super::diff::{ListDiff, diff};
+use super::{
+    absolute,
+    diff::{ListDiff, diff},
+    person,
+};
 use crate::{
     AbortOnDrop,
     content::{Block, emoji_from_code, mark_alert_words, parse},
@@ -883,8 +887,13 @@ impl TimelineState {
                 let item = &self.items[at];
                 let message = &item.message;
                 let avatar = message.avatar_url.as_deref();
-                let (name, avatar) =
-                    self.person(message.sender_id, &message.sender_full_name, avatar, store);
+                let (name, avatar) = person(
+                    store,
+                    &self.realm,
+                    message.sender_id,
+                    &message.sender_full_name,
+                    avatar,
+                );
                 Row::Message(MessageRow {
                     id,
                     sender_id: message.sender_id,
@@ -915,7 +924,7 @@ impl TimelineState {
             } => {
                 let message = unsent.iter().find(|m| m.local_id == local_id);
                 let message = message.expect("entries are made from the unsent messages");
-                let (sender_name, avatar_url) = self.person(store.user_id, "", None, store);
+                let (sender_name, avatar_url) = person(store, &self.realm, store.user_id, "", None);
                 Row::Outbox(OutboxRow {
                     local_id,
                     sender_name,
@@ -927,14 +936,6 @@ impl TimelineState {
                 })
             }
         }
-    }
-
-    /// Name and picture as they are now; else those that came with the message.
-    fn person(&self, id: u64, name: &str, avatar: Option<&str>, store: &Store) -> (String, String) {
-        let known = store.users.by_id.get(&id);
-        let avatar = known.and_then(|p| p.avatar_url.as_deref()).or(avatar);
-        let avatar = avatar.map_or_else(|| self.url(&format!("/avatar/{id}")), |a| self.url(a));
-        (known.map_or(name, |p| &p.full_name).to_owned(), avatar)
     }
 
     fn reactions(&self, reactions: &[Reaction], store: &Store) -> Vec<ReactionRow> {
@@ -952,13 +953,16 @@ impl TimelineState {
             let image = match r.reaction_type {
                 ReactionType::RealmEmoji => {
                     let emoji = store.realm.emoji.get(&r.emoji_code);
-                    emoji.map(|e| self.url(&e.source_url))
+                    emoji.map(|e| absolute(&self.realm, &e.source_url))
                 }
                 // the only one there is
-                ReactionType::ZulipExtraEmoji => Some(self.url(&format!(
-                    "/static/generated/emoji/images/emoji/unicode/{}.png",
-                    r.emoji_code
-                ))),
+                ReactionType::ZulipExtraEmoji => Some(absolute(
+                    &self.realm,
+                    &format!(
+                        "/static/generated/emoji/images/emoji/unicode/{}.png",
+                        r.emoji_code
+                    ),
+                )),
                 ReactionType::UnicodeEmoji | ReactionType::Unknown => None,
             };
             let unicode = r.reaction_type == ReactionType::UnicodeEmoji;
@@ -973,12 +977,6 @@ impl TimelineState {
             groups.push((r.reaction_type, group));
         }
         groups.into_iter().map(|(_, group)| group).collect()
-    }
-
-    fn url(&self, url: &str) -> String {
-        self.realm
-            .join(url)
-            .map_or_else(|_| url.to_owned(), String::from)
     }
 
     /// Sends what changed since the last call, and starts requests that are wanted.

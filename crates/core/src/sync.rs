@@ -11,6 +11,7 @@ use tokio::{
     sync::Notify,
     time::{Instant, sleep, sleep_until},
 };
+use url::Url;
 use zoolip_api::{Client, Effect, Error, Event, Result, Snapshot};
 
 use crate::{
@@ -19,7 +20,12 @@ use crate::{
         Store,
         outbox::{self, Outbox, Unsent},
     },
-    vm::{Timeline, TimelineStart, TimelineState, TimelineTarget},
+    vm::{
+        SidebarRow, Timeline, TimelineStart, TimelineState, TimelineTarget,
+        accounts::{Accounts, Status},
+        diff::Listener,
+        sidebar,
+    },
 };
 
 /// The server sends a heartbeat every minute, so a longer silence means a dead connection.
@@ -52,8 +58,12 @@ pub(crate) struct Connection {
 
 impl Drop for Connection {
     fn drop(&mut self) {
+        let mut live = self.live.lock();
         // ends their channels
-        self.live.lock().timelines.clear();
+        live.timelines.clear();
+        live.sidebars.clear();
+        live.is_closed = true;
+        live.accounts.set(live.account_id, None);
     }
 }
 
@@ -65,20 +75,31 @@ pub(crate) struct LiveData {
     pub store: Option<Store>,
     /// Belongs to the snapshot in `store`.
     queue_id: String,
-    is_online: bool,
+    state: Option<ConnectionState>,
+    account_id: i64,
+    realm: Url,
+    accounts: Arc<Accounts>,
+    /// The event loop can run on for a moment after the connection is gone.
+    is_closed: bool,
     pub outbox: Outbox,
     /// The open ones, by a number of our own.
     pub timelines: HashMap<u64, TimelineState>,
+    pub sidebars: Vec<Listener<SidebarRow>>,
 }
 
 impl Live {
-    fn new(outbox: Outbox) -> Self {
+    fn new(account_id: i64, realm: Url, accounts: Arc<Accounts>, outbox: Outbox) -> Self {
         Self(Mutex::new(LiveData {
             store: None,
             queue_id: String::new(),
-            is_online: false,
+            state: None,
+            account_id,
+            realm,
+            accounts,
+            is_closed: false,
             outbox,
             timelines: HashMap::new(),
+            sidebars: vec![],
         }))
     }
 
@@ -98,8 +119,8 @@ impl LiveData {
         } = self;
         match update {
             Update::State(state) => {
-                self.is_online = *state == ConnectionState::Live;
-                if self.is_online {
+                self.state = Some(*state);
+                if *state == ConnectionState::Live {
                     timelines.values_mut().for_each(TimelineState::retry);
                     outbox.wake();
                 }
@@ -123,8 +144,27 @@ impl LiveData {
         Ok(())
     }
 
+    pub fn realm(&self) -> &Url {
+        &self.realm
+    }
+
     fn publish(&mut self) {
+        if self.is_closed {
+            return;
+        }
+        let counts = self.store.as_ref().map(Store::counts).unwrap_or_default();
+        let status = Status {
+            state: self.state,
+            has_unread: counts.all.unread > 0,
+            badge: counts.badge,
+        };
+        self.accounts.set(self.account_id, Some(status));
         if let Some(store) = &self.store {
+            if !self.sidebars.is_empty() {
+                let rows = sidebar::rows(store, &counts, &self.realm);
+                let sidebars = &mut self.sidebars;
+                sidebars.retain_mut(|sidebar| sidebar.publish(&rows, SidebarRow::key));
+            }
             for timeline in self.timelines.values_mut() {
                 timeline.publish(store, &self.outbox);
             }
@@ -133,7 +173,11 @@ impl LiveData {
 
     /// With the event queue, the feature level and our user id.
     pub fn next_message(&mut self) -> Option<(Unsent, String, u32, u64)> {
-        let store = self.store.as_ref().filter(|_| self.is_online)?;
+        let store = self
+            .store
+            .as_ref()
+            .filter(|_| self.state == Some(ConnectionState::Live));
+        let store = store?;
         let (level, self_id) = (store.feature_level, store.user_id);
         let has_keys = level >= zoolip_api::IDEMPOTENCY_KEYS;
         let next = self.outbox.next(has_keys, &self.queue_id, outbox::now());
@@ -182,7 +226,16 @@ impl Core {
         account_id: i64,
     ) -> crate::Result<async_channel::Receiver<ConnectionState>> {
         let (states, receiver) = async_channel::unbounded();
+        // held until the new one is in place, so that two calls cannot mix
+        let mut connections = self.connections();
         let Some(client) = self.session.client(account_id)? else {
+            connections.remove(&account_id);
+            let status = Status {
+                state: Some(ConnectionState::LoggedOut),
+                has_unread: false,
+                badge: 0,
+            };
+            self.accounts.set(account_id, Some(status));
             let _ = states.try_send(ConnectionState::LoggedOut);
             return Ok(receiver);
         };
@@ -190,8 +243,11 @@ impl Core {
         let waker = wake.clone();
         let outbox = Outbox::load(self.session.clone(), account_id)?;
         let wanted = outbox.wanted();
-        let live = Arc::new(Live::new(outbox));
+        connections.remove(&account_id);
+        let (realm, accounts) = (client.realm().clone(), self.accounts.clone());
+        let live = Arc::new(Live::new(account_id, realm, accounts, outbox));
         let (writer, session) = (live.clone(), self.session.clone());
+        let accounts = self.accounts.clone();
         let poller = client.clone();
         let task = self.rt.spawn(async move {
             let on_update = |update| {
@@ -202,6 +258,7 @@ impl Core {
                         if let Err(e) = session.refresh_account(account_id, snapshot) {
                             tracing::error!("cannot update the account: {e}");
                         }
+                        accounts.changed();
                     }
                     Update::Event(_) => {}
                 }
@@ -218,7 +275,7 @@ impl Core {
             client,
             live,
         };
-        self.connections().insert(account_id, connection);
+        connections.insert(account_id, connection);
         Ok(receiver)
     }
 
@@ -236,16 +293,16 @@ impl Core {
         Ok(Timeline::open(&self.rt, client, live, target, start))
     }
 
-    pub(crate) fn with_outbox<T>(
+    pub(crate) fn with_live<T>(
         &self,
         account_id: i64,
-        change: impl FnOnce(&mut Outbox) -> crate::Result<T>,
+        change: impl FnOnce(&mut LiveData) -> crate::Result<T>,
     ) -> crate::Result<T> {
         let connections = self.connections();
         let connection = connections.get(&account_id);
         let connection = connection.ok_or(crate::Error::NotConnected)?;
         let mut live = connection.live.lock();
-        let result = change(&mut live.outbox);
+        let result = change(&mut live);
         live.publish();
         result
     }

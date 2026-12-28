@@ -222,9 +222,9 @@ impl Unreads {
     }
 }
 
-#[allow(dead_code)] // the sidebar (P3.10) and the timelines (P3.8) read these
 impl Unreads {
     /// `None` when it may be one of the old unreads we do not know.
+    #[allow(dead_code)] // for thread rows (P5)
     pub fn is_unread(&self, message_id: u64) -> Option<bool> {
         let unread = self.places.contains_key(&message_id);
         (unread || !self.old_missing).then_some(unread)
@@ -239,57 +239,69 @@ impl Unreads {
             .copied()
     }
 
-    pub fn count(&self, place: &Conversation) -> usize {
-        self.by_conversation.get(place).map_or(0, BTreeSet::len)
-    }
-
-    fn sum(&self, counts: impl Fn(&Conversation) -> bool) -> usize {
+    /// All conversations with unread messages, and the newest of these.
+    pub fn places(&self) -> impl Iterator<Item = (&Conversation, u64)> {
         let all = self.by_conversation.iter();
-        all.filter(|(place, _)| counts(place))
-            .map(|(_, ids)| ids.len())
-            .sum()
+        all.filter_map(|(place, ids)| Some((&**place, *ids.last()?)))
     }
 }
 
-/// Counts that depend on what is muted.
-// ponytail: each count walks all conversations; one pass for all channels if the sidebar is slow
-#[allow(dead_code)] // the sidebar (P3.10) reads these
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Count {
+    /// Without what is muted.
+    pub unread: u32,
+    /// Also in muted channels and topics, but not from muted people.
+    pub mentions: u32,
+}
+
+/// Unread messages for all places that have some.
+#[derive(Debug, Default)]
+pub(crate) struct Counts {
+    /// A muted channel counts only its unmuted and followed topics.
+    pub channels: HashMap<u64, Count>,
+    pub dms: HashMap<Vec<u64>, Count>,
+    pub all: Count,
+    /// Direct messages, and mentions elsewhere.
+    pub badge: u32,
+}
+
 impl Store {
-    /// For the channel's row: a muted channel counts only its unmuted and followed topics.
-    pub fn unread_in_channel(&self, channel_id: u64) -> usize {
-        self.unreads.sum(|place| {
-            matches!(place, Conversation::Topic(id, _) if *id == channel_id)
-                && !self.is_muted(place)
-        })
-    }
-
-    pub fn unread_in_dms(&self) -> usize {
-        self.unreads
-            .sum(|place| matches!(place, Conversation::Dm(_)) && !self.is_muted(place))
-    }
-
-    /// Everything that is not muted.
-    pub fn unread_total(&self) -> usize {
-        self.unreads.sum(|place| !self.is_muted(place))
-    }
-
-    /// Mentions count in muted channels and topics too, but not from muted people.
-    pub fn unread_mentions(&self) -> usize {
-        let places = &self.unreads.places;
-        let mentions = self.unreads.mentions.iter();
-        mentions
-            .filter_map(|id| places.get(id))
-            .filter(|place| matches!(***place, Conversation::Topic(..)) || !self.is_muted(place))
-            .count()
+    pub fn counts(&self) -> Counts {
+        let mut counts = Counts::default();
+        for (place, ids) in &self.unreads.by_conversation {
+            let is_muted = self.is_muted(place);
+            let mentions = ids.iter().filter(|id| self.unreads.mentions.contains(id));
+            let mentions = mentions.count() as u32;
+            let unread = if is_muted { 0 } else { ids.len() as u32 };
+            let (sum, mentions) = match &**place {
+                Conversation::Topic(channel, _) => {
+                    counts.badge += mentions;
+                    (counts.channels.entry(*channel).or_default(), mentions)
+                }
+                Conversation::Dm(others) => {
+                    counts.badge += unread;
+                    let mentions = if is_muted { 0 } else { mentions };
+                    (counts.dms.entry(others.clone()).or_default(), mentions)
+                }
+            };
+            for sum in [sum, &mut counts.all] {
+                sum.unread += unread;
+                sum.mentions += mentions;
+            }
+        }
+        counts
     }
 
     pub fn is_muted(&self, place: &Conversation) -> bool {
         match place {
             Conversation::Topic(channel, topic) => self.channels.is_topic_muted(*channel, topic),
-            Conversation::Dm(others) => {
-                !others.is_empty() && others.iter().all(|id| self.users.muted.contains(id))
-            }
+            Conversation::Dm(others) => self.is_dm_muted(others),
         }
+    }
+
+    /// We muted everyone in it.
+    pub fn is_dm_muted(&self, others: &[u64]) -> bool {
+        !others.is_empty() && others.iter().all(|id| self.users.muted.contains(id))
     }
 }
 

@@ -166,7 +166,12 @@ fn reads_the_snapshot() {
     assert_eq!(ids(Conversation::dm(vec![BOB, ME], ME)), [2, 7]);
     assert_eq!(ids(Conversation::dm(vec![CAROL, ME, BOB], ME)), [4, 9]);
     assert_eq!(ids(Conversation::topic(GENERAL, "A")), [11, 12]);
-    assert_eq!(s.unreads.count(&Conversation::topic(GENERAL, "b")), 0);
+    assert_eq!(
+        s.unreads
+            .messages(&Conversation::topic(GENERAL, "b"))
+            .count(),
+        0
+    );
     assert_eq!(s.unreads.mentions, HashSet::from([6, 7, 8, 9, 10, 12, 14]));
 
     let mut s = store(&mixed());
@@ -234,12 +239,22 @@ fn topics_ignore_case_but_keep_their_spelling() {
 
     apply(&mut s, updated(&[1, 2], &[], json!({"subject": "bbb"})));
     apply(&mut s, updated(&[3], &[], json!({"subject": "BBB"})));
-    assert_eq!(s.unreads.count(&Conversation::topic(GENERAL, "Bbb")), 3);
+    assert_eq!(
+        s.unreads
+            .messages(&Conversation::topic(GENERAL, "Bbb"))
+            .count(),
+        3
+    );
     assert_eq!(spelling(&s), "bbb");
 
     // a move that changes only the case
     apply(&mut s, updated(&[1, 2, 3], &[], json!({"subject": "Bbb"})));
-    assert_eq!(s.unreads.count(&Conversation::topic(GENERAL, "bbb")), 3);
+    assert_eq!(
+        s.unreads
+            .messages(&Conversation::topic(GENERAL, "bbb"))
+            .count(),
+        3
+    );
     assert_eq!(spelling(&s), "Bbb");
 }
 
@@ -435,13 +450,15 @@ fn counts_leave_out_what_is_muted() {
         );
     }
     let counts = |s: &Store| {
+        let counts = s.counts();
+        let channel = |id| counts.channels.get(&id).map_or(0, |c| c.unread);
         [
-            s.unread_in_channel(GENERAL),
-            s.unread_in_channel(SANDBOX),
-            s.unread_in_channel(ELSEWHERE),
-            s.unread_in_dms(),
-            s.unread_total(),
-            s.unread_mentions(),
+            channel(GENERAL),
+            channel(SANDBOX),
+            channel(ELSEWHERE),
+            counts.dms.values().map(|c| c.unread).sum(),
+            counts.all.unread,
+            counts.all.mentions,
         ]
     };
     assert_eq!(counts(&s), [4, 1, 0, 4, 9, 4]);

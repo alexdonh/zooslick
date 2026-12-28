@@ -1,11 +1,69 @@
 //! View models: rows that the apps only have to draw.
 
+pub(crate) mod accounts;
 pub(crate) mod diff;
+pub(crate) mod sidebar;
+mod switcher;
 mod timeline;
 
+use url::Url;
+
+pub use accounts::AccountRow;
 pub use diff::ListDiff;
+pub use sidebar::{ChannelRow, DmRow, Section, SidebarRow};
+pub use switcher::SwitcherRow;
 pub use timeline::{
     MessageRow, OutboxRow, OutboxState, ReactionRow, Row, Timeline, TimelineStart, TimelineTarget,
     TimelineUpdate,
 };
 pub(crate) use timeline::{TimelineState, topic_move};
+
+use crate::store::Store;
+
+/// The server gives many addresses relative to the realm.
+fn absolute(realm: &Url, url: &str) -> String {
+    realm
+        .join(url)
+        .map_or_else(|_| url.to_owned(), String::from)
+}
+
+/// Name and picture as they are now; else the given ones.
+fn person(
+    store: &Store,
+    realm: &Url,
+    id: u64,
+    name: &str,
+    avatar: Option<&str>,
+) -> (String, String) {
+    let known = store.users.by_id.get(&id);
+    let avatar = known.and_then(|p| p.avatar_url.as_deref()).or(avatar);
+    let avatar = match avatar {
+        Some(url) => absolute(realm, url),
+        None => absolute(realm, &format!("/avatar/{id}")),
+    };
+    (known.map_or(name, |p| &p.full_name).to_owned(), avatar)
+}
+
+/// For comparing with what someone typed: without case and accents, so that "nguyen" finds
+/// "Nguyễn".
+fn fold(text: &str) -> String {
+    let parts = icu_normalizer::DecomposingNormalizerBorrowed::new_nfd();
+    let letters = parts.normalize_iter(text.chars());
+    letters
+        .filter(|c| !('\u{300}'..='\u{36F}').contains(c))
+        .flat_map(char::to_lowercase)
+        // a letter of its own, not an accent
+        .map(|c| if c == 'đ' { 'd' } else { c })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn folds_case_and_accents() {
+        assert_eq!(
+            super::fold("Đỗ NGUYỄN Ångström 東京 ✔"),
+            "do nguyen angstrom 東京 ✔"
+        );
+    }
+}

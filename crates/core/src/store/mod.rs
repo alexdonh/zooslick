@@ -9,6 +9,8 @@ mod realm;
 mod unreads;
 mod users;
 
+use std::collections::HashMap;
+
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use zoolip_api::{Changes, EventData, Snapshot, UserSettings};
@@ -16,7 +18,7 @@ use zoolip_api::{Changes, EventData, Snapshot, UserSettings};
 pub(crate) use channels::{Channels, TopicKey};
 pub(crate) use groups::Groups;
 pub(crate) use realm::RealmStore;
-pub(crate) use unreads::{Conversation, Unreads};
+pub(crate) use unreads::{Conversation, Count, Counts, Unreads};
 pub(crate) use users::Users;
 
 /// An error means that events and state do not fit together and a new snapshot is needed.
@@ -34,11 +36,14 @@ pub(crate) struct Store {
     pub settings: UserSettings,
     pub alert_words: Vec<String>,
     pub unreads: Unreads,
+    /// The newest message we know of in each conversation, by everyone but us. Keeps its
+    /// place when that message is deleted, unlike a new snapshot.
+    pub recent_dms: HashMap<Vec<u64>, u64>,
 }
 
 impl Store {
     pub fn new(s: Snapshot) -> Self {
-        Self {
+        let mut store = Self {
             user_id: s.user_id,
             feature_level: s.zulip_feature_level,
             realm: RealmStore {
@@ -56,6 +61,27 @@ impl Store {
             settings: s.user_settings,
             alert_words: s.alert_words,
             unreads: Unreads::new(s.unread_msgs, s.user_id),
+            recent_dms: HashMap::new(),
+        };
+        for dm in s.recent_private_conversations {
+            let place = Conversation::dm(dm.user_ids, s.user_id);
+            store.see_dm(place, dm.max_message_id);
+        }
+        // the server lists only so many recent ones
+        let unread = store
+            .unreads
+            .places()
+            .map(|(place, id)| (place.clone(), id));
+        for (place, id) in unread.collect::<Vec<_>>() {
+            store.see_dm(place, id);
+        }
+        store
+    }
+
+    fn see_dm(&mut self, place: Conversation, message_id: u64) {
+        if let Conversation::Dm(others) = place {
+            let last = self.recent_dms.entry(others).or_default();
+            *last = message_id.max(*last);
         }
     }
 
@@ -120,6 +146,9 @@ impl Store {
             | DeleteMessage { .. }
             | FlagsAdded { .. }
             | FlagsRemoved { .. } => {
+                if let Message { message, .. } = &event {
+                    self.see_dm(Conversation::of(message, self.user_id)?, message.id);
+                }
                 self.unreads.apply(&event, &self.channels, self.user_id)?;
             }
 

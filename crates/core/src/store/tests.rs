@@ -375,7 +375,7 @@ impl<'a> Person<'a> {
             client.delete_queue(&snapshot.queue_id).await?;
             Ok(snapshot)
         };
-        let fresh = Store::new(block_on(self.core.run(fresh)).unwrap());
+        let mut fresh = Store::new(block_on(self.core.run(fresh)).unwrap());
         let who = &self.login[..5];
         let mut compare = |part: &str, same: bool| {
             if !same {
@@ -401,6 +401,10 @@ impl<'a> Person<'a> {
         compare("settings", s.settings == fresh.settings);
         compare("alert words", s.alert_words == fresh.alert_words);
         compare("unreads", s.unreads == fresh.unreads);
+        // conversations whose newest messages were deleted moved down or are gone
+        let known = |(ids, last)| s.recent_dms.get(ids).is_some_and(|known| known >= last);
+        compare("recent DMs", fresh.recent_dms.iter().all(known));
+        fresh.recent_dms.clone_from(&s.recent_dms);
         compare("the rest", *s == fresh);
     }
 }

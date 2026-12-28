@@ -40,9 +40,15 @@ impl Core {
         username: String,
         password: String,
     ) -> Result<Account> {
-        let session = self.session.clone();
-        self.run(async move { session.login_password(&address, &username, &password).await })
-            .await
+        let (session, accounts) = (self.session.clone(), self.accounts.clone());
+        self.run(async move {
+            let account = session
+                .login_password(&address, &username, &password)
+                .await?;
+            accounts.changed();
+            Ok(account)
+        })
+        .await
     }
 
     /// Starts single sign-on. `login_url` comes from the server's list of external methods.
@@ -57,7 +63,9 @@ impl Core {
     /// Any app or web page can open such a link, so only the one we wait for is accepted.
     /// Others change nothing.
     pub fn finish_browser_login(&self, link: &str) -> Result<Account> {
-        self.session.finish_browser_login(link)
+        let account = self.session.finish_browser_login(link)?;
+        self.accounts.changed();
+        Ok(account)
     }
 
     /// The most recently added first.
@@ -68,7 +76,10 @@ impl Core {
     /// Forgets the account and its key on this device.
     pub fn remove_account(&self, id: i64) -> Result<()> {
         self.disconnect(id);
-        self.session.remove_account(id)
+        self.session.remove_account(id)?;
+        self.accounts.set(id, None);
+        self.accounts.changed();
+        Ok(())
     }
 }
 
@@ -191,7 +202,7 @@ impl Session {
         Ok(account)
     }
 
-    fn accounts(&self) -> Result<Vec<Account>> {
+    pub fn accounts(&self) -> Result<Vec<Account>> {
         let db = self.db.lock();
         let mut query = db.prepare("SELECT * FROM accounts ORDER BY last_used DESC, id DESC")?;
         let accounts = query.query_map([], read_account)?;

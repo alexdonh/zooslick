@@ -76,6 +76,34 @@ pub(crate) fn diff<E: PartialEq, K: Eq + Hash, T>(
     out
 }
 
+/// Someone who follows a list.
+pub(crate) struct Listener<T> {
+    /// What they have; `None` before the first report.
+    rows: Option<Vec<T>>,
+    updates: async_channel::Sender<Vec<ListDiff<T>>>,
+}
+
+impl<T: Clone + PartialEq> Listener<T> {
+    pub fn new() -> (Self, async_channel::Receiver<Vec<ListDiff<T>>>) {
+        let (updates, receiver) = async_channel::unbounded();
+        let rows = None;
+        (Self { rows, updates }, receiver)
+    }
+
+    /// Reports what changed. False when nobody listens any more.
+    pub fn publish<K: Eq + Hash>(&mut self, rows: &[T], id: impl Fn(&T) -> K) -> bool {
+        let diffs = match &self.rows {
+            Some(old) => diff(old, rows, id, T::clone),
+            None => vec![ListDiff::Reset(rows.to_vec())],
+        };
+        if diffs.is_empty() {
+            return !self.updates.is_closed();
+        }
+        self.rows = Some(rows.to_vec());
+        self.updates.try_send(diffs).is_ok()
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;

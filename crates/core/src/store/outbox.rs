@@ -466,18 +466,18 @@ impl Core {
         target: TimelineTarget,
         text: String,
     ) -> Result<i64> {
-        self.with_outbox(account_id, |outbox| outbox.add(target, text, now()))
+        self.with_live(account_id, |live| live.outbox.add(target, text, now()))
     }
 
     /// Sends a message that failed or is unclear once more. An unclear one may then be there
     /// twice.
     pub fn resend_message(&self, account_id: i64, local_id: i64) -> Result<()> {
-        self.with_outbox(account_id, |outbox| outbox.resend(local_id, now()))
+        self.with_live(account_id, |live| live.outbox.resend(local_id, now()))
     }
 
     /// Gives up a message that failed or is unclear. Returns its text, for the composer.
     pub fn discard_message(&self, account_id: i64, local_id: i64) -> Result<Option<String>> {
-        self.with_outbox(account_id, |outbox| outbox.take(local_id))
+        self.with_live(account_id, |live| live.outbox.take(local_id))
     }
 }
 

@@ -25,12 +25,14 @@ pub use zoolip_api as api;
 
 use db::Db;
 use session::Session;
+use vm::accounts::Accounts;
 
 /// What the apps talk to. Its async functions work on any executor, because the work itself
 /// runs on a tokio runtime that lives in here.
 pub struct Core {
     rt: Runtime,
     session: Arc<Session>,
+    accounts: Arc<Accounts>,
     connections: Mutex<HashMap<i64, sync::Connection>>,
 }
 
@@ -40,9 +42,11 @@ impl Core {
     }
 
     fn with_db(db: Db, secrets: Arc<dyn SecretStore>) -> Self {
+        let session = Arc::new(Session::new(db, secrets));
         Self {
             rt: Runtime::new().expect("the system can start threads"),
-            session: Arc::new(Session::new(db, secrets)),
+            accounts: Arc::new(Accounts::new(session.clone())),
+            session,
             connections: Mutex::default(),
         }
     }
