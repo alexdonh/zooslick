@@ -602,8 +602,10 @@ impl TimelineState {
         self.target.place(store.user_id)
     }
 
-    pub fn has_messages(&self) -> bool {
-        !self.items.is_empty()
+    /// The last loaded message of each person.
+    pub fn senders(&self) -> impl Iterator<Item = (u64, u64)> {
+        let messages = self.items.iter().map(|item| &item.message);
+        messages.map(|message| (message.sender_id, message.id))
     }
 
     fn is_after_start(&self, id: u64) -> bool {

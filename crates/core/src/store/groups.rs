@@ -23,6 +23,15 @@ impl Groups {
         self.0.insert(group.id, group);
     }
 
+    /// The ones this person may notify. Those of the server only serve for permissions.
+    pub fn to_mention(&self, user_id: u64) -> impl Iterator<Item = &UserGroup> {
+        self.0.values().filter(move |group| {
+            !group.is_system_group
+                && !group.deactivated
+                && self.contains(&group.can_mention_group, user_id)
+        })
+    }
+
     fn get_mut(&mut self, id: u64) -> Result<&mut UserGroup, String> {
         self.0.get_mut(&id).ok_or_else(|| "unknown group".into())
     }

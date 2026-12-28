@@ -44,9 +44,13 @@ fn state(composer: &Composer) -> ComposerState {
     last.expect("something changed")
 }
 
-fn blocked(composer: &Composer) -> Option<Blocked> {
+fn state_now(composer: &Composer) -> ComposerState {
     let state = composer.link.with(|open, _| open.sent.clone());
-    state.unwrap().unwrap().blocked
+    state.flatten().unwrap()
+}
+
+fn blocked(composer: &Composer) -> Option<Blocked> {
+    state_now(composer).blocked
 }
 
 fn is_typing(composer: &Composer) -> bool {
@@ -376,4 +380,141 @@ fn unknown_settings_do_not_block() {
     let composer = core.composer(1, topic("")).unwrap();
     composer.edit("hi");
     assert_eq!(blocked(&composer), None);
+}
+
+/// Bob sees what Alice does.
+#[test]
+fn live_composer() {
+    if std::env::var("ZULIP_LIVE").as_deref() != Ok("1") {
+        return;
+    }
+    let core = core_with(Default::default());
+    let sign_in = |name: &str| {
+        let login = core.login_password(
+            "zulip.localhost:8443".into(),
+            format!("{name}@zoolip.test"),
+            "zoolip-dev-password".into(),
+        );
+        block_on(login).unwrap().id
+    };
+    let alice = sign_in("alice");
+    let bob = core.session.client(sign_in("bob")).unwrap().unwrap();
+    let watcher = bob.clone();
+    let start = block_on(core.run(async move { Ok(watcher.register().await?) })).unwrap();
+    let general = start.streams.iter().find(|s| s.name == "general");
+    let general = general.unwrap().stream_id;
+    let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis();
+    let name = format!("Composer {now}");
+    let target = TimelineTarget::Topic {
+        channel_id: general,
+        topic: name.clone(),
+    };
+
+    let _states = core.connect(alice).unwrap();
+    let composer = core.composer(alice, target.clone()).unwrap();
+    let begin = std::time::Instant::now();
+    let until = |what: &str, done: &dyn Fn() -> bool| {
+        while !done() {
+            assert!(begin.elapsed() < Duration::from_secs(20), "{what}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    };
+    // needs the snapshot, then the server's list
+    let first = |text: &str| {
+        let found = composer.complete(text, text.len())?;
+        Some(found.rows.into_iter().next()?.insert)
+    };
+    until("emoji", &|| first(":smil").is_some());
+    let mut text: String = ["@bob", "@her", "#gener", ":smil"]
+        .into_iter()
+        .map(|query| first(query).unwrap())
+        .collect();
+    let odd = complete::channel_link(general, "a [b] & *c*");
+    text.push_str(&odd);
+    composer.edit(&text);
+    composer.attach("a [1] (ễ).txt", b"hello".to_vec());
+    let done = || {
+        matches!(
+            &state_now(&composer).attachments[..],
+            [Attachment {
+                state: AttachmentState::Done { .. },
+                ..
+            }]
+        )
+    };
+    until("upload", &done);
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(composer.send().unwrap());
+
+    // typing, no longer typing, and the message
+    let (queue, mut last) = (start.queue_id.clone(), start.last_event_id);
+    let mut seen = vec![];
+    let mut message = None;
+    while seen.len() < 2 || message.is_none() {
+        assert!(begin.elapsed() < Duration::from_secs(30), "{seen:?}");
+        let (bob, queue) = (bob.clone(), queue.clone());
+        let wait = Duration::from_secs(10);
+        let events = core.run(async move { Ok(bob.events(&queue, last, true, wait).await?) });
+        for event in block_on(events).unwrap() {
+            last = event.id;
+            match event.data {
+                EventData::TypingStarted { topic, .. } if topic.as_deref() == Some(&name) => {
+                    seen.push("start");
+                }
+                EventData::TypingStopped { topic, .. } if topic.as_deref() == Some(&name) => {
+                    seen.push("stop");
+                }
+                EventData::Message { message: m, .. } if m.subject == name => message = Some(m),
+                _ => {}
+            }
+        }
+    }
+    assert_eq!(seen, ["start", "stop"]);
+    let message = message.unwrap();
+    let html = &message.content;
+    for part in [
+        ">@Bob</span>",
+        "topic-mention",
+        "data-stream-id=",
+        ">#general</a>",
+        "emoji-1f642",
+        &format!("href=\"#narrow/channel/{general}\""),
+        ">#a &#91;b&#93; &amp; &#42;c&#42;</a>",
+        "/user_uploads/",
+        ">a 1 (ễ).txt</a>",
+    ] {
+        assert!(html.contains(part), "{part} in {html}");
+    }
+
+    // an answer after the topic was renamed goes to the new name
+    composer.edit("half");
+    let client = core.session.client(alice).unwrap().unwrap();
+    let renamed = format!("Renamed {now}");
+    let (topic, id) = (renamed.clone(), message.id);
+    let change = core.run(async move {
+        let to = zoolip_api::MoveMessage {
+            topic: Some(&topic),
+            stream_id: None,
+            propagate_mode: zoolip_api::PropagateMode::ChangeAll,
+            notify_old_thread: false,
+            notify_new_thread: false,
+        };
+        Ok(client.move_message(id, to).await?)
+    });
+    block_on(change).unwrap();
+    let target = TimelineTarget::Topic {
+        channel_id: general,
+        topic: renamed,
+    };
+    until("move", &|| state_now(&composer).target == target);
+    drop(composer);
+    let again = core.composer(alice, target).unwrap();
+    assert_eq!(again.text(), "half");
+
+    let client = core.session.client(alice).unwrap().unwrap();
+    let clean = core.run(async move {
+        client.delete_message(id).await?;
+        Ok(bob.delete_queue(&queue).await?)
+    });
+    block_on(clean).unwrap();
 }

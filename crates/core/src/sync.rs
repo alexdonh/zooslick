@@ -17,7 +17,7 @@ use zoolip_api::{Client, Effect, Error, Event, Result, Snapshot};
 use crate::{
     AbortOnDrop, Core,
     store::{
-        Store,
+        EmojiNames, Store, emoji,
         outbox::{self, Outbox, Unsent},
     },
     vm::{
@@ -51,7 +51,7 @@ pub enum ConnectionState {
 }
 
 pub(crate) struct Connection {
-    _tasks: [AbortOnDrop<()>; 2],
+    _tasks: [AbortOnDrop<()>; 3],
     wake: Arc<Notify>,
     pub client: Client,
     pub live: Arc<Live>,
@@ -95,6 +95,10 @@ pub(crate) struct LiveData {
     /// The event loop can run on for a moment after the connection is gone.
     is_closed: bool,
     pub outbox: Outbox,
+    emoji_url: String,
+    emoji_wanted: Arc<Notify>,
+    /// Empty until it has come.
+    pub emoji: Arc<EmojiNames>,
     /// The open ones, by a number of our own.
     pub timelines: HashMap<u64, TimelineState>,
     pub sidebars: Vec<Listener<SidebarRow>>,
@@ -118,6 +122,9 @@ impl Live {
             composers,
             is_closed: false,
             outbox,
+            emoji_url: String::new(),
+            emoji_wanted: Arc::default(),
+            emoji: Arc::default(),
             timelines: HashMap::new(),
             sidebars: vec![],
         }))
@@ -149,6 +156,8 @@ impl LiveData {
             Update::Snapshot(snapshot) => {
                 *store = Some(Store::new((**snapshot).clone()));
                 self.queue_id.clone_from(&snapshot.queue_id);
+                self.emoji_url.clone_from(&snapshot.server_emoji_data_url);
+                self.emoji_wanted.notify_one();
                 outbox.new_queue();
                 timelines.values_mut().for_each(TimelineState::reload);
             }
@@ -200,14 +209,20 @@ impl LiveData {
         !matches!(self.state, Some(LoggedOut | UnsupportedServer { .. }))
     }
 
-    /// Whether an open timeline shows any there.
-    pub fn has_messages(&self, target: &TimelineTarget) -> bool {
+    /// Who wrote there and their last message, as far as an open timeline shows it.
+    pub fn senders(&self, target: &TimelineTarget) -> HashMap<u64, u64> {
         let Some(store) = &self.store else {
-            return false;
+            return HashMap::new();
         };
         let place = target.place(store.user_id);
-        let mut timelines = self.timelines.values();
-        timelines.any(|timeline| timeline.has_messages() && timeline.place(store) == place)
+        let timelines = self.timelines.values();
+        let here = timelines.filter(|timeline| timeline.place(store) == place);
+        // by id, so the last one stays
+        here.flat_map(TimelineState::senders).collect()
+    }
+
+    pub fn emoji_url(&self) -> &str {
+        &self.emoji_url
     }
 
     /// With the event queue, the feature level and our user id.
@@ -310,8 +325,11 @@ impl Core {
         let sender = self
             .rt
             .spawn(outbox::send(client.clone(), live.clone(), wanted));
+        let wanted = live.lock().emoji_wanted.clone();
+        let emoji = emoji::load(client.clone(), live.clone(), wanted);
+        let emoji = self.rt.spawn(emoji);
         let connection = Connection {
-            _tasks: [AbortOnDrop(task), AbortOnDrop(sender)],
+            _tasks: [task, sender, emoji].map(AbortOnDrop),
             wake,
             client,
             live,
@@ -392,7 +410,7 @@ impl Core {
         data.update(&Update::State(ConnectionState::Live)).unwrap();
         drop(data);
         let connection = Connection {
-            _tasks: [(); 2].map(|()| AbortOnDrop(self.rt.spawn(async {}))),
+            _tasks: [(); 3].map(|()| AbortOnDrop(self.rt.spawn(async {}))),
             wake: Arc::default(),
             client: Client::new(realm, None).unwrap(),
             live: live.clone(),

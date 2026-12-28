@@ -50,6 +50,14 @@ impl Store {
                 || has_messages())
     }
 
+    /// Whether we may notify a whole channel. Everyone may if it has only a `few` people, as
+    /// far as we know.
+    pub fn can_mention_all(&self, channel_id: u64, few: usize) -> bool {
+        let subscribed = self.channels.subscribed.get(&channel_id);
+        subscribed.is_none_or(|s| s.all_subscribers_known && s.subscribers.len() <= few)
+            || self.allowed(&self.realm.settings.realm_can_mention_many_users_group)
+    }
+
     /// Never [`TopicsPolicy::Inherit`].
     pub fn topics_policy(&self, channel: &Channel) -> TopicsPolicy {
         match channel.topics_policy {

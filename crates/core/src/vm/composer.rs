@@ -1,6 +1,7 @@
 //! What someone is writing in one conversation. The app owns the text field and reports each
 //! change; everything else about the message is here.
 
+mod complete;
 mod typing;
 
 use std::{
@@ -19,7 +20,8 @@ use tokio::{
 };
 use zoolip_api::{Client, Error, EventData, TopicsPolicy};
 
-use self::typing::Typed;
+pub use self::complete::{Completion, CompletionKind, Completions};
+use self::{complete::Context, typing::Typed};
 use super::{TimelineTarget, topic_move};
 use crate::{
     AbortOnDrop, Core, Result,
@@ -224,6 +226,29 @@ impl Composer {
             let typed = live.and_then(|(_, live)| open.typed(live.store.as_ref()?));
             open.typing.send_replace(typed);
         });
+    }
+
+    /// What could replace the text before the cursor, such as a name for `@al`. The cursor is
+    /// in bytes. Ask again after every change of either.
+    pub fn complete(&self, text: &str, cursor: usize) -> Option<Completions> {
+        let found = self.link.connected(|_, live| {
+            let target = self
+                .link
+                .composers
+                .lock()
+                .get(&self.link.id)?
+                .target
+                .clone();
+            let context = Context {
+                store: live.store.as_ref()?,
+                realm: live.realm(),
+                emoji: &live.emoji,
+                target: &target,
+                senders: live.senders(&target),
+            };
+            context.complete(text, cursor)
+        });
+        found.flatten()
     }
 
     /// Puts the message in the outbox and starts an empty one. Returns false and does nothing
@@ -552,7 +577,7 @@ impl Open {
     fn refused(&self, store: &Store, live: &LiveData) -> Option<Blocked> {
         match self.target.place(self.self_id) {
             Conversation::Dm(others) => {
-                let has_messages = || live.has_messages(&self.target);
+                let has_messages = || !live.senders(&self.target).is_empty();
                 let allowed = store.can_send_dm(&others, has_messages);
                 (!allowed).then_some(Blocked::NoPermission)
             }

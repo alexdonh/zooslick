@@ -10,7 +10,10 @@ mod timeline;
 use url::Url;
 
 pub use accounts::AccountRow;
-pub use composer::{Attachment, AttachmentState, Blocked, Composer, ComposerState, UploadError};
+pub use composer::{
+    Attachment, AttachmentState, Blocked, Completion, CompletionKind, Completions, Composer,
+    ComposerState, UploadError,
+};
 pub use diff::ListDiff;
 pub use sidebar::{ChannelRow, DmRow, Section, SidebarRow};
 pub use switcher::SwitcherRow;

@@ -3,6 +3,7 @@
 
 mod channels;
 pub(crate) mod drafts;
+pub(crate) mod emoji;
 mod groups;
 pub(crate) mod outbox;
 mod permissions;
@@ -17,6 +18,7 @@ use serde_json::Value;
 use zoolip_api::{Changes, EventData, Snapshot, UserSettings};
 
 pub(crate) use channels::{Channels, TopicKey};
+pub(crate) use emoji::EmojiNames;
 pub(crate) use groups::Groups;
 pub(crate) use realm::{Limits, RealmStore};
 pub(crate) use unreads::{Conversation, Count, Counts, Unreads};
