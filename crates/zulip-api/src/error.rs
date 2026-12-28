@@ -19,6 +19,8 @@ pub enum Error {
     /// Any 401. `code` tells a wrong password (`AUTHENTICATION_FAILED`) from a revoked key.
     #[error("{msg} ({code})")]
     Unauthorized { code: String, msg: String },
+    #[error("Zulip 12.0 or newer is needed (server has feature level {feature_level})")]
+    UnsupportedServer { feature_level: u32 },
     /// The body is not what the API promises, for example an HTML page from a proxy.
     #[error("unexpected response (http {status}): {detail}")]
     Malformed { status: u16, detail: String },

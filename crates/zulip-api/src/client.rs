@@ -6,7 +6,7 @@ use url::Url;
 
 use crate::{Error, Result};
 
-const TIMEOUT: Duration = Duration::from_secs(30);
+pub(crate) const TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Clone)]
 pub struct Credentials {
@@ -79,6 +79,16 @@ impl Client {
         params: Params,
         timeout: Duration,
     ) -> Result<T> {
+        decode(&self.call_raw(method, path, params, timeout).await?)
+    }
+
+    pub(crate) async fn call_raw(
+        &self,
+        method: Method,
+        path: &str,
+        params: Params,
+        timeout: Duration,
+    ) -> Result<Vec<u8>> {
         let is_get = method == Method::GET;
         let request = self
             .request(method, &format!("/api/v1/{path}"))?
@@ -88,7 +98,7 @@ impl Client {
         } else {
             request.form(&params.0)
         };
-        parse(request.send().await?).await
+        check(request.send().await?).await
     }
 
     /// `url` may be relative to the realm or absolute. Only the realm's own origin gets the
@@ -117,7 +127,7 @@ fn user_agent() -> String {
 
 /// Request parameters. Each endpoint in `zulip.yaml` says which fields are JSON-encoded;
 /// it only matters for strings, lists and objects.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Params(Vec<(&'static str, String)>);
 
 #[allow(dead_code)] // the last ones get their first caller with the message routes
@@ -159,21 +169,18 @@ struct ErrorBody {
     retry_after: Option<f64>,
 }
 
-pub(crate) async fn parse<T: DeserializeOwned>(response: Response) -> Result<T> {
+/// The body of a successful response; anything else becomes an error.
+pub(crate) async fn check(response: Response) -> Result<Vec<u8>> {
     let status = response.status();
     let retry_header = response
         .headers()
         .get(header::RETRY_AFTER)
         .and_then(|v| v.to_str().ok()?.parse().ok());
-    let body = response.bytes().await?;
-    let malformed = |e: serde_json::Error| Error::Malformed {
-        status: status.as_u16(),
-        detail: e.to_string(),
-    };
+    let body = Vec::from(response.bytes().await?);
     if status.is_success() {
         #[cfg(test)]
         assert_no_ignored_parameters(&body);
-        return serde_json::from_slice(&body).map_err(malformed);
+        return Ok(body);
     }
     let error = serde_json::from_slice::<ErrorBody>(&body);
     if status == StatusCode::TOO_MANY_REQUESTS {
@@ -182,7 +189,7 @@ pub(crate) async fn parse<T: DeserializeOwned>(response: Response) -> Result<T> 
             retry_after: seconds.and_then(|s| Duration::try_from_secs_f64(s).ok()),
         });
     }
-    let ErrorBody { code, msg, .. } = error.map_err(malformed)?;
+    let ErrorBody { code, msg, .. } = error.map_err(|e| malformed(status, e))?;
     Err(if status == StatusCode::UNAUTHORIZED {
         Error::Unauthorized { code, msg }
     } else {
@@ -192,6 +199,17 @@ pub(crate) async fn parse<T: DeserializeOwned>(response: Response) -> Result<T> 
             status: status.as_u16(),
         }
     })
+}
+
+pub(crate) fn decode<T: DeserializeOwned>(body: &[u8]) -> Result<T> {
+    serde_json::from_slice(body).map_err(|e| malformed(StatusCode::OK, e))
+}
+
+fn malformed(status: StatusCode, e: serde_json::Error) -> Error {
+    Error::Malformed {
+        status: status.as_u16(),
+        detail: e.to_string(),
+    }
 }
 
 /// The server accepts unknown parameters and only mentions them, so a typo would go unnoticed.
