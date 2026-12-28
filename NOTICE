@@ -6,3 +6,4 @@ zulip-flutter, https://github.com/zulip/zulip-flutter
 Copyright Kandra Labs, Inc., and contributors
 Licensed under the Apache License, Version 2.0: https://www.apache.org/licenses/LICENSE-2.0
 - crates/core/src/store/unreads.rs, crates/core/src/store/unreads/tests.rs
+- crates/core/src/content/ast.rs, crates/core/src/content/link.rs, crates/core/src/content/parse.rs

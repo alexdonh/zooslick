@@ -1,0 +1,38 @@
+---
+source: crates/core/src/content/tests.rs
+expression: blocks(&html)
+---
+[
+    Quote(
+        [
+            Paragraph(
+                [
+                    Text {
+                        text: "quoted",
+                        mark: None,
+                    },
+                ],
+            ),
+            Quote(
+                [
+                    Paragraph(
+                        [
+                            Text {
+                                text: "twice",
+                                mark: None,
+                            },
+                        ],
+                    ),
+                ],
+            ),
+        ],
+    ),
+    Paragraph(
+        [
+            Text {
+                text: "after",
+                mark: None,
+            },
+        ],
+    ),
+]

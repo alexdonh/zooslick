@@ -1,0 +1,28 @@
+---
+source: crates/core/src/content/tests.rs
+expression: blocks(&html)
+---
+[
+    CodeBlock {
+        language: Some(
+            "Diff",
+        ),
+        spans: [
+            CodeSpan {
+                text: "-a",
+                style: Deleted,
+                mark: None,
+            },
+            CodeSpan {
+                text: "\n",
+                style: Plain,
+                mark: None,
+            },
+            CodeSpan {
+                text: "+b",
+                style: Inserted,
+                mark: None,
+            },
+        ],
+    },
+]

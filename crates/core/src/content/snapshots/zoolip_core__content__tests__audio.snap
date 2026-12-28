@@ -1,0 +1,28 @@
+---
+source: crates/core/src/content/tests.rs
+expression: "blocks(concat!(r#\"<p><audio controls preload=\"metadata\" src=\"/user_uploads/1/a.mp3\" title=\"a song\"></audio>\"#,\nr#\"<audio controls data-original-url=\"https://example.com/b.mp3\" src=\"https://cdn.example/x\"></audio></p>\"#,))"
+---
+[
+    Paragraph(
+        [
+            Link {
+                url: "https://zulip.example.com/user_uploads/1/a.mp3",
+                content: [
+                    Text {
+                        text: "a song",
+                        mark: None,
+                    },
+                ],
+            },
+            Link {
+                url: "https://example.com/b.mp3",
+                content: [
+                    Text {
+                        text: "b.mp3",
+                        mark: None,
+                    },
+                ],
+            },
+        ],
+    ),
+]

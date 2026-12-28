@@ -1,0 +1,66 @@
+---
+source: crates/core/src/content/tests.rs
+expression: blocks(&html)
+---
+[
+    Paragraph(
+        [
+            Link {
+                url: "https://zulip.example.com/#narrow/channel/3-general",
+                content: [
+                    Text {
+                        text: "#general",
+                        mark: None,
+                    },
+                ],
+            },
+            Text {
+                text: " ",
+                mark: None,
+            },
+            Link {
+                url: "https://zulip.example.com/#narrow/channel/3-general/topic/login.20server.2048/with/1968",
+                content: [
+                    Text {
+                        text: "#general > login server 48",
+                        mark: None,
+                    },
+                ],
+            },
+            Text {
+                text: " ",
+                mark: None,
+            },
+            Link {
+                url: "https://zulip.example.com/#narrow/channel/3-general/topic//with/2007",
+                content: [
+                    Text {
+                        text: "#general > ",
+                        mark: None,
+                    },
+                    Italic(
+                        [
+                            Text {
+                                text: "general chat",
+                                mark: None,
+                            },
+                        ],
+                    ),
+                ],
+            },
+            Text {
+                text: " ",
+                mark: None,
+            },
+            Link {
+                url: "https://zulip.example.com/#narrow/channel/3-general/topic/login.20server.2048/near/145",
+                content: [
+                    Text {
+                        text: "#general > login server 48 @ 💬",
+                        mark: None,
+                    },
+                ],
+            },
+        ],
+    ),
+]

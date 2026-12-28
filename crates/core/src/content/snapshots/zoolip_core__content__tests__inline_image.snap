@@ -1,0 +1,33 @@
+---
+source: crates/core/src/content/tests.rs
+expression: "blocks(concat!(r#\"<p>see <img alt=\"example image\" class=\"inline-image\" data-original-dimensions=\"1050x700\" \"#,\nr#\"data-original-src=\"/user_uploads/1/a/b.png\" src=\"/user_uploads/thumbnail/1/a/b.png/840x560.webp\"></p>\"#,))"
+---
+[
+    Paragraph(
+        [
+            Text {
+                text: "see ",
+                mark: None,
+            },
+            InlineImage(
+                Image {
+                    url: "https://zulip.example.com/user_uploads/thumbnail/1/a/b.png/840x560.webp",
+                    original: Some(
+                        "https://zulip.example.com/user_uploads/1/a/b.png",
+                    ),
+                    width: Some(
+                        1050,
+                    ),
+                    height: Some(
+                        700,
+                    ),
+                    animated: false,
+                    loading: false,
+                    alt: Some(
+                        "example image",
+                    ),
+                },
+            ),
+        ],
+    ),
+]

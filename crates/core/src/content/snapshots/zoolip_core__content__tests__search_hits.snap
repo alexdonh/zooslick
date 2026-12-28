@@ -1,0 +1,55 @@
+---
+source: crates/core/src/content/tests.rs
+expression: "blocks(concat!(r#\"<p>a <span class=\"highlight\">hit</span> <strong><span class=\"highlight\">bo</span>ld</strong></p>\"#,\nr#\"<div class=\"codehilite\"><pre><code><span class=\"k\">f<span class=\"highlight\">n</span></span></code></pre></div>\"#,))"
+---
+[
+    Paragraph(
+        [
+            Text {
+                text: "a ",
+                mark: None,
+            },
+            Text {
+                text: "hit",
+                mark: Some(
+                    SearchHit,
+                ),
+            },
+            Text {
+                text: " ",
+                mark: None,
+            },
+            Bold(
+                [
+                    Text {
+                        text: "bo",
+                        mark: Some(
+                            SearchHit,
+                        ),
+                    },
+                    Text {
+                        text: "ld",
+                        mark: None,
+                    },
+                ],
+            ),
+        ],
+    ),
+    CodeBlock {
+        language: None,
+        spans: [
+            CodeSpan {
+                text: "f",
+                style: Keyword,
+                mark: None,
+            },
+            CodeSpan {
+                text: "n",
+                style: Keyword,
+                mark: Some(
+                    SearchHit,
+                ),
+            },
+        ],
+    },
+]

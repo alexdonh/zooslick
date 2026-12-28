@@ -1,0 +1,51 @@
+---
+source: crates/core/src/content/tests.rs
+expression: blocks(&html)
+---
+[
+    Spoiler {
+        header: [
+            Paragraph(
+                [
+                    Text {
+                        text: "Head ",
+                        mark: None,
+                    },
+                    Bold(
+                        [
+                            Text {
+                                text: "er",
+                                mark: None,
+                            },
+                        ],
+                    ),
+                ],
+            ),
+        ],
+        body: [
+            Paragraph(
+                [
+                    Text {
+                        text: "hidden",
+                        mark: None,
+                    },
+                ],
+            ),
+            ListBlock {
+                start: None,
+                items: [
+                    [
+                        Paragraph(
+                            [
+                                Text {
+                                    text: "list",
+                                    mark: None,
+                                },
+                            ],
+                        ),
+                    ],
+                ],
+            },
+        ],
+    },
+]

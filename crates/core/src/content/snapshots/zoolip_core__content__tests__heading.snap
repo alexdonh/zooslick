@@ -1,0 +1,32 @@
+---
+source: crates/core/src/content/tests.rs
+expression: blocks(&html)
+---
+[
+    Heading {
+        level: 1,
+        content: [
+            Text {
+                text: "One",
+                mark: None,
+            },
+        ],
+    },
+    Heading {
+        level: 6,
+        content: [
+            Text {
+                text: "Six ",
+                mark: None,
+            },
+            Italic(
+                [
+                    Text {
+                        text: "six",
+                        mark: None,
+                    },
+                ],
+            ),
+        ],
+    },
+]

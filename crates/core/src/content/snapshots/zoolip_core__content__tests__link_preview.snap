@@ -1,0 +1,18 @@
+---
+source: crates/core/src/content/tests.rs
+expression: "blocks(concat!(r#\"<div class=\"message_embed\"><a class=\"message_embed_image\" href=\"https://example.com/\" \"#,\nr#\"style=\"background-image: url(&quot;https://img.example/a(1).png&quot;)\"></a>\"#,\nr#\"<div class=\"data-container\"><div class=\"message_embed_title\"><a href=\"https://example.com/\">T</a></div>\"#,\nr#\"<div class=\"message_embed_description\">D</div></div></div>\"#,))"
+---
+[
+    LinkPreview {
+        url: "https://example.com/",
+        image: Some(
+            "https://img.example/a(1).png",
+        ),
+        title: Some(
+            "T",
+        ),
+        description: Some(
+            "D",
+        ),
+    },
+]

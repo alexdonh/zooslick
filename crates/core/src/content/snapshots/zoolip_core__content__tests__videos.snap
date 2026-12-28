@@ -1,0 +1,13 @@
+---
+source: crates/core/src/content/tests.rs
+expression: "blocks(concat!(r#\"<div class=\"message_inline_image message_inline_video\"><a href=\"/user_uploads/1/v.mp4\">\"#,\nr#\"<video preload=\"metadata\" src=\"/user_uploads/1/v.mp4\">\"#,\n\"\\n</video></a></div>\",\nr#\"<div class=\"youtube-video message_inline_image\"><a data-id=\"x\" href=\"https://youtu.be/x\">\"#,\nr#\"<img src=\"https://img.example/x.jpg\"></a></div>\"#,))"
+---
+[
+    Video {
+        url: "https://zulip.example.com/user_uploads/1/v.mp4",
+    },
+    VideoLink {
+        url: "https://youtu.be/x",
+        preview: "https://img.example/x.jpg",
+    },
+]

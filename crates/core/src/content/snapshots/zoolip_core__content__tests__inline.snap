@@ -1,0 +1,84 @@
+---
+source: crates/core/src/content/tests.rs
+expression: blocks(&html)
+---
+[
+    Paragraph(
+        [
+            Bold(
+                [
+                    Text {
+                        text: "bold",
+                        mark: None,
+                    },
+                ],
+            ),
+            Text {
+                text: " ",
+                mark: None,
+            },
+            Italic(
+                [
+                    Text {
+                        text: "italic",
+                        mark: None,
+                    },
+                ],
+            ),
+            Text {
+                text: " ",
+                mark: None,
+            },
+            Strike(
+                [
+                    Text {
+                        text: "gone",
+                        mark: None,
+                    },
+                ],
+            ),
+            Text {
+                text: " ",
+                mark: None,
+            },
+            Code(
+                [
+                    Text {
+                        text: "co  de",
+                        mark: None,
+                    },
+                ],
+            ),
+            Text {
+                text: " ",
+                mark: None,
+            },
+            Link {
+                url: "https://example.com/a?b=c",
+                content: [
+                    Text {
+                        text: "link",
+                        mark: None,
+                    },
+                ],
+            },
+            LineBreak,
+            Text {
+                text: "second ",
+                mark: None,
+            },
+            Bold(
+                [
+                    Text {
+                        text: "_both_",
+                        mark: None,
+                    },
+                ],
+            ),
+            Text {
+                text: " line",
+                mark: None,
+            },
+        ],
+    ),
+]

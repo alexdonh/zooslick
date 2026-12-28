@@ -1,0 +1,136 @@
+---
+source: crates/core/src/content/tests.rs
+expression: blocks(&html)
+---
+[
+    Table(
+        [
+            TableRow {
+                is_header: true,
+                cells: [
+                    TableCell {
+                        align: Left,
+                        content: [
+                            Text {
+                                text: "a",
+                                mark: None,
+                            },
+                        ],
+                    },
+                    TableCell {
+                        align: Center,
+                        content: [
+                            Text {
+                                text: "b",
+                                mark: None,
+                            },
+                        ],
+                    },
+                    TableCell {
+                        align: Right,
+                        content: [
+                            Text {
+                                text: "c",
+                                mark: None,
+                            },
+                        ],
+                    },
+                    TableCell {
+                        align: Start,
+                        content: [
+                            Text {
+                                text: "d",
+                                mark: None,
+                            },
+                        ],
+                    },
+                ],
+            },
+            TableRow {
+                is_header: false,
+                cells: [
+                    TableCell {
+                        align: Left,
+                        content: [
+                            Text {
+                                text: "1",
+                                mark: None,
+                            },
+                        ],
+                    },
+                    TableCell {
+                        align: Center,
+                        content: [
+                            Bold(
+                                [
+                                    Text {
+                                        text: "2",
+                                        mark: None,
+                                    },
+                                ],
+                            ),
+                        ],
+                    },
+                    TableCell {
+                        align: Right,
+                        content: [
+                            Code(
+                                [
+                                    Text {
+                                        text: "3",
+                                        mark: None,
+                                    },
+                                ],
+                            ),
+                        ],
+                    },
+                    TableCell {
+                        align: Start,
+                        content: [
+                            Text {
+                                text: "x",
+                                mark: None,
+                            },
+                        ],
+                    },
+                ],
+            },
+            TableRow {
+                is_header: false,
+                cells: [
+                    TableCell {
+                        align: Left,
+                        content: [
+                            Text {
+                                text: "4",
+                                mark: None,
+                            },
+                        ],
+                    },
+                    TableCell {
+                        align: Center,
+                        content: [],
+                    },
+                    TableCell {
+                        align: Right,
+                        content: [
+                            Text {
+                                text: "6",
+                                mark: None,
+                            },
+                        ],
+                    },
+                    TableCell {
+                        align: Start,
+                        content: [
+                            Text {
+                                text: "y",
+                                mark: None,
+                            },
+                        ],
+                    },
+                ],
+            },
+        ],
+    ),
+]

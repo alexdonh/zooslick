@@ -12,6 +12,8 @@ workspace = true
 [dependencies]
 async-channel.workspace = true
 getrandom.workspace = true
+html5ever.workspace = true
+markup5ever_rcdom.workspace = true
 rusqlite.workspace = true
 rusqlite_migration.workspace = true
 serde.workspace = true
@@ -24,5 +26,6 @@ zoolip-api.workspace = true
 
 [dev-dependencies]
 futures-executor.workspace = true
+insta.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 tracing-subscriber.workspace = true

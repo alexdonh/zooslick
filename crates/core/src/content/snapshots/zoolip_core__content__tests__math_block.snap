@@ -1,0 +1,25 @@
+---
+source: crates/core/src/content/tests.rs
+expression: blocks(&html)
+---
+[
+    Paragraph(
+        [
+            Text {
+                text: "before",
+                mark: None,
+            },
+        ],
+    ),
+    MathBlock(
+        "\\frac{a}{b}",
+    ),
+    Paragraph(
+        [
+            Text {
+                text: "after",
+                mark: None,
+            },
+        ],
+    ),
+]

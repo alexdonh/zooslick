@@ -1,5 +1,6 @@
 //! Sync, store, view models and threads shared by all Zoolip apps.
 
+pub mod content;
 mod db;
 mod error;
 mod secret;

@@ -1,0 +1,23 @@
+---
+source: crates/core/src/content/tests.rs
+expression: blocks(&html)
+---
+[
+    Paragraph(
+        [
+            Text {
+                text: "a",
+                mark: None,
+            },
+        ],
+    ),
+    Rule,
+    Paragraph(
+        [
+            Text {
+                text: "b",
+                mark: None,
+            },
+        ],
+    ),
+]

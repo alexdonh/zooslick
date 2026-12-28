@@ -1,0 +1,93 @@
+---
+source: crates/core/src/content/tests.rs
+expression: blocks(&html)
+---
+[
+    CodeBlock {
+        language: Some(
+            "Python",
+        ),
+        spans: [
+            CodeSpan {
+                text: "# note",
+                style: Comment,
+                mark: None,
+            },
+            CodeSpan {
+                text: "\n",
+                style: Plain,
+                mark: None,
+            },
+            CodeSpan {
+                text: "def",
+                style: Keyword,
+                mark: None,
+            },
+            CodeSpan {
+                text: " ",
+                style: Plain,
+                mark: None,
+            },
+            CodeSpan {
+                text: "f",
+                style: Function,
+                mark: None,
+            },
+            CodeSpan {
+                text: "(x):\n    ",
+                style: Plain,
+                mark: None,
+            },
+            CodeSpan {
+                text: "return",
+                style: Keyword,
+                mark: None,
+            },
+            CodeSpan {
+                text: " ",
+                style: Plain,
+                mark: None,
+            },
+            CodeSpan {
+                text: "'a'",
+                style: String,
+                mark: None,
+            },
+            CodeSpan {
+                text: " ",
+                style: Plain,
+                mark: None,
+            },
+            CodeSpan {
+                text: "+",
+                style: Operator,
+                mark: None,
+            },
+            CodeSpan {
+                text: " ",
+                style: Plain,
+                mark: None,
+            },
+            CodeSpan {
+                text: "str",
+                style: Name,
+                mark: None,
+            },
+            CodeSpan {
+                text: "(",
+                style: Plain,
+                mark: None,
+            },
+            CodeSpan {
+                text: "1",
+                style: Number,
+                mark: None,
+            },
+            CodeSpan {
+                text: ")",
+                style: Plain,
+                mark: None,
+            },
+        ],
+    },
+]

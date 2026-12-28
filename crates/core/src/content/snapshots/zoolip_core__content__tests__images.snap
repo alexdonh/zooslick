@@ -1,0 +1,67 @@
+---
+source: crates/core/src/content/tests.rs
+expression: "blocks(concat!(r#\"<p>two</p><div class=\"message_inline_image\"><a href=\"/user_uploads/1/a/b.png\" title=\"b.png\">\"#,\nr#\"<img data-original-dimensions=\"1920x1080\" data-original-content-type=\"image/png\" \"#,\nr#\"src=\"/user_uploads/thumbnail/1/a/b.png/840x560.webp\"></a></div>\"#,\nr#\"<div class=\"message_inline_image\"><a href=\"https://example.com/c.gif\">\"#,\nr#\"<img class=\"image-loading-placeholder\" data-animated=\"true\" src=\"/static/spinner.png\"></a></div>\"#,\nr#\"<p>one</p><div class=\"message_inline_image\"><a href=\"/d.png\"><img src=\"/d.png\"></a></div>\"#,))"
+---
+[
+    Paragraph(
+        [
+            Text {
+                text: "two",
+                mark: None,
+            },
+        ],
+    ),
+    Images(
+        [
+            Image {
+                url: "https://zulip.example.com/user_uploads/thumbnail/1/a/b.png/840x560.webp",
+                original: Some(
+                    "https://zulip.example.com/user_uploads/1/a/b.png",
+                ),
+                width: Some(
+                    1920,
+                ),
+                height: Some(
+                    1080,
+                ),
+                animated: false,
+                loading: false,
+                alt: None,
+            },
+            Image {
+                url: "https://zulip.example.com/static/spinner.png",
+                original: Some(
+                    "https://example.com/c.gif",
+                ),
+                width: None,
+                height: None,
+                animated: true,
+                loading: true,
+                alt: None,
+            },
+        ],
+    ),
+    Paragraph(
+        [
+            Text {
+                text: "one",
+                mark: None,
+            },
+        ],
+    ),
+    Images(
+        [
+            Image {
+                url: "https://zulip.example.com/d.png",
+                original: Some(
+                    "https://zulip.example.com/d.png",
+                ),
+                width: None,
+                height: None,
+                animated: false,
+                loading: false,
+                alt: None,
+            },
+        ],
+    ),
+]

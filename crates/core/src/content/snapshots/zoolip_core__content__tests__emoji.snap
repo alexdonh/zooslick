@@ -1,0 +1,30 @@
+---
+source: crates/core/src/content/tests.rs
+expression: blocks(&html)
+---
+[
+    Paragraph(
+        [
+            UnicodeEmoji {
+                emoji: "🎉",
+                text: ":tada:",
+            },
+            Text {
+                text: " ",
+                mark: None,
+            },
+            CustomEmoji {
+                url: "https://zulip.example.com/static/generated/emoji/images/emoji/unicode/zulip.png",
+                text: ":zulip:",
+            },
+            Text {
+                text: " ",
+                mark: None,
+            },
+            UnicodeEmoji {
+                emoji: "🇻🇳",
+                text: ":flag_vietnam:",
+            },
+        ],
+    ),
+]
