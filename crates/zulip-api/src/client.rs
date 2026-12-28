@@ -406,7 +406,7 @@ mod tests {
             api_key: "sekrit".into(),
         };
         let realm = "https://zulip.example.com".parse().unwrap();
-        let client = Client::new(realm, Some(credentials)).unwrap();
+        let client = Client::build(realm, Some(credentials), None).unwrap();
         assert!(!format!("{client:?}").contains("sekrit"));
     }
 }
