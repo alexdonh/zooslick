@@ -87,9 +87,18 @@ impl ReactionType {
 pub enum GroupSetting {
     Group(u64),
     Anonymous {
+        #[serde(deserialize_with = "sorted")]
         direct_members: Vec<u64>,
+        #[serde(deserialize_with = "sorted")]
         direct_subgroups: Vec<u64>,
     },
+}
+
+/// Events list them in any order, which must not look like a difference.
+fn sorted<'de, D: Deserializer<'de>>(json: D) -> Result<Vec<u64>, D::Error> {
+    let mut ids = Vec::deserialize(json)?;
+    ids.sort_unstable();
+    Ok(ids)
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]

@@ -48,18 +48,19 @@ fn realm_settings() {
             json!({"type": "realm", "op": "update_dict", "property": "default", "data": {
                 "topics_policy": "disable_empty_topic", "mandatory_topics": true,
                 "message_content_edit_limit_seconds": null,
-                "can_resolve_topics_group": {"direct_members": [8], "direct_subgroups": []}}}),
+                "can_resolve_topics_group": {"direct_members": [9, 8], "direct_subgroups": []}}}),
         ],
     );
     let realm = &s.realm.settings;
     assert_eq!(realm.realm_name, "New");
     assert_eq!(realm.realm_topics_policy, TopicsPolicy::DisableEmptyTopic);
     assert_eq!(realm.realm_message_content_edit_limit_seconds, None);
-    let anonymous = matches!(
-        realm.realm_can_resolve_topics_group,
-        GroupSetting::Anonymous { .. }
-    );
-    assert!(anonymous);
+    // in the order that a snapshot has
+    let people = GroupSetting::Anonymous {
+        direct_members: vec![8, 9],
+        direct_subgroups: vec![],
+    };
+    assert_eq!(realm.realm_can_resolve_topics_group, people);
 }
 
 #[test]
