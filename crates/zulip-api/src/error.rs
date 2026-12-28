@@ -18,7 +18,8 @@ pub enum Error {
     },
     #[error("rate limited, retry after {retry_after:?}")]
     RateLimited { retry_after: Option<Duration> },
-    /// Any 401. `code` tells a wrong password (`AUTHENTICATION_FAILED`) from a revoked key.
+    /// Any 401. `code` tells a wrong password (`AUTHENTICATION_FAILED`) from a revoked key;
+    /// it is empty when the server gave none.
     #[error("{msg} ({code})")]
     Unauthorized { code: String, msg: String },
     #[error("Zulip 12.0 or newer is needed (server has feature level {feature_level})")]

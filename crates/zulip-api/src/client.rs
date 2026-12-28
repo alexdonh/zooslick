@@ -212,15 +212,16 @@ pub(crate) async fn check(response: Response) -> Result<Vec<u8>> {
             retry_after: seconds.and_then(|s| Duration::try_from_secs_f64(s).ok()),
         });
     }
+    if status == StatusCode::UNAUTHORIZED {
+        // the upload endpoint answers without a `code`
+        let (code, msg) = error.map(|e| (e.code, e.msg)).unwrap_or_default();
+        return Err(Error::Unauthorized { code, msg });
+    }
     let ErrorBody { code, msg, .. } = error.map_err(|e| malformed(status, e))?;
-    Err(if status == StatusCode::UNAUTHORIZED {
-        Error::Unauthorized { code, msg }
-    } else {
-        Error::Api {
-            code,
-            msg,
-            status: status.as_u16(),
-        }
+    Err(Error::Api {
+        code,
+        msg,
+        status: status.as_u16(),
     })
 }
 
@@ -315,6 +316,13 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(e, Error::Unauthorized { code, .. } if code == "AUTHENTICATION_FAILED"));
+    }
+
+    #[tokio::test]
+    async fn unauthorized_without_code() {
+        let body = json!({"message": "Unauthenticated upload"});
+        let e = respond(ResponseTemplate::new(401).set_body_json(body)).await;
+        assert!(matches!(e, Err(Error::Unauthorized { code, .. }) if code.is_empty()));
     }
 
     #[tokio::test]
