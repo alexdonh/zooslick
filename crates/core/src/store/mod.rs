@@ -3,6 +3,7 @@
 
 mod channels;
 mod groups;
+mod permissions;
 mod realm;
 mod users;
 

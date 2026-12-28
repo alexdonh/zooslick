@@ -1,6 +1,6 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use zoolip_api::{EventData, UserGroup};
+use zoolip_api::{EventData, GroupSetting, UserGroup};
 
 use super::{Applied, patch, revoke};
 
@@ -25,6 +25,36 @@ impl Groups {
 
     fn get_mut(&mut self, id: u64) -> Result<&mut UserGroup, String> {
         self.0.get_mut(&id).ok_or_else(|| "unknown group".into())
+    }
+
+    /// Whether a person is in the group or in any group inside it.
+    #[allow(dead_code)] // only permissions ask, which wait for their view models
+    pub(super) fn contains(&self, setting: &GroupSetting, user_id: u64) -> bool {
+        let mut open = match setting {
+            GroupSetting::Group(id) => vec![*id],
+            GroupSetting::Anonymous {
+                direct_members,
+                direct_subgroups,
+            } => {
+                if direct_members.contains(&user_id) {
+                    return true;
+                }
+                direct_subgroups.clone()
+            }
+        };
+        let mut seen = HashSet::new();
+        while let Some(id) = open.pop() {
+            if !seen.insert(id) {
+                continue;
+            }
+            if let Some(group) = self.0.get(&id) {
+                if group.members.contains(&user_id) {
+                    return true;
+                }
+                open.extend(&group.direct_subgroup_ids);
+            }
+        }
+        false
     }
 
     pub(super) fn revoke(&mut self, user_id: u64) -> Applied {
