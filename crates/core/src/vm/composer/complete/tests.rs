@@ -343,9 +343,15 @@ fn replaces_what_was_typed() {
     let text = "Chào @ali, bye";
     let found = app.complete(text, "Chào @ali".len()).unwrap();
     assert_eq!(&text[found.start..found.end], "@ali");
-    assert_eq!(found.rows[0].insert, "@**Alice** ");
-    let found = app.complete("@ali bye", 4).unwrap();
     assert_eq!(found.rows[0].insert, "@**Alice**");
+    for (text, insert) in [
+        ("@ali", "@**Alice** "),
+        ("@alibye", "@**Alice** "),
+        ("@ali bye", "@**Alice**"),
+        ("@ali)", "@**Alice**"),
+    ] {
+        assert_eq!(app.complete(text, 4).unwrap().rows[0].insert, insert);
+    }
     assert_eq!(app.inserts("/"), ["/me", "/poll"]);
     assert_eq!(app.inserts("/po"), ["/poll"]);
 }

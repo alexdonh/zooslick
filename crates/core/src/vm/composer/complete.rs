@@ -170,7 +170,9 @@ impl Context<'_> {
             Query::Emoji(name) => self.emoji(name),
             Query::Command(name) => commands(name),
         };
-        if !text[end..].starts_with(char::is_whitespace) {
+        // but not before a comma or a bracket
+        let next = text[end..].chars().next();
+        if next.is_none_or(char::is_alphanumeric) {
             rows.iter_mut().for_each(|row| row.insert.push(' '));
         }
         (!rows.is_empty()).then_some(Completions { start, end, rows })
