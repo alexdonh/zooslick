@@ -22,7 +22,7 @@ Both versions use port 8443, so run one at a time.
 
 - Mac: `export ZOOLIP_DEV_CA=$PWD/certs/ca.crt`
 - iOS simulator: `xcrun simctl keychain booted add-root-cert certs/ca.crt`
-- Android emulator: `adb reverse tcp:8443 tcp:8443`; the debug build trusts the CA through its network security config
+- Android emulator: `adb reverse tcp:8443 tcp:8443`; the debug build gives its dev server client this CA and maps `zulip.localhost` to 127.0.0.1
 
 ## Test users
 
