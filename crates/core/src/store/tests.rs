@@ -7,7 +7,7 @@ use futures_executor::block_on;
 use serde_json::json;
 use zoolip_api::{Client, Event, GroupSetting, ReactionType, Role, TopicsPolicy, VisibilityPolicy};
 
-use super::{channels::TopicKey, *};
+use super::*;
 use crate::{Core, tests::core_with};
 
 pub fn snapshot() -> Snapshot {
@@ -399,8 +399,25 @@ impl<'a> Person<'a> {
         compare("groups", s.groups == fresh.groups);
         compare("settings", s.settings == fresh.settings);
         compare("alert words", s.alert_words == fresh.alert_words);
+        compare("unreads", s.unreads == fresh.unreads);
         compare("the rest", *s == fresh);
     }
+}
+
+/// Everyone at once, because it takes a while.
+fn check_all(people: &mut [Person<'_>; 3], failures: &mut Vec<String>, when: &str) {
+    std::thread::scope(|scope| {
+        let checks = people.each_mut().map(|person| {
+            scope.spawn(move || {
+                let mut failures = vec![];
+                person.check(&mut failures, when);
+                failures
+            })
+        });
+        for check in checks {
+            failures.extend(check.join().unwrap());
+        }
+    });
 }
 
 /// Makes many changes that can be undone, or undoes them.
@@ -487,6 +504,75 @@ fn change([alice, bob, _]: &[Person<'_>; 3], old: &Old, on: bool, f: &mut Vec<St
     std::thread::sleep(Duration::from_secs(1));
 }
 
+/// Sends messages, then edits, reads, moves and deletes them.
+fn talk(people: &mut [Person<'_>; 3], old: &Old, f: &mut Vec<String>) {
+    let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis();
+    let [alice, bob, dave] = &*people;
+    let (alice_id, bob_id, dave_id) = (alice.store.user_id, bob.store.user_id, dave.store.user_id);
+    let general = old.general.stream_id;
+    let channels = &dave.store.channels;
+    // Bob is in it and the guest is not
+    let private = bob.store.channels.subscribed.keys();
+    let private = private.copied().find(|id| !channels.by_id.contains_key(id));
+    let topic = |what: &str| format!("{what} {now}");
+    let to_topic = |topic: String, content: &str| json!({"type": "channel", "to": general, "topic": topic, "content": content});
+    let to_people = |ids: &[u64]| json!({"type": "direct", "to": ids, "content": "hello"});
+    let messages: Vec<u64> = [
+        to_topic(topic("Talk"), "@**Bob** hello"),
+        to_topic(topic("talk"), "@**Dave** hello"),
+        to_topic(topic("TALK"), "@**all** hello"),
+        to_topic(String::new(), "hello"),
+        to_people(&[bob_id]),
+        to_people(&[dave_id, bob_id]),
+        to_people(&[alice_id]),
+    ]
+    .into_iter()
+    .map(|message| alice.send(f, "POST", "messages", message)["id"].as_u64())
+    .map(Option::unwrap_or_default)
+    .collect();
+    let step = |people: &mut [Person<'_>; 3], f: &mut Vec<String>, when: &str, bobs: &[usize]| {
+        // some events are sent just after the response
+        std::thread::sleep(Duration::from_secs(1));
+        check_all(people, f, when);
+        let unread = |i: &usize| people[1].store.unreads.is_unread(messages[*i]) == Some(true);
+        let unread: Vec<_> = (0..messages.len()).filter(unread).collect();
+        if unread != bobs {
+            f.push(format!("{when}: unread for Bob: {unread:?}"));
+        }
+    };
+    step(people, f, "sent", &[0, 1, 2, 3, 4, 5]);
+
+    let [alice, bob, _] = &*people;
+    let mark = |op: &str, ids: &[u64]| json!({"messages": ids, "op": op, "flag": "read"});
+    bob.send(f, "POST", "messages/flags", mark("add", &messages[..5]));
+    let path = |i: usize| format!("messages/{}", messages[i]);
+    alice.send(f, "PATCH", &path(5), json!({"content": "@**Bob** hello"}));
+    step(people, f, "read and edited", &[5]);
+
+    let [alice, bob, _] = &*people;
+    bob.send(f, "POST", "messages/flags", mark("remove", &messages[..5]));
+    let fields = json!({"topic": topic("moved"), "propagate_mode": "change_one",
+        "send_notification_to_new_thread": false, "send_notification_to_old_thread": false});
+    alice.send(f, "PATCH", &path(1), fields);
+    step(people, f, "unread and moved", &[0, 1, 2, 3, 4, 5]);
+
+    let [alice, _, _] = &*people;
+    if let Some(private) = private {
+        let fields = json!({"stream_id": private, "propagate_mode": "change_one",
+            "send_notification_to_new_thread": false, "send_notification_to_old_thread": false});
+        alice.send(f, "PATCH", &path(1), fields);
+    } else {
+        f.push("no channel that the guest is not in".into());
+    }
+    step(people, f, "moved to another channel", &[0, 1, 2, 3, 4, 5]);
+
+    let [alice, _, _] = &*people;
+    for i in 0..messages.len() {
+        alice.send(f, "DELETE", &path(i), json!({}));
+    }
+    step(people, f, "deleted", &[]);
+}
+
 /// Creates a channel, folders, groups and a person, changes them, and archives them again.
 /// Zulip cannot delete them, so every run leaves a few archived ones on the server.
 fn create(people: &mut [Person<'_>; 3], old: &Old, f: &mut Vec<String>) {
@@ -494,9 +580,7 @@ fn create(people: &mut [Person<'_>; 3], old: &Old, f: &mut Vec<String>) {
     let [alice_id, bob_id, dave_id] = people.each_ref().map(|p| p.store.user_id);
     let check = |people: &mut [Person<'_>; 3], f: &mut Vec<String>, when: &str| {
         std::thread::sleep(Duration::from_secs(1));
-        for person in people {
-            person.check(f, when);
-        }
+        check_all(people, f, when);
     };
     let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis();
     let name = |what: &str| format!("{what} {now}");
@@ -658,10 +742,9 @@ fn live_snapshot_plus_events_is_a_fresh_snapshot() {
     let mut failures = vec![];
     for (on, when) in [(true, "changed"), (false, "restored")] {
         change(&people, &old, on, &mut failures);
-        for person in &mut people {
-            person.check(&mut failures, when);
-        }
+        check_all(&mut people, &mut failures, when);
     }
+    talk(&mut people, &old, &mut failures);
     create(&mut people, &old, &mut failures);
     let store = &people[0].store;
     if store.realm.settings != old.realm

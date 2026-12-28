@@ -5,15 +5,17 @@ mod channels;
 mod groups;
 mod permissions;
 mod realm;
+mod unreads;
 mod users;
 
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use zoolip_api::{Changes, EventData, Snapshot, UserSettings};
 
-pub(crate) use channels::Channels;
+pub(crate) use channels::{Channels, TopicKey};
 pub(crate) use groups::Groups;
 pub(crate) use realm::RealmStore;
+pub(crate) use unreads::Unreads;
 pub(crate) use users::Users;
 
 /// An error means that events and state do not fit together and a new snapshot is needed.
@@ -30,6 +32,7 @@ pub(crate) struct Store {
     pub groups: Groups,
     pub settings: UserSettings,
     pub alert_words: Vec<String>,
+    pub unreads: Unreads,
 }
 
 impl Store {
@@ -51,6 +54,7 @@ impl Store {
             groups: Groups::new(s.realm_user_groups),
             settings: s.user_settings,
             alert_words: s.alert_words,
+            unreads: Unreads::new(s.unread_msgs, s.user_id),
         }
     }
 
@@ -110,7 +114,15 @@ impl Store {
             | SubgroupsAdded { .. }
             | SubgroupsRemoved { .. } => self.groups.apply(event)?,
 
-            // messages, unreads, drafts and presence come with their own items
+            Message { .. }
+            | UpdateMessage { .. }
+            | DeleteMessage { .. }
+            | FlagsAdded { .. }
+            | FlagsRemoved { .. } => {
+                self.unreads.apply(&event, &self.channels, self.user_id)?;
+            }
+
+            // drafts and presence come with their own items
             _ => {}
         }
         Ok(())

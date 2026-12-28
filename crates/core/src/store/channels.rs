@@ -15,7 +15,6 @@ use super::{Applied, one, patch};
 /// is kept for display.
 #[derive(Clone, Debug)]
 pub(crate) struct TopicKey {
-    #[allow(dead_code)] // the sidebar (P3.10) shows it
     pub name: String,
     folded: String,
 }
@@ -105,6 +104,19 @@ impl Channels {
             self.topic_policies.remove(&key);
         } else {
             self.topic_policies.insert(key, topic.visibility_policy);
+        }
+    }
+
+    /// A topic's own policy wins over its channel's. Channels we are not in count as muted.
+    #[allow(dead_code)] // only counts ask, which wait for their view models
+    pub fn is_topic_muted(&self, channel_id: u64, topic: &TopicKey) -> bool {
+        match self.topic_policies.get(&(channel_id, topic.clone())) {
+            Some(VisibilityPolicy::Muted) => true,
+            Some(VisibilityPolicy::Unmuted | VisibilityPolicy::Followed) => false,
+            _ => {
+                let subscribed = self.subscribed.get(&channel_id);
+                subscribed.is_none_or(|s| s.settings.is_muted)
+            }
         }
     }
 
