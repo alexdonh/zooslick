@@ -613,7 +613,13 @@ impl TimelineState {
                     self.newest = self.newest.max(Some(message.id));
                     self.oldest = self.oldest.or(Some(message.id));
                     let words = &store.alert_words;
-                    self.insert(Item::new(message, &self.realm, store.user_id, words));
+                    if self.find(message.id).is_ok() {
+                        // from a page; "mark all as read" from before it was sent can have
+                        // changed it here
+                        self.each(&[message.id], |item| item.message.flags = flags.clone());
+                    } else {
+                        self.insert(Item::new(message, &self.realm, store.user_id, words));
+                    }
                 }
             }
             EventData::UpdateMessage {
@@ -748,18 +754,17 @@ impl TimelineState {
 
     fn entries(&self) -> Vec<Entry> {
         let mut out = vec![];
-        let end = |progress, failed: bool| match progress {
+        let end = |progress| match progress {
             Wanted | Running => End::Loading,
             Idle | Failed => End::More {
-                failed: failed || progress == Failed,
+                failed: progress == Failed,
             },
         };
-        let failed = self.all == Failed;
         if !self.loaded {
-            return vec![Entry::Top(end(self.all, failed))];
+            return vec![Entry::Top(end(self.all))];
         }
-        if !self.found_oldest || failed {
-            out.push(Entry::Top(end(self.older, failed)));
+        if !self.found_oldest {
+            out.push(Entry::Top(end(self.older)));
         }
         let mut before: Option<&Message> = None;
         // Shown only when the place is certain: the message below it is the first unread one,
@@ -793,8 +798,11 @@ impl TimelineState {
             });
             before = Some(message);
         }
-        if !self.found_newest {
-            out.push(Entry::Bottom(end(self.newer, false)));
+        if self.all == Failed {
+            // what was missed is not there
+            out.push(Entry::Bottom(end(self.all)));
+        } else if !self.found_newest {
+            out.push(Entry::Bottom(end(self.newer)));
         }
         out
     }

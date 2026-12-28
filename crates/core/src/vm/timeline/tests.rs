@@ -181,6 +181,19 @@ impl Server {
         self.events.push(event(json));
     }
 
+    fn read_all(&mut self) {
+        for message in &mut self.messages {
+            if !message.flags.iter().any(|f| f == "read") {
+                message.flags.push("read".into());
+            }
+        }
+        self.events.push(EventData::FlagsAdded {
+            flag: "read".into(),
+            messages: vec![],
+            all: true,
+        });
+    }
+
     fn react(&mut self, at: usize, user: u64, code: &str) {
         let message = &mut self.messages[at];
         let reaction = Reaction {
@@ -430,6 +443,7 @@ fn random_changes_end_as_the_server_has_it() {
                         .push(event(json!({"type": "muted_users", "muted_users":
                     if below(2) == 0 { json!([]) } else { json!([{"id": BOB, "timestamp": 1}]) }})))
                 }
+                19 if below(3) == 0 => server.read_all(),
                 11..=13 => {
                     let count = below(server.events.len() + 1);
                     app.receive(&mut server, count);
@@ -648,6 +662,23 @@ fn failures_can_be_tried_again() {
     app.state.retry();
     app.settle(&mut server);
     assert_eq!(app.shown(), "day new +1 2 3 4 5 6 7 8 9");
+}
+
+/// What is shown may have a gap before the newest messages, so the end must say so.
+#[test]
+fn failed_reload_shows_at_the_end() {
+    let here = dm(&[BOB]);
+    let mut server = Server::default();
+    server.send(1, &here, ME, 0);
+    let mut app = App::new(here, TimelineStart::Newest);
+    app.settle(&mut server);
+    app.state.reload();
+    let load = app.state.next_load(&app.store).unwrap();
+    app.finish(&load, None);
+    assert_eq!(app.shown(), "day +1 failed");
+    app.state.want(false);
+    app.settle(&mut server);
+    assert_eq!(app.shown(), "day +1");
 }
 
 #[test]
