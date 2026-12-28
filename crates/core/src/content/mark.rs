@@ -1,7 +1,6 @@
 use super::ast::*;
 
 /// Marks the person's alert words. Only call this when the server set `has_alert_word`.
-#[allow(dead_code)] // the timeline (P3.8) uses it
 pub(crate) fn mark_alert_words(blocks: &mut [Block], words: &[String]) {
     // the longest wins where words overlap
     let mut words: Vec<&str> = words

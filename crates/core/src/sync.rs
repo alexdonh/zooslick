@@ -2,7 +2,8 @@
 //! app runs.
 
 use std::{
-    sync::{Arc, Mutex, PoisonError},
+    collections::HashMap,
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
     time::Duration,
 };
 
@@ -12,7 +13,11 @@ use tokio::{
 };
 use zoolip_api::{Client, Error, Event, Result, Snapshot};
 
-use crate::{AbortOnDrop, Core, store::Store};
+use crate::{
+    AbortOnDrop, Core,
+    store::Store,
+    vm::{Timeline, TimelineStart, TimelineState, TimelineTarget},
+};
 
 /// The server sends a heartbeat every minute, so a longer silence means a dead connection.
 const POLL_TIMEOUT: Duration = Duration::from_secs(90);
@@ -38,9 +43,63 @@ pub enum ConnectionState {
 pub(crate) struct Connection {
     _task: AbortOnDrop<()>,
     wake: Arc<Notify>,
+    client: Client,
+    live: Arc<Live>,
+}
+
+impl Drop for Connection {
+    fn drop(&mut self) {
+        // ends their channels
+        self.live.lock().timelines.clear();
+    }
+}
+
+/// What the event loop writes and the view models read.
+#[derive(Default)]
+pub(crate) struct Live(Mutex<LiveData>);
+
+#[derive(Default)]
+pub(crate) struct LiveData {
     /// `None` until the first snapshot. Keeps the last state while offline.
-    #[allow(dead_code)] // the view models (P3.8) read it
-    store: Arc<Mutex<Option<Store>>>,
+    pub store: Option<Store>,
+    /// The open ones, by a number of our own.
+    pub timelines: HashMap<u64, TimelineState>,
+}
+
+impl Live {
+    /// Never hold this across an await.
+    pub fn lock(&self) -> MutexGuard<'_, LiveData> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl LiveData {
+    fn update(&mut self, update: &Update) -> std::result::Result<(), String> {
+        let Self { store, timelines } = self;
+        match update {
+            Update::State(ConnectionState::Live) => {
+                timelines.values_mut().for_each(TimelineState::retry);
+            }
+            Update::State(_) => {}
+            Update::Snapshot(snapshot) => {
+                *store = Some(Store::new((**snapshot).clone()));
+                timelines.values_mut().for_each(TimelineState::reload);
+            }
+            Update::Event(event) => {
+                let store = store.as_mut().ok_or("event before snapshot")?;
+                store.apply(event.data.clone())?;
+                for timeline in timelines.values_mut() {
+                    timeline.apply(&event.data, store);
+                }
+            }
+        }
+        if let Some(store) = store {
+            for timeline in timelines.values_mut() {
+                timeline.publish(store);
+            }
+        }
+        Ok(())
+    }
 }
 
 impl Core {
@@ -57,36 +116,47 @@ impl Core {
         };
         let wake = Arc::new(Notify::new());
         let waker = wake.clone();
-        let store = Arc::new(Mutex::new(None));
-        let (writer, session) = (store.clone(), self.session.clone());
+        let live = Arc::new(Live::default());
+        let (writer, session) = (live.clone(), self.session.clone());
+        let poller = client.clone();
         let task = self.rt.spawn(async move {
             let on_update = |update| {
-                let mut store = writer.lock().unwrap_or_else(PoisonError::into_inner);
-                match update {
+                match &update {
                     // fails only when nobody listens
-                    Update::State(state) => drop(states.try_send(state)),
+                    Update::State(state) => drop(states.try_send(*state)),
                     Update::Snapshot(snapshot) => {
-                        if let Err(e) = session.refresh_account(account_id, &snapshot) {
+                        if let Err(e) = session.refresh_account(account_id, snapshot) {
                             tracing::error!("cannot update the account: {e}");
                         }
-                        *store = Some(Store::new(*snapshot));
                     }
-                    Update::Event(event) => {
-                        let store = store.as_mut().ok_or("event before snapshot")?;
-                        store.apply(event.data)?;
-                    }
+                    Update::Event(_) => {}
                 }
-                Ok(())
+                writer.lock().update(&update)
             };
-            run(&client, &waker, on_update).await;
+            run(&poller, &waker, on_update).await;
         });
         let connection = Connection {
             _task: AbortOnDrop(task),
             wake,
-            store,
+            client,
+            live,
         };
         self.connections().insert(account_id, connection);
         Ok(receiver)
+    }
+
+    /// The channel of the result ends when the account is disconnected or connected again.
+    pub fn timeline(
+        &self,
+        account_id: i64,
+        target: TimelineTarget,
+        start: TimelineStart,
+    ) -> crate::Result<Timeline> {
+        let connections = self.connections();
+        let connection = connections.get(&account_id);
+        let connection = connection.ok_or(crate::Error::NotConnected)?;
+        let (client, live) = (connection.client.clone(), connection.live.clone());
+        Ok(Timeline::open(&self.rt, client, live, target, start))
     }
 
     pub fn disconnect(&self, account_id: i64) {
@@ -100,7 +170,7 @@ impl Core {
         }
     }
 
-    fn connections(&self) -> std::sync::MutexGuard<'_, std::collections::HashMap<i64, Connection>> {
+    fn connections(&self) -> MutexGuard<'_, HashMap<i64, Connection>> {
         self.connections
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

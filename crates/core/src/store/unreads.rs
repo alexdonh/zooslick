@@ -29,6 +29,17 @@ impl Conversation {
         user_ids.sort_unstable();
         Self::Dm(user_ids)
     }
+
+    pub fn of(message: &Message, self_id: u64) -> Result<Self, String> {
+        match (&message.display_recipient, message.stream_id) {
+            (Recipient::Users(users), _) => {
+                let ids = users.iter().map(|u| u.id).collect();
+                Ok(Self::dm(ids, self_id))
+            }
+            (_, Some(channel)) => Ok(Self::topic(channel, &message.subject)),
+            _ => Err("message without a place".into()),
+        }
+    }
 }
 
 /// Unread messages. The server marks messages from muted people and in channels we left as
@@ -122,7 +133,7 @@ impl Unreads {
     ) -> Applied {
         match event {
             EventData::Message { message, flags, .. } if !has_read(flags) => {
-                self.add(place_of(message, self_id)?, [message.id]);
+                self.add(Conversation::of(message, self_id)?, [message.id]);
                 self.set_mentioned(message.id, has_mention(flags));
             }
             EventData::UpdateMessage {
@@ -279,17 +290,6 @@ impl Store {
                 !others.is_empty() && others.iter().all(|id| self.users.muted.contains(id))
             }
         }
-    }
-}
-
-fn place_of(message: &Message, self_id: u64) -> Result<Conversation, String> {
-    match (&message.display_recipient, message.stream_id) {
-        (Recipient::Users(users), _) => {
-            let ids = users.iter().map(|u| u.id).collect();
-            Ok(Conversation::dm(ids, self_id))
-        }
-        (_, Some(channel)) => Ok(Conversation::topic(channel, &message.subject)),
-        _ => Err("message without a place".into()),
     }
 }
 

@@ -15,6 +15,9 @@ pub enum Error {
     NoOrganization,
     #[error("no such account")]
     NoAccount,
+    /// Call `Core::connect` first.
+    #[error("this account is not connected")]
+    NotConnected,
     /// A login link arrived although nobody is signing in, or it was used already.
     #[error("no sign-in is waiting for this link")]
     NoPendingLogin,

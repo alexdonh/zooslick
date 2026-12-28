@@ -15,7 +15,7 @@ use zoolip_api::{Changes, EventData, Snapshot, UserSettings};
 pub(crate) use channels::{Channels, TopicKey};
 pub(crate) use groups::Groups;
 pub(crate) use realm::RealmStore;
-pub(crate) use unreads::Unreads;
+pub(crate) use unreads::{Conversation, Unreads};
 pub(crate) use users::Users;
 
 /// An error means that events and state do not fit together and a new snapshot is needed.

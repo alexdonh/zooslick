@@ -19,7 +19,6 @@ use super::ast::*;
 /// Deeper content becomes plain text, so that no message can exhaust the stack.
 const MAX_DEPTH: usize = 50;
 
-#[allow(dead_code)] // the timeline (P3.8) uses it
 pub(crate) fn parse(html: &str, realm: &Url) -> Vec<Block> {
     let context = QualName::new(None, ns!(html), local_name!("div"));
     let dom = parse_fragment(
@@ -355,10 +354,8 @@ fn span(node: &Handle) -> Option<Inline> {
         let mut codes = class
             .split_whitespace()
             .filter_map(|c| c.strip_prefix("emoji-"));
-        let chars = codes.next()?.split('-');
-        let chars = chars.map(|c| char::from_u32(u32::from_str_radix(c, 16).ok()?));
         return Some(Inline::UnicodeEmoji {
-            emoji: chars.collect::<Option<_>>()?,
+            emoji: emoji_from_code(codes.next()?)?,
             text: text(node),
         });
     }
@@ -366,6 +363,14 @@ fn span(node: &Handle) -> Option<Inline> {
         return math(node).map(Inline::Math);
     }
     None
+}
+
+/// `code` is hexadecimal, with `-` between characters.
+pub(crate) fn emoji_from_code(code: &str) -> Option<String> {
+    let chars = code.split('-');
+    chars
+        .map(|c| char::from_u32(u32::from_str_radix(c, 16).ok()?))
+        .collect()
 }
 
 /// The source, which KaTeX puts next to what it drew.

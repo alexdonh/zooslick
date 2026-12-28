@@ -7,6 +7,7 @@ mod secret;
 mod session;
 mod store;
 mod sync;
+pub mod vm;
 
 use std::{
     collections::HashMap,
