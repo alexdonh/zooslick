@@ -1,0 +1,41 @@
+{
+  "result": "success",
+  "msg": "",
+  "authentication_methods": {
+    "password": true,
+    "dev": false,
+    "email": true,
+    "ldap": false,
+    "remoteuser": false,
+    "github": false,
+    "azuread": false,
+    "discord": false,
+    "gitlab": false,
+    "google": false,
+    "apple": false,
+    "saml": false,
+    "openid connect": false
+  },
+  "zulip_version": "13.5",
+  "zulip_merge_base": "",
+  "zulip_feature_level": 517,
+  "push_notifications_enabled": false,
+  "is_incompatible": false,
+  "email_auth_enabled": true,
+  "require_email_format_usernames": true,
+  "realm_url": "https://zulip.localhost:8443",
+  "realm_name": "Zoolip Dev",
+  "realm_icon": "https://secure.gravatar.com/avatar/d41d8cd98f00b204e9800998ecf8427e?d=identicon",
+  "realm_description": "<p>The coolest place in the universe.</p>",
+  "realm_web_public_access_enabled": false,
+  "external_authentication_methods": [
+    {
+      "name": "saml:idp",
+      "display_name": "SAML",
+      "display_icon": null,
+      "login_url": "/accounts/login/social/saml/idp",
+      "signup_url": "/accounts/register/social/saml/idp"
+    }
+  ],
+  "realm_uri": "https://zulip.localhost:8443"
+}

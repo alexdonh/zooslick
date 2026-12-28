@@ -11,6 +11,8 @@ allow = [
     "Unicode-3.0",
     "Zlib",
 ]
+# Mozilla's root certificate list, pulled in by reqwest's rustls. Permissive data licence.
+exceptions = [{ allow = ["CDLA-Permissive-2.0"], crate = "webpki-root-certs" }]
 
 [licenses.private]
 ignore = true

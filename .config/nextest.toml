@@ -1,0 +1,7 @@
+# Live tests share one server with rate limits, so they run one at a time.
+[test-groups]
+live = { max-threads = 1 }
+
+[[profile.default.overrides]]
+filter = "test(/live_/)"
+test-group = "live"

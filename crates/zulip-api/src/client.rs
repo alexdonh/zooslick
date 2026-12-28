@@ -1,0 +1,363 @@
+use std::{fmt, path::Path, time::Duration};
+
+use reqwest::{Certificate, Method, RequestBuilder, Response, StatusCode, header};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use url::Url;
+
+use crate::{Error, Result};
+
+const TIMEOUT: Duration = Duration::from_secs(30);
+
+#[derive(Clone)]
+pub struct Credentials {
+    pub email: String,
+    pub api_key: String,
+}
+
+impl fmt::Debug for Credentials {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Credentials(..)")
+    }
+}
+
+/// Talks to one realm, as one user or anonymously. Cheap to clone.
+#[derive(Clone, Debug)]
+pub struct Client {
+    http: reqwest::Client,
+    realm: Url,
+    credentials: Option<Credentials>,
+}
+
+impl Client {
+    pub fn new(realm: Url, credentials: Option<Credentials>) -> Result<Self> {
+        if realm.scheme() != "https" {
+            return Err(Error::InsecureRealm(realm));
+        }
+        let dev_ca = cfg!(debug_assertions)
+            .then(|| std::env::var_os("ZOOLIP_DEV_CA"))
+            .flatten();
+        Self::build(realm, credentials, dev_ca.as_ref().map(Path::new))
+    }
+
+    pub(crate) fn build(
+        realm: Url,
+        credentials: Option<Credentials>,
+        dev_ca: Option<&Path>,
+    ) -> Result<Self> {
+        let mut http = reqwest::Client::builder()
+            .user_agent(user_agent())
+            .https_only(realm.scheme() == "https");
+        if let Some(path) = dev_ca {
+            let pem = std::fs::read(path)
+                .unwrap_or_else(|e| panic!("ZOOLIP_DEV_CA {}: {e}", path.display()));
+            http = http.tls_certs_merge([Certificate::from_pem(&pem)?]);
+        }
+        Ok(Self {
+            http: http.build()?,
+            realm,
+            credentials,
+        })
+    }
+
+    pub fn realm(&self) -> &Url {
+        &self.realm
+    }
+
+    pub(crate) async fn get<T: DeserializeOwned>(&self, path: &str, params: Params) -> Result<T> {
+        self.call(Method::GET, path, params, TIMEOUT).await
+    }
+
+    pub(crate) async fn post<T: DeserializeOwned>(&self, path: &str, params: Params) -> Result<T> {
+        self.call(Method::POST, path, params, TIMEOUT).await
+    }
+
+    /// `path` is relative to `/api/v1/`. Parameters go in the query for GET, else in the body.
+    pub(crate) async fn call<T: DeserializeOwned>(
+        &self,
+        method: Method,
+        path: &str,
+        params: Params,
+        timeout: Duration,
+    ) -> Result<T> {
+        let is_get = method == Method::GET;
+        let request = self
+            .request(method, &format!("/api/v1/{path}"))?
+            .timeout(timeout);
+        let request = if is_get {
+            request.query(&params.0)
+        } else {
+            request.form(&params.0)
+        };
+        parse(request.send().await?).await
+    }
+
+    /// `url` may be relative to the realm or absolute. Only the realm's own origin gets the
+    /// credentials; reqwest also drops them when a redirect leaves that origin.
+    pub(crate) fn request(&self, method: Method, url: &str) -> Result<RequestBuilder> {
+        let url = self.realm.join(url).map_err(|e| Error::Malformed {
+            status: 0,
+            detail: format!("bad url: {e}"),
+        })?;
+        let same_origin = url.origin() == self.realm.origin();
+        let request = self.http.request(method, url);
+        Ok(match &self.credentials {
+            Some(c) if same_origin => request.basic_auth(&c.email, Some(&c.api_key)),
+            _ => request,
+        })
+    }
+}
+
+fn user_agent() -> String {
+    format!(
+        "Zoolip/{} ({})",
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS
+    )
+}
+
+/// Request parameters. Each endpoint in `zulip.yaml` says which fields are JSON-encoded;
+/// it only matters for strings, lists and objects.
+#[derive(Default)]
+pub(crate) struct Params(Vec<(&'static str, String)>);
+
+#[allow(dead_code)] // the last ones get their first caller with the message routes
+impl Params {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn raw(mut self, name: &'static str, value: impl ToString) -> Self {
+        self.0.push((name, value.to_string()));
+        self
+    }
+
+    pub fn json(self, name: &'static str, value: &(impl Serialize + ?Sized)) -> Self {
+        let value = serde_json::to_string(value).expect("parameters are plain data");
+        self.raw(name, value)
+    }
+
+    pub fn raw_opt(self, name: &'static str, value: Option<impl ToString>) -> Self {
+        match value {
+            Some(value) => self.raw(name, value),
+            None => self,
+        }
+    }
+
+    pub fn json_opt(self, name: &'static str, value: Option<&(impl Serialize + ?Sized)>) -> Self {
+        match value {
+            Some(value) => self.json(name, value),
+            None => self,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct ErrorBody {
+    code: String,
+    msg: String,
+    #[serde(rename = "retry-after")]
+    retry_after: Option<f64>,
+}
+
+pub(crate) async fn parse<T: DeserializeOwned>(response: Response) -> Result<T> {
+    let status = response.status();
+    let retry_header = response
+        .headers()
+        .get(header::RETRY_AFTER)
+        .and_then(|v| v.to_str().ok()?.parse().ok());
+    let body = response.bytes().await?;
+    let malformed = |e: serde_json::Error| Error::Malformed {
+        status: status.as_u16(),
+        detail: e.to_string(),
+    };
+    if status.is_success() {
+        #[cfg(test)]
+        assert_no_ignored_parameters(&body);
+        return serde_json::from_slice(&body).map_err(malformed);
+    }
+    let error = serde_json::from_slice::<ErrorBody>(&body);
+    if status == StatusCode::TOO_MANY_REQUESTS {
+        let seconds = error.ok().and_then(|e| e.retry_after).or(retry_header);
+        return Err(Error::RateLimited {
+            retry_after: seconds.and_then(|s| Duration::try_from_secs_f64(s).ok()),
+        });
+    }
+    let ErrorBody { code, msg, .. } = error.map_err(malformed)?;
+    Err(if status == StatusCode::UNAUTHORIZED {
+        Error::Unauthorized { code, msg }
+    } else {
+        Error::Api {
+            code,
+            msg,
+            status: status.as_u16(),
+        }
+    })
+}
+
+/// The server accepts unknown parameters and only mentions them, so a typo would go unnoticed.
+#[cfg(test)]
+fn assert_no_ignored_parameters(body: &[u8]) {
+    let body: serde_json::Value = serde_json::from_slice(body).unwrap_or_default();
+    let ignored = &body["ignored_parameters_unsupported"];
+    assert!(ignored.is_null(), "server ignored parameters: {ignored}");
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+    use wiremock::{
+        Mock, MockServer, ResponseTemplate,
+        matchers::{body_string, header as has_header, method, path},
+    };
+
+    use super::*;
+
+    fn client(server: &MockServer) -> Client {
+        let credentials = Credentials {
+            email: "a@example.com".into(),
+            api_key: "sekrit".into(),
+        };
+        Client::build(server.uri().parse().unwrap(), Some(credentials), None).unwrap()
+    }
+
+    async fn respond(template: ResponseTemplate) -> Result<Value> {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(template)
+            .mount(&server)
+            .await;
+        client(&server).get("x", Params::new()).await
+    }
+
+    fn error(status: u16, code: &str) -> ResponseTemplate {
+        ResponseTemplate::new(status)
+            .set_body_json(json!({"result": "error", "msg": "Übersetzt", "code": code}))
+    }
+
+    #[tokio::test]
+    async fn sends_auth_user_agent_and_encoding() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/api/v1/register"))
+            .and(has_header(
+                "authorization",
+                "Basic YUBleGFtcGxlLmNvbTpzZWtyaXQ=",
+            ))
+            .and(body_string(
+                "idle_queue_timeout=%22mobile%22&topic=a+b%26c&to=%5B1%2C2%5D",
+            ))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"ok": 1})))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let params = Params::new()
+            .json("idle_queue_timeout", "mobile")
+            .raw("topic", "a b&c")
+            .json("to", &[1, 2])
+            .raw_opt("skipped", None::<&str>);
+        let body: Value = client(&server).post("register", params).await.unwrap();
+        assert_eq!(body["ok"], 1);
+        let request = &server.received_requests().await.unwrap()[0];
+        let agent = request.headers["user-agent"].to_str().unwrap();
+        assert!(agent.starts_with("Zoolip/"), "{agent}");
+    }
+
+    #[tokio::test]
+    async fn api_error_keeps_code() {
+        let e = respond(error(400, "BAD_EVENT_QUEUE_ID")).await.unwrap_err();
+        assert!(matches!(e, Error::Api { code, status: 400, .. } if code == "BAD_EVENT_QUEUE_ID"),);
+    }
+
+    #[tokio::test]
+    async fn unauthorized_keeps_code() {
+        let e = respond(error(401, "AUTHENTICATION_FAILED"))
+            .await
+            .unwrap_err();
+        assert!(matches!(e, Error::Unauthorized { code, .. } if code == "AUTHENTICATION_FAILED"));
+    }
+
+    #[tokio::test]
+    async fn rate_limit_reads_body_then_header() {
+        let body = json!({"code": "RATE_LIMIT_HIT", "msg": "", "retry-after": 28.5});
+        let e = respond(ResponseTemplate::new(429).set_body_json(body)).await;
+        assert!(
+            matches!(e, Err(Error::RateLimited { retry_after: Some(d) }) if d.as_millis() == 28500),
+        );
+        let html = ResponseTemplate::new(429)
+            .insert_header("retry-after", "7")
+            .set_body_string("<html>");
+        let e = respond(html).await;
+        assert!(matches!(e, Err(Error::RateLimited { retry_after: Some(d) }) if d.as_secs() == 7));
+    }
+
+    #[tokio::test]
+    async fn server_errors_keep_the_status() {
+        let e = respond(ResponseTemplate::new(502).set_body_string("<html>Bad gateway"))
+            .await
+            .unwrap_err();
+        assert!(matches!(e, Error::Malformed { status: 502, .. }));
+        let e = respond(error(500, "SERVER_NOT_READY")).await.unwrap_err();
+        assert!(matches!(e, Error::Api { status: 500, .. }));
+    }
+
+    #[tokio::test]
+    async fn bad_json_is_malformed() {
+        let e = respond(ResponseTemplate::new(200).set_body_string("{"))
+            .await
+            .unwrap_err();
+        assert!(matches!(e, Error::Malformed { status: 200, .. }));
+    }
+
+    #[tokio::test]
+    async fn network_error_hides_the_url() {
+        let realm = "http://127.0.0.1:1".parse().unwrap();
+        let client = Client::build(realm, None, None).unwrap();
+        let params = Params::new().raw("queue_id", "secret-queue");
+        let e = client.get::<Value>("events", params).await.unwrap_err();
+        assert!(matches!(e, Error::Network(_)));
+        assert!(!format!("{e} {e:?}").contains("secret-queue"));
+    }
+
+    #[tokio::test]
+    async fn foreign_origin_gets_no_credentials() {
+        let (realm, foreign) = (MockServer::start().await, MockServer::start().await);
+        Mock::given(path("/away"))
+            .respond_with(ResponseTemplate::new(302).insert_header("location", foreign.uri()))
+            .mount(&realm)
+            .await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(200))
+            .mount(&foreign)
+            .await;
+        let client = client(&realm);
+        for url in [format!("{}/avatar.png", foreign.uri()), "/away".into()] {
+            let request = client.request(Method::GET, &url).unwrap();
+            request.send().await.unwrap();
+        }
+        let received = foreign.received_requests().await.unwrap();
+        assert_eq!(received.len(), 2);
+        assert!(
+            received
+                .iter()
+                .all(|r| !r.headers.contains_key("authorization"))
+        );
+        let own = &realm.received_requests().await.unwrap()[0];
+        assert!(own.headers.contains_key("authorization"));
+    }
+
+    #[test]
+    fn refuses_plain_http_and_hides_the_key() {
+        let realm = "http://zulip.example.com".parse().unwrap();
+        assert!(matches!(
+            Client::new(realm, None),
+            Err(Error::InsecureRealm(_))
+        ));
+        let credentials = Credentials {
+            email: "a@example.com".into(),
+            api_key: "sekrit".into(),
+        };
+        let realm = "https://zulip.example.com".parse().unwrap();
+        let client = Client::new(realm, Some(credentials)).unwrap();
+        assert!(!format!("{client:?}").contains("sekrit"));
+    }
+}
