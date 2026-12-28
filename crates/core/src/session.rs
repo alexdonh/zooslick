@@ -5,9 +5,9 @@ use std::{
     sync::{Arc, Mutex, PoisonError},
 };
 
-use rusqlite::{Row, params};
+use rusqlite::{OptionalExtension, Row, params};
 use url::Url;
-use zoolip_api::{Client, ServerSettings};
+use zoolip_api::{Client, Credentials, ServerSettings};
 
 use crate::{Core, Error, Result, SecretStore, db::Db, secret};
 
@@ -67,6 +67,7 @@ impl Core {
 
     /// Forgets the account and its key on this device.
     pub fn remove_account(&self, id: i64) -> Result<()> {
+        self.disconnect(id);
         self.session.remove_account(id)
     }
 }
@@ -197,6 +198,26 @@ impl Session {
         Ok(accounts.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// `None` when the key is gone and the person has to sign in again.
+    pub fn client(&self, id: i64) -> Result<Option<Client>> {
+        let account =
+            self.db
+                .lock()
+                .query_row("SELECT * FROM accounts WHERE id = ?1", [id], read_account);
+        let account = account.optional()?.ok_or(Error::NoAccount)?;
+        let key = self.secrets.get(secret::api_key(id))?;
+        let Some(api_key) = key.and_then(|k| String::from_utf8(k).ok()) else {
+            return Ok(None);
+        };
+        let realm = Url::parse(&account.realm_url).map_err(|_| Error::InvalidAddress)?;
+        let credentials = Credentials {
+            email: account.email,
+            api_key,
+        };
+        let client = Client::new(realm, Some(credentials))?;
+        Ok(Some(client.with_feature_level(account.feature_level)))
+    }
+
     fn remove_account(&self, id: i64) -> Result<()> {
         // the key first: if that fails the account stays, and removing it can be tried again
         self.secrets.delete(secret::api_key(id))?;
@@ -287,6 +308,7 @@ pub(crate) mod tests {
     const KEY: &str = "abcdefghijklmnopqrstuvwxyz012345";
 
     fn session(locked: bool) -> (Session, Arc<MemorySecrets>) {
+        crate::tests::enter_repository();
         let secrets = Arc::new(MemorySecrets {
             locked,
             ..Default::default()
@@ -418,7 +440,12 @@ pub(crate) mod tests {
         assert_eq!((again.id, &*again.email), (first.id, "y@example.com"));
         assert_eq!(session.accounts().unwrap().len(), 2);
 
+        assert!(session.client(first.id).unwrap().is_some());
+        secrets.delete(secret::api_key(first.id)).unwrap();
+        assert!(session.client(first.id).unwrap().is_none());
+
         session.remove_account(first.id).unwrap();
+        assert!(matches!(session.client(first.id), Err(Error::NoAccount)));
         assert_eq!(session.accounts().unwrap(), std::slice::from_ref(&second));
         assert_eq!(secrets.values.lock().unwrap().len(), 1);
         // ids are not reused, so a leftover key can never reach another account
@@ -500,12 +527,7 @@ pub(crate) mod tests {
         // a request that sends the key
         let key = secrets.get(secret::api_key(account.id)).unwrap().unwrap();
         let key = String::from_utf8(key).unwrap();
-        let credentials = zoolip_api::Credentials {
-            email: account.email,
-            api_key: key.clone(),
-        };
-        let realm = account.realm_url.parse().unwrap();
-        let client = Client::new(realm, Some(credentials)).unwrap();
+        let client = core.session.client(account.id).unwrap().unwrap();
         futures_executor::block_on(core.run(async move { Ok(client.drafts().await?) })).unwrap();
 
         let log = String::from_utf8_lossy(&log.0.lock().unwrap()).into_owned();

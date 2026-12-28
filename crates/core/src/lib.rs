@@ -4,14 +4,20 @@ mod db;
 mod error;
 mod secret;
 mod session;
+mod sync;
 
-use std::{path::Path, sync::Arc};
+use std::{
+    collections::HashMap,
+    path::Path,
+    sync::{Arc, Mutex},
+};
 
 use tokio::{runtime::Runtime, task::JoinHandle};
 
 pub use error::{Error, Result};
 pub use secret::SecretStore;
 pub use session::Account;
+pub use sync::ConnectionState;
 pub use zoolip_api as api;
 
 use db::Db;
@@ -22,6 +28,7 @@ use session::Session;
 pub struct Core {
     rt: Runtime,
     session: Arc<Session>,
+    connections: Mutex<HashMap<i64, sync::Connection>>,
 }
 
 impl Core {
@@ -33,6 +40,7 @@ impl Core {
         Self {
             rt: Runtime::new().expect("the system can start threads"),
             session: Arc::new(Session::new(db, secrets)),
+            connections: Mutex::default(),
         }
     }
 
@@ -41,17 +49,19 @@ impl Core {
         &self,
         work: impl Future<Output = Result<T>> + Send + 'static,
     ) -> Result<T> {
-        struct AbortOnDrop<T>(JoinHandle<T>);
-        impl<T> Drop for AbortOnDrop<T> {
-            fn drop(&mut self) {
-                self.0.abort();
-            }
-        }
         let mut task = AbortOnDrop(self.rt.spawn(work));
         match (&mut task.0).await {
             Ok(result) => result,
             Err(e) => std::panic::resume_unwind(e.into_panic()),
         }
+    }
+}
+
+pub(crate) struct AbortOnDrop<T>(JoinHandle<T>);
+
+impl<T> Drop for AbortOnDrop<T> {
+    fn drop(&mut self) {
+        self.0.abort();
     }
 }
 
@@ -62,9 +72,14 @@ pub(crate) mod tests {
     use super::*;
     use crate::session::tests::MemorySecrets;
 
-    pub fn core_with(secrets: Arc<MemorySecrets>) -> Core {
-        // the documented ZOOLIP_DEV_CA is relative to the repository
+    /// Call before anything that makes an API client: the documented `ZOOLIP_DEV_CA` is
+    /// relative to the repository, and tests start in the crate.
+    pub fn enter_repository() {
         std::env::set_current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).unwrap();
+    }
+
+    pub fn core_with(secrets: Arc<MemorySecrets>) -> Core {
+        enter_repository();
         Core::with_db(Db::in_memory(), secrets)
     }
 

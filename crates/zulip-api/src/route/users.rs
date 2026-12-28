@@ -90,7 +90,10 @@ mod tests {
         let mut seen = vec![];
         let mut last = snapshot.last_event_id;
         while seen.len() < 4 {
-            let events = bob.events(&snapshot.queue_id, last, TIMEOUT).await.unwrap();
+            let events = bob
+                .events(&snapshot.queue_id, last, true, TIMEOUT)
+                .await
+                .unwrap();
             for event in events {
                 last = event.id;
                 match event.data {

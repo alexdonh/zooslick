@@ -13,6 +13,8 @@ pub enum Error {
     InvalidAddress,
     #[error("no Zulip organization at this address")]
     NoOrganization,
+    #[error("no such account")]
+    NoAccount,
     /// A login link arrived although nobody is signing in, or it was used already.
     #[error("no sign-in is waiting for this link")]
     NoPendingLogin,

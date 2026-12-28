@@ -1,0 +1,632 @@
+//! Keeps an account in step with its server: one snapshot, then events, for as long as the
+//! app runs.
+
+use std::{
+    sync::{Arc, PoisonError},
+    time::Duration,
+};
+
+use tokio::{
+    sync::Notify,
+    time::{Instant, sleep, sleep_until},
+};
+use zoolip_api::{Client, Error, Event, Result, Snapshot};
+
+use crate::{AbortOnDrop, Core};
+
+/// The server sends a heartbeat every minute, so a longer silence means a dead connection.
+const POLL_TIMEOUT: Duration = Duration::from_secs(90);
+/// Short interruptions are not worth telling anyone.
+const QUIET: Duration = Duration::from_secs(5);
+const MIN_BACKOFF: Duration = Duration::from_millis(100);
+const MAX_BACKOFF: Duration = Duration::from_secs(10);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConnectionState {
+    /// Loading everything, at first or because the server dropped our event queue.
+    Connecting,
+    Live,
+    /// No contact for some seconds. Tries again by itself.
+    Reconnecting,
+    /// The key is no longer valid; the person has to sign in again. Nothing is deleted.
+    LoggedOut,
+    UnsupportedServer {
+        feature_level: u32,
+    },
+}
+
+pub(crate) struct Connection {
+    _task: AbortOnDrop<()>,
+    wake: Arc<Notify>,
+}
+
+impl Core {
+    /// Connects an account, replacing its earlier connection. The channel reports every change
+    /// of state and closes when the connection ends for good.
+    pub fn connect(
+        &self,
+        account_id: i64,
+    ) -> crate::Result<async_channel::Receiver<ConnectionState>> {
+        let (states, receiver) = async_channel::unbounded();
+        let Some(client) = self.session.client(account_id)? else {
+            let _ = states.try_send(ConnectionState::LoggedOut);
+            return Ok(receiver);
+        };
+        let wake = Arc::new(Notify::new());
+        let waker = wake.clone();
+        let task = self.rt.spawn(async move {
+            let on_update = |update| {
+                if let Update::State(state) = update {
+                    // fails only when nobody listens
+                    let _ = states.try_send(state);
+                }
+                Ok(())
+            };
+            run(&client, &waker, on_update).await;
+        });
+        let connection = Connection {
+            _task: AbortOnDrop(task),
+            wake,
+        };
+        self.connections().insert(account_id, connection);
+        Ok(receiver)
+    }
+
+    pub fn disconnect(&self, account_id: i64) {
+        self.connections().remove(&account_id);
+    }
+
+    /// Call this when the network changed or the app came back: checks every connection now.
+    pub fn wake(&self) {
+        for connection in self.connections().values() {
+            connection.wake.notify_one();
+        }
+    }
+
+    fn connections(&self) -> std::sync::MutexGuard<'_, std::collections::HashMap<i64, Connection>> {
+        self.connections
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// What the loop needs from [`Client`]; tests put a scripted server here.
+pub(crate) trait Server: Sync {
+    fn register(&self) -> impl Future<Output = Result<Snapshot>> + Send;
+    fn events(
+        &self,
+        queue_id: &str,
+        last_event_id: i64,
+        block: bool,
+    ) -> impl Future<Output = Result<Vec<Event>>> + Send;
+}
+
+impl Server for Client {
+    async fn register(&self) -> Result<Snapshot> {
+        self.register().await
+    }
+
+    async fn events(&self, queue_id: &str, last_event_id: i64, block: bool) -> Result<Vec<Event>> {
+        self.events(queue_id, last_event_id, block, POLL_TIMEOUT)
+            .await
+    }
+}
+
+#[derive(Debug)]
+#[allow(clippy::large_enum_variant, dead_code)] // short-lived; the store (P3.4) reads the data
+pub(crate) enum Update {
+    State(ConnectionState),
+    /// Replaces everything known so far.
+    Snapshot(Box<Snapshot>),
+    Event(Event),
+}
+
+/// Runs until the account cannot go on. An error from `on_update` means that the state built
+/// from events is no longer right; the answer is a new snapshot.
+pub(crate) async fn run(
+    server: &impl Server,
+    wake: &Notify,
+    on_update: impl FnMut(Update) -> std::result::Result<(), String> + Send,
+) {
+    let mut link = Link {
+        wake,
+        on_update,
+        state: None,
+        failing_since: None,
+        backoff: MIN_BACKOFF,
+    };
+    loop {
+        if link.failing_since.is_none() {
+            link.set_state(ConnectionState::Connecting);
+        }
+        let snapshot = match link.watch(server.register()).await {
+            Some(Ok(snapshot)) => snapshot,
+            Some(Err(e)) => match link.failed(e).await {
+                Next::Stop => return,
+                Next::Retry | Next::Register => continue,
+            },
+            None => continue,
+        };
+        let queue_id = snapshot.queue_id.clone();
+        let mut last_event_id = snapshot.last_event_id;
+        if !link.update(Update::Snapshot(Box::new(snapshot))) {
+            link.pause(Duration::ZERO).await;
+            continue;
+        }
+        link.recovered();
+
+        loop {
+            // After trouble, an answer without waiting shows at once that the server is back.
+            let block = link.failing_since.is_none();
+            let events = match link
+                .watch(server.events(&queue_id, last_event_id, block))
+                .await
+            {
+                Some(Ok(events)) => events,
+                Some(Err(e)) => match link.failed(e).await {
+                    Next::Stop => return,
+                    Next::Retry => continue,
+                    Next::Register => break,
+                },
+                None => continue,
+            };
+            link.recovered();
+            let mut trusted = true;
+            for event in events {
+                if event.id <= last_event_id {
+                    continue;
+                }
+                last_event_id = event.id;
+                trusted = link.update(Update::Event(event));
+                if !trusted {
+                    break;
+                }
+            }
+            if !trusted {
+                link.pause(Duration::ZERO).await;
+                break;
+            }
+            link.backoff = MIN_BACKOFF;
+        }
+    }
+}
+
+enum Next {
+    /// Ask again with the same queue.
+    Retry,
+    /// The queue is of no more use.
+    Register,
+    Stop,
+}
+
+struct Link<'a, F> {
+    wake: &'a Notify,
+    on_update: F,
+    state: Option<ConnectionState>,
+    /// When contact was lost. The state changes only after [`QUIET`].
+    failing_since: Option<Instant>,
+    backoff: Duration,
+}
+
+impl<F: FnMut(Update) -> std::result::Result<(), String>> Link<'_, F> {
+    fn update(&mut self, update: Update) -> bool {
+        let result = (self.on_update)(update);
+        if let Err(e) = &result {
+            tracing::error!("state is out of step, loading it again: {e}");
+        }
+        result.is_ok()
+    }
+
+    fn set_state(&mut self, state: ConnectionState) {
+        if self.state.replace(state) != Some(state) {
+            self.update(Update::State(state));
+        }
+    }
+
+    fn recovered(&mut self) {
+        self.failing_since = None;
+        self.set_state(ConnectionState::Live);
+    }
+
+    /// Waits for `work`, but reports a long interruption meanwhile. `None` when woken up: the
+    /// request may hang on a connection that no longer exists.
+    async fn watch<T>(&mut self, work: impl Future<Output = T>) -> Option<T> {
+        let mut work = std::pin::pin!(work);
+        loop {
+            let announce = self.failing_since.map(|since| since + QUIET);
+            let announce = announce.filter(|_| self.state != Some(ConnectionState::Reconnecting));
+            tokio::select! {
+                biased;
+                result = &mut work => return Some(result),
+                () = self.wake.notified() => {
+                    self.backoff = MIN_BACKOFF;
+                    self.failing_since.get_or_insert_with(Instant::now);
+                    return None;
+                }
+                () = sleep_until(announce.unwrap_or_else(Instant::now)), if announce.is_some() => {
+                    self.set_state(ConnectionState::Reconnecting);
+                }
+            }
+        }
+    }
+
+    async fn failed(&mut self, e: Error) -> Next {
+        let (next, wait) = match e {
+            Error::Unauthorized { .. } => {
+                self.set_state(ConnectionState::LoggedOut);
+                return Next::Stop;
+            }
+            Error::UnsupportedServer { feature_level } => {
+                self.set_state(ConnectionState::UnsupportedServer { feature_level });
+                return Next::Stop;
+            }
+            Error::Api { ref code, .. } if code == "BAD_EVENT_QUEUE_ID" => {
+                self.failing_since = None;
+                (Next::Register, Duration::ZERO)
+            }
+            // an event we should understand but cannot read
+            Error::Malformed { status: 200, .. } => (Next::Register, Duration::ZERO),
+            Error::RateLimited { retry_after } => (Next::Retry, retry_after.unwrap_or_default()),
+            _ => (Next::Retry, Duration::ZERO),
+        };
+        tracing::warn!("lost contact with the server: {e}");
+        if matches!(next, Next::Retry) {
+            self.failing_since.get_or_insert_with(Instant::now);
+        }
+        self.pause(wait).await;
+        next
+    }
+
+    /// Waits a random part of a growing time, so that not all clients return at once after an
+    /// outage. Never less than `at_least`.
+    async fn pause(&mut self, at_least: Duration) {
+        let mut random = [0; 4];
+        getrandom::fill(&mut random).expect("the system has random numbers");
+        let part = f64::from(u32::from_ne_bytes(random)) / f64::from(u32::MAX);
+        let wait = self.backoff.mul_f64(part).max(at_least);
+        self.backoff = (self.backoff * 2).min(MAX_BACKOFF);
+        self.watch(sleep(wait)).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{collections::VecDeque, sync::Mutex};
+
+    use tokio::time::timeout;
+    use zoolip_api::EventData;
+
+    use super::*;
+
+    #[allow(clippy::large_enum_variant)]
+    enum Step {
+        Register(Result<Snapshot>),
+        Events(Result<Vec<Event>>),
+        /// The connection is open but nothing comes.
+        Hang,
+    }
+    use Step::*;
+
+    /// Plays its steps in order, then hangs. Notes each request and when it came.
+    struct Script {
+        steps: Mutex<VecDeque<Step>>,
+        calls: Mutex<Vec<(Instant, String)>>,
+    }
+
+    impl Script {
+        async fn next(&self, call: String) -> Step {
+            self.calls.lock().unwrap().push((Instant::now(), call));
+            let step = self.steps.lock().unwrap().pop_front();
+            match step {
+                None | Some(Hang) => std::future::pending().await,
+                Some(step) => step,
+            }
+        }
+    }
+
+    impl Server for Script {
+        async fn register(&self) -> Result<Snapshot> {
+            match self.next("register".into()).await {
+                Register(result) => result,
+                _ => panic!("unexpected register"),
+            }
+        }
+        async fn events(&self, queue: &str, last: i64, block: bool) -> Result<Vec<Event>> {
+            let block = if block { "" } else { " now" };
+            match self.next(format!("events {queue} {last}{block}")).await {
+                Events(result) => result,
+                _ => panic!("unexpected events"),
+            }
+        }
+    }
+
+    fn snapshot(queue_id: &str) -> Step {
+        let json = include_str!("../../zulip-api/tests/fixtures/register_13.5.json");
+        let mut snapshot: Snapshot = serde_json::from_str(json).unwrap();
+        snapshot.queue_id = queue_id.into();
+        Register(Ok(snapshot))
+    }
+
+    fn events(ids: &[i64]) -> Step {
+        let event = |&id| Event {
+            id,
+            data: EventData::Heartbeat {},
+        };
+        Events(Ok(ids.iter().map(event).collect()))
+    }
+
+    fn offline() -> Error {
+        Error::Malformed {
+            status: 502,
+            detail: String::new(),
+        }
+    }
+
+    fn api(code: &str) -> Error {
+        Error::Api {
+            code: code.into(),
+            msg: String::new(),
+            status: 400,
+        }
+    }
+
+    struct Outcome {
+        /// States, `snapshot` and event ids, with the seconds since the start.
+        log: Vec<(f64, String)>,
+        calls: Vec<(f64, String)>,
+        finished: bool,
+    }
+
+    impl Outcome {
+        fn log(&self) -> Vec<&str> {
+            self.log.iter().map(|(_, l)| l.as_str()).collect()
+        }
+        fn calls(&self) -> Vec<&str> {
+            self.calls.iter().map(|(_, c)| c.as_str()).collect()
+        }
+        fn when(&self, line: &str) -> f64 {
+            self.log.iter().find(|(_, l)| l == line).unwrap().0
+        }
+    }
+
+    /// Runs for five simulated minutes, waking the loop at `wake_at` seconds. The handler
+    /// refuses the event `refuse`.
+    async fn play(steps: Vec<Step>, wake_at: Option<f64>, refuse: Option<i64>) -> Outcome {
+        let start = Instant::now();
+        let since = |t: Instant| (t - start).as_secs_f64();
+        let server = Script {
+            steps: Mutex::new(steps.into()),
+            calls: Mutex::default(),
+        };
+        let mut log = vec![];
+        let wake = Notify::new();
+        let on_update = |update| {
+            let line = match &update {
+                Update::State(state) => format!("{state:?}"),
+                Update::Snapshot(_) => "snapshot".into(),
+                Update::Event(event) => event.id.to_string(),
+            };
+            log.push((since(Instant::now()), line));
+            match update {
+                Update::Event(e) if Some(e.id) == refuse => Err("refused".into()),
+                _ => Ok(()),
+            }
+        };
+        let waker = async {
+            if let Some(at) = wake_at {
+                sleep(Duration::from_secs_f64(at)).await;
+                wake.notify_one();
+            }
+            std::future::pending::<()>().await
+        };
+        let finished = timeout(Duration::from_secs(300), async {
+            tokio::select! {
+                () = run(&server, &wake, on_update) => {}
+                () = waker => {}
+            }
+        });
+        let finished = finished.await.is_ok();
+        let calls = server.calls.into_inner().unwrap();
+        Outcome {
+            log,
+            calls: calls.into_iter().map(|(t, c)| (since(t), c)).collect(),
+            finished,
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn goes_live_and_applies_events_once_in_order() {
+        let steps = vec![snapshot("q"), events(&[0, 1]), events(&[1, 2]), Hang];
+        let o = play(steps, None, None).await;
+        assert_eq!(o.log(), ["Connecting", "snapshot", "Live", "0", "1", "2"]);
+        assert_eq!(
+            o.calls(),
+            ["register", "events q -1", "events q 1", "events q 2"]
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn short_interruption_is_silent() {
+        let steps = vec![
+            snapshot("q"),
+            Events(Err(offline())),
+            events(&[]),
+            events(&[0]),
+        ];
+        let o = play(steps, None, None).await;
+        assert_eq!(o.log(), ["Connecting", "snapshot", "Live", "0"]);
+        // the first request after trouble does not wait for events
+        assert_eq!(
+            o.calls()[2..],
+            ["events q -1 now", "events q -1", "events q 0"]
+        );
+        assert!(o.calls[2].0 <= 0.1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn long_interruption_shows_after_five_seconds() {
+        let mut steps = vec![snapshot("q")];
+        steps.extend((0..40).map(|_| Events(Err(offline()))));
+        steps.push(events(&[0]));
+        let o = play(steps, None, None).await;
+        assert_eq!(
+            o.log(),
+            [
+                "Connecting",
+                "snapshot",
+                "Live",
+                "Reconnecting",
+                "Live",
+                "0"
+            ]
+        );
+        assert!((o.when("Reconnecting") - 5.0).abs() < 0.01);
+        let waits = o.calls.windows(2).map(|c| c[1].0 - c[0].0);
+        assert!(waits.clone().take(41).all(|w| w <= 10.001));
+        assert!(waits.take(41).any(|w| w > 1.0), "waits must grow");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn hanging_retry_still_shows_reconnecting() {
+        let steps = vec![snapshot("q"), Events(Err(offline())), Hang];
+        let o = play(steps, None, None).await;
+        assert!((o.when("Reconnecting") - 5.0).abs() < 0.01);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn offline_at_start_keeps_trying() {
+        let steps = vec![
+            Register(Err(offline())),
+            Register(Err(offline())),
+            snapshot("q"),
+        ];
+        let o = play(steps, None, None).await;
+        assert_eq!(o.log(), ["Connecting", "snapshot", "Live"]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn expired_queue_loads_a_new_snapshot() {
+        let steps = vec![
+            snapshot("old"),
+            events(&[7]),
+            Events(Err(api("BAD_EVENT_QUEUE_ID"))),
+            snapshot("new"),
+            events(&[0]),
+        ];
+        let o = play(steps, None, None).await;
+        let again = ["Connecting", "snapshot", "Live", "0"];
+        assert_eq!(o.log()[..4], ["Connecting", "snapshot", "Live", "7"]);
+        assert_eq!(o.log()[4..], again);
+        assert_eq!(o.calls()[4], "events new -1");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn unusable_events_load_a_new_snapshot() {
+        let unreadable = Error::Malformed {
+            status: 200,
+            detail: "event".into(),
+        };
+        for (step, refuse) in [(Events(Err(unreadable)), None), (events(&[3, 4]), Some(3))] {
+            let o = play(vec![snapshot("a"), step, snapshot("b")], None, refuse).await;
+            assert_eq!(o.calls()[2..], ["register", "events b -1"]);
+            assert!(!o.log().contains(&"4"));
+            assert_eq!(*o.log().last().unwrap(), "Live");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn always_broken_state_does_not_spin() {
+        let steps = (0..500).flat_map(|_| [snapshot("q"), events(&[0])]);
+        let o = play(steps.collect(), None, Some(0)).await;
+        assert!(o.calls.len() < 300, "{} requests", o.calls.len());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn revoked_key_and_old_server_end_it() {
+        let revoked = || Error::Unauthorized {
+            code: "INVALID_API_KEY".into(),
+            msg: String::new(),
+        };
+        let o = play(vec![Register(Err(revoked()))], None, None).await;
+        assert!(o.finished);
+        assert_eq!(o.log(), ["Connecting", "LoggedOut"]);
+
+        let o = play(vec![snapshot("q"), Events(Err(revoked()))], None, None).await;
+        assert!(o.finished);
+        assert_eq!(*o.log().last().unwrap(), "LoggedOut");
+
+        let old = Error::UnsupportedServer { feature_level: 400 };
+        let o = play(vec![Register(Err(old))], None, None).await;
+        assert!(o.finished);
+        assert_eq!(o.log()[1], "UnsupportedServer { feature_level: 400 }");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn waits_as_long_as_the_rate_limit_says() {
+        let limited = Error::RateLimited {
+            retry_after: Some(Duration::from_secs(28)),
+        };
+        let o = play(vec![snapshot("q"), Events(Err(limited)), Hang], None, None).await;
+        assert!((o.calls[2].0 - 28.0).abs() < 0.01);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn waking_up_retries_at_once() {
+        // during a hanging request
+        let o = play(vec![snapshot("q"), Hang, events(&[0])], Some(60.0), None).await;
+        assert_eq!(o.calls()[2], "events q -1 now");
+        assert!((o.calls[2].0 - 60.0).abs() < 0.01);
+        assert_eq!(o.log(), ["Connecting", "snapshot", "Live", "0"]);
+
+        // during a pause
+        let limited = Error::RateLimited {
+            retry_after: Some(Duration::from_secs(200)),
+        };
+        let steps = vec![snapshot("q"), Events(Err(limited)), events(&[0])];
+        let o = play(steps, Some(60.0), None).await;
+        assert!((o.calls[2].0 - 60.0).abs() < 0.01);
+    }
+
+    /// Restarts the dev server, so it only runs when asked for:
+    /// `ZULIP_LIVE=1 cargo nextest run -p zoolip-core --run-ignored only`
+    #[test]
+    #[ignore = "restarts the dev server"]
+    fn live_server_restart() {
+        use futures_executor::block_on;
+
+        let core = crate::tests::core_with(Default::default());
+        let login = core.login_password(
+            "zulip.localhost:8443".into(),
+            "bob@zoolip.test".into(),
+            "zoolip-dev-password".into(),
+        );
+        let account = block_on(login).unwrap();
+        let states = core.connect(account.id).unwrap();
+        let next = || {
+            let state = block_on(states.recv()).unwrap();
+            println!("{state:?}");
+            state
+        };
+        assert_eq!(next(), ConnectionState::Connecting);
+        assert_eq!(next(), ConnectionState::Live);
+
+        let restart = std::process::Command::new("docker")
+            .args([
+                "compose",
+                "-f",
+                "dev/zulip/compose.yaml",
+                "restart",
+                "zulip",
+            ])
+            .status();
+        assert!(restart.unwrap().success());
+        assert_eq!(next(), ConnectionState::Reconnecting);
+        while next() != ConnectionState::Live {}
+
+        core.disconnect(account.id);
+        assert!(block_on(async {
+            while states.recv().await.is_ok() {}
+            states.is_closed()
+        }));
+    }
+}
