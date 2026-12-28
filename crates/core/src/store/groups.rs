@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use zoolip_api::{EventData, UserGroup};
 
-use super::{Applied, patch};
+use super::{Applied, patch, revoke};
 
 /// Members and subgroups are kept sorted.
 #[derive(Debug, PartialEq)]
@@ -25,6 +25,14 @@ impl Groups {
 
     fn get_mut(&mut self, id: u64) -> Result<&mut UserGroup, String> {
         self.0.get_mut(&id).ok_or_else(|| "unknown group".into())
+    }
+
+    pub(super) fn revoke(&mut self, user_id: u64) -> Applied {
+        for group in self.0.values_mut() {
+            group.members.retain(|id| *id != user_id);
+            revoke(group, user_id)?;
+        }
+        Ok(())
     }
 
     pub(super) fn apply(&mut self, event: EventData) -> Applied {

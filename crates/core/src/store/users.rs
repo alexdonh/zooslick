@@ -40,7 +40,6 @@ impl Users {
                 self.by_id.remove(&person.user_id);
                 self.status.remove(&person.user_id);
             }
-            EventData::UserChanged { person } => self.change(person)?,
             EventData::UserStatus { user_id, status } => self.set_status(user_id, status),
             EventData::MutedUsers { muted_users } => {
                 self.muted = muted_users.into_iter().map(|m| m.id).collect();
@@ -50,7 +49,7 @@ impl Users {
         Ok(())
     }
 
-    fn change(&mut self, person: UserChanges) -> Applied {
+    pub(super) fn change(&mut self, person: UserChanges) -> Applied {
         let user = self.by_id.get_mut(&person.user_id).ok_or("unknown user")?;
         let mut changes = person.changes;
         if let Some(email) = changes.remove("new_email") {

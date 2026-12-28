@@ -1,4 +1,7 @@
-use std::{process::Command, time::Duration};
+use std::{
+    process::{Command, Stdio},
+    time::Duration,
+};
 
 use futures_executor::block_on;
 use serde_json::json;
@@ -215,8 +218,6 @@ fn topic_policies_ignore_case() {
     assert!(!s.channels.topic_policies.contains_key(&key));
 }
 
-/// Things that are created cannot be deleted again, so these use captured events and not the
-/// live server.
 #[test]
 fn applies_captured_events() {
     let json = include_str!("../../../zulip-api/tests/fixtures/events.json");
@@ -254,6 +255,32 @@ fn applies_captured_events() {
         (0, 1)
     );
     assert_eq!(s.groups, groups);
+}
+
+#[test]
+fn deactivated_people_lose_groups_and_permissions() {
+    let mut s = store();
+    let set = json!({"direct_members": [8, BOB], "direct_subgroups": [12]});
+    let left = GroupSetting::Anonymous {
+        direct_members: vec![8],
+        direct_subgroups: vec![12],
+    };
+    apply(
+        &mut s,
+        [
+            json!({"type": "realm", "op": "update_dict", "property": "default",
+                "data": {"can_resolve_topics_group": set}}),
+            json!({"type": "stream", "op": "update", "stream_id": GENERAL, "name": "general",
+                "property": "can_create_topic_group", "value": set}),
+            json!({"type": "realm_user", "op": "update",
+                "person": {"user_id": BOB, "is_active": false}}),
+        ],
+    );
+    assert_eq!(s.realm.settings.realm_can_resolve_topics_group, left);
+    assert_eq!(s.channels.by_id[&GENERAL].can_create_topic_group, left);
+    // Bob was a direct member of two system groups
+    let groups = format!("{:?}", s.groups);
+    assert!(!groups.contains("members: [9]"));
 }
 
 #[test]
@@ -302,7 +329,7 @@ impl<'a> Person<'a> {
     }
 
     /// Notes a refusal instead of stopping, so that the changes are always undone.
-    fn send(&self, failures: &mut Vec<String>, method: &str, path: &str, fields: Value) {
+    fn send(&self, failures: &mut Vec<String>, method: &str, path: &str, fields: Value) -> Value {
         let mut curl = Command::new("curl");
         curl.args(["-sS", "-m", "30", "--cacert", "dev/zulip/certs/ca.crt"]);
         curl.args(["-u", &self.login, "-X", method]);
@@ -316,6 +343,7 @@ impl<'a> Person<'a> {
         if !body.contains(r#""result":"success""#) || body.contains("ignored_parameters") {
             failures.push(format!("{method} {path}: {body}"));
         }
+        serde_json::from_str(&body).unwrap_or_default()
     }
 
     /// Applies all waiting events, then compares with a new snapshot.
@@ -459,6 +487,152 @@ fn change([alice, bob, _]: &[Person<'_>; 3], old: &Old, on: bool, f: &mut Vec<St
     std::thread::sleep(Duration::from_secs(1));
 }
 
+/// Creates a channel, folders, groups and a person, changes them, and archives them again.
+/// Zulip cannot delete them, so every run leaves a few archived ones on the server.
+fn create(people: &mut [Person<'_>; 3], old: &Old, f: &mut Vec<String>) {
+    let carol = old.carol;
+    let [alice_id, bob_id, dave_id] = people.each_ref().map(|p| p.store.user_id);
+    let check = |people: &mut [Person<'_>; 3], f: &mut Vec<String>, when: &str| {
+        std::thread::sleep(Duration::from_secs(1));
+        for person in people {
+            person.check(f, when);
+        }
+    };
+    let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis();
+    let name = |what: &str| format!("{what} {now}");
+
+    // slow, so it runs next to the rest
+    let email = format!("test{now}@zoolip.test");
+    let new_person = Command::new("docker")
+        .args([
+            "compose",
+            "-f",
+            "dev/zulip/compose.yaml",
+            "exec",
+            "-T",
+            "-u",
+            "zulip",
+            "zulip",
+        ])
+        .args([
+            "/home/zulip/deployments/current/manage.py",
+            "create_user",
+            "-r",
+            "2",
+        ])
+        .args([&email, &name("Person"), "--password", "zoolip-dev-password"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    let mut new_folder = |what: &str| {
+        let fields = json!({"name": name(what), "description": "**d**"});
+        people[0].send(f, "POST", "channel_folders/create", fields)["channel_folder_id"].clone()
+    };
+    let folders = [new_folder("one"), new_folder("two")];
+    let public = json!({"name": name("public"), "folder_id": folders[0],
+        "subscribers": [alice_id, carol]});
+    let public = people[0].send(f, "POST", "channels/create", public)["id"].clone();
+    let private = json!({"name": name("private"), "invite_only": true,
+        "subscribers": [bob_id, carol]});
+    let private = people[1].send(f, "POST", "channels/create", private)["id"].clone();
+    let mut new_group = |what: &str, members: Value| {
+        let fields = json!({"name": name(what), "description": "d", "members": members});
+        people[1].send(f, "POST", "user_groups/create", fields)["group_id"].clone()
+    };
+    let groups = [
+        new_group("big", json!([bob_id])),
+        new_group("small", json!([carol])),
+    ];
+    let output = new_person.wait_with_output().unwrap();
+    if !output.status.success() {
+        f.push(format!("create_user: {output:?}"));
+    }
+    check(people, f, "created");
+
+    let [alice, bob, dave] = &*people;
+    for (person, channel, there) in [
+        (alice, &public, true),
+        (bob, &private, true),
+        (dave, &private, false),
+    ] {
+        let id = channel.as_u64().unwrap_or_default();
+        if person.store.channels.by_id.contains_key(&id) != there {
+            f.push(format!("{}: channel {id} there: {}", person.login, !there));
+        }
+    }
+    let users = &alice.store.users.by_id;
+    let person = users.values().find(|u| u.full_name == name("Person"));
+    let person = person.map_or(0, |u| u.user_id);
+    let mut order: Vec<u64> = alice.store.channels.folders.keys().copied().collect();
+    order.sort_unstable_by(|a, b| b.cmp(a));
+    alice.send(f, "PATCH", "channel_folders", json!({"order": order}));
+    let folder = format!("channel_folders/{}", folders[0]);
+    alice.send(f, "PATCH", &folder, json!({"name": name("uno")}));
+    let channel = format!("streams/{public}");
+    let fields = json!({"new_name": name("renamed"), "folder_id": folders[1]});
+    alice.send(f, "PATCH", &channel, fields);
+    let guest = json!({"subscriptions": [{"name": name("private")}], "principals": [dave_id]});
+    bob.send(f, "POST", "users/me/subscriptions", guest);
+    let group = format!("user_groups/{}", groups[0]);
+    let allowed = json!({"direct_members": [carol, person], "direct_subgroups": []});
+    let allowed = json!({"new": allowed});
+    let fields = json!({"name": name("huge"), "can_mention_group": allowed});
+    bob.send(f, "PATCH", &group, fields);
+    let fields = json!({"can_create_topic_group": allowed});
+    alice.send(f, "PATCH", &channel, fields);
+    let fields = json!({"can_resolve_topics_group": allowed});
+    alice.send(f, "PATCH", "realm", fields);
+    let fields = json!({"add": [person, dave_id], "add_subgroups": [groups[1]]});
+    bob.send(f, "POST", &format!("{group}/members"), fields);
+    check(people, f, "new ones changed");
+
+    let [alice, bob, dave] = &*people;
+    let id = private.as_u64().unwrap_or_default();
+    if !dave.store.channels.by_id.contains_key(&id) {
+        f.push("the guest does not see the private channel".into());
+    }
+    let guest = json!({"subscriptions": [name("private")], "principals": [dave_id]});
+    alice.send(f, "DELETE", "users/me/subscriptions", guest);
+    let fields = json!({"delete": [dave_id], "delete_subgroups": [groups[1]]});
+    bob.send(f, "POST", &format!("{group}/members"), fields);
+    alice.send(f, "DELETE", &format!("users/{person}"), json!({}));
+    alice.send(f, "PATCH", &channel, json!({"folder_id": null}));
+    check(people, f, "new ones taken apart");
+
+    let [alice, _, _] = &*people;
+    // the server sends no event that gives permissions in channels back, see `Store::revoke`
+    let before = json!({"new": old.general.can_create_topic_group});
+    let fields = json!({"can_create_topic_group": before});
+    alice.send(f, "PATCH", &channel, fields);
+    let path = format!("users/{person}/reactivate");
+    alice.send(f, "POST", &path, json!({}));
+    check(people, f, "person back");
+
+    let [alice, bob, _] = &*people;
+    alice.send(f, "DELETE", &format!("users/{person}"), json!({}));
+    let before = json!({"new": old.realm.realm_can_resolve_topics_group});
+    let fields = json!({"can_resolve_topics_group": before});
+    alice.send(f, "PATCH", "realm", fields);
+    for id in [&public, &private] {
+        alice.send(f, "DELETE", &format!("streams/{id}"), json!({}));
+    }
+    for id in &groups {
+        bob.send(
+            f,
+            "POST",
+            &format!("user_groups/{id}/deactivate"),
+            json!({}),
+        );
+    }
+    for id in &folders {
+        let fields = json!({"is_archived": true});
+        alice.send(f, "PATCH", &format!("channel_folders/{id}"), fields);
+    }
+    check(people, f, "archived");
+}
+
 struct Old {
     realm: zoolip_api::Realm,
     general: zoolip_api::Channel,
@@ -488,6 +662,7 @@ fn live_snapshot_plus_events_is_a_fresh_snapshot() {
             person.check(&mut failures, when);
         }
     }
+    create(&mut people, &old, &mut failures);
     let store = &people[0].store;
     if store.realm.settings != old.realm
         || store.channels.by_id[&old.general.stream_id] != old.general

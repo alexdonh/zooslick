@@ -78,11 +78,15 @@ impl Store {
             | EmojiAdded { .. }
             | EmojiChanged { .. } => self.realm.apply(event)?,
 
-            UserAdded { .. }
-            | UserRemoved { .. }
-            | UserChanged { .. }
-            | UserStatus { .. }
-            | MutedUsers { .. } => self.users.apply(event)?,
+            UserChanged { person } => {
+                if person.changes.get("is_active") == Some(&false.into()) {
+                    self.revoke(person.user_id)?;
+                }
+                self.users.change(person)?;
+            }
+            UserAdded { .. } | UserRemoved { .. } | UserStatus { .. } | MutedUsers { .. } => {
+                self.users.apply(event)?
+            }
 
             ChannelsAdded { .. }
             | ChannelsRemoved { .. }
@@ -110,6 +114,30 @@ impl Store {
         }
         Ok(())
     }
+
+    /// The server takes deactivated people out of groups and permissions without an event for
+    /// it. When they come back it sends events for all but permissions in channels. That gap
+    /// stays until the next snapshot, and their own app starts with a new one anyway.
+    fn revoke(&mut self, user_id: u64) -> Applied {
+        revoke(&mut self.realm.settings, user_id)?;
+        for channel in self.channels.by_id.values_mut() {
+            revoke(channel, user_id)?;
+        }
+        self.groups.revoke(user_id)
+    }
+}
+
+/// Takes a person out of every unnamed group among the fields.
+fn revoke<T: Serialize + DeserializeOwned>(target: &mut T, user_id: u64) -> Applied {
+    let failed = |_| "cannot take a person out of permissions";
+    let mut json = serde_json::to_value(&*target).map_err(failed)?;
+    for field in json.as_object_mut().into_iter().flatten() {
+        if let Some(Value::Array(ids)) = field.1.get_mut("direct_members") {
+            ids.retain(|id| *id != user_id);
+        }
+    }
+    *target = serde_json::from_value(json).map_err(failed)?;
+    Ok(())
 }
 
 fn one(property: String, value: Value) -> Changes {
