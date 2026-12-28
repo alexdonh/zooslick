@@ -2,6 +2,7 @@
 
 mod client;
 mod error;
+mod event;
 #[cfg(test)]
 mod live;
 mod model;
@@ -9,6 +10,7 @@ mod route;
 
 pub use client::{Client, Credentials};
 pub use error::Error;
+pub use event::*;
 pub use model::*;
 pub use route::*;
 

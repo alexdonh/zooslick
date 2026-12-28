@@ -1,3 +1,4 @@
+mod events;
 mod register;
 mod server;
 
