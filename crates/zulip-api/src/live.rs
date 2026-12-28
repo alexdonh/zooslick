@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use crate::{Client, Credentials};
+use crate::{Client, Credentials, Snapshot};
 
 pub const PASSWORD: &str = "zoolip-dev-password";
 
@@ -21,7 +21,6 @@ pub fn anonymous() -> Option<Client> {
 }
 
 /// Signs in as `alice`, `bob`, `carol` or `dave`.
-#[allow(dead_code)]
 pub async fn user(name: &str) -> Option<Client> {
     let key = anonymous()?
         .fetch_api_key(&format!("{name}@zoolip.test"), PASSWORD)
@@ -31,4 +30,27 @@ pub async fn user(name: &str) -> Option<Client> {
         email: key.email,
         api_key: key.api_key,
     }))
+}
+
+pub async fn channel(client: &Client, name: &str) -> u64 {
+    let snapshot = snapshot(client).await;
+    snapshot
+        .streams
+        .iter()
+        .find(|s| s.name == name)
+        .unwrap()
+        .stream_id
+}
+
+/// Registers without leaving the queue behind on the server.
+pub async fn snapshot(client: &Client) -> Snapshot {
+    let snapshot = client.register().await.unwrap();
+    client.delete_queue(&snapshot.queue_id).await.unwrap();
+    snapshot
+}
+
+/// A name no earlier run has used.
+pub fn unique(name: &str) -> String {
+    let now = std::time::SystemTime::UNIX_EPOCH.elapsed().unwrap();
+    format!("{name} {}", now.as_millis())
 }

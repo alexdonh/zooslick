@@ -1,13 +1,10 @@
 use std::time::Duration;
 
 use reqwest::Method;
-use serde::{Deserialize, de::IgnoredAny};
+use serde::Deserialize;
 use serde_json::Value;
 
-use crate::{
-    Client, Error, Event, Result,
-    client::{Params, TIMEOUT},
-};
+use crate::{Client, Error, Event, Result, client::Params};
 
 impl Client {
     /// Waits until there are events after `last_event_id`. `timeout` must be longer than the
@@ -37,16 +34,14 @@ impl Client {
 
     pub async fn delete_queue(&self, queue_id: &str) -> Result<()> {
         let params = Params::new().raw("queue_id", queue_id);
-        self.call::<IgnoredAny>(Method::DELETE, "events", params, TIMEOUT)
-            .await?;
-        Ok(())
+        self.run(Method::DELETE, "events", params).await
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{EventData, live};
+    use crate::{EventData, client::TIMEOUT, live};
 
     #[tokio::test]
     async fn live_queue() {
@@ -58,7 +53,7 @@ mod tests {
         for method in [Method::POST, Method::DELETE] {
             let params = params.clone();
             client
-                .call::<IgnoredAny>(method, "users/me/alert_words", params, TIMEOUT)
+                .run(method, "users/me/alert_words", params)
                 .await
                 .unwrap();
         }

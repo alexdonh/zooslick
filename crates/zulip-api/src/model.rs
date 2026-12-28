@@ -70,6 +70,17 @@ pub enum ReactionType {
     Unknown,
 }
 
+impl ReactionType {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::UnicodeEmoji => "unicode_emoji",
+            Self::RealmEmoji => "realm_emoji",
+            Self::ZulipExtraEmoji => "zulip_extra_emoji",
+            Self::Unknown => "unknown",
+        }
+    }
+}
+
 /// Who has a permission: a named group, or an unnamed set of users and groups.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(untagged)]

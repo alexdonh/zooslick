@@ -4,7 +4,7 @@ use reqwest::{Certificate, Method, RequestBuilder, Response, StatusCode, header}
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use url::Url;
 
-use crate::{Error, Result};
+use crate::{Error, MIN_FEATURE_LEVEL, Result};
 
 pub(crate) const TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -26,6 +26,7 @@ pub struct Client {
     http: reqwest::Client,
     realm: Url,
     credentials: Option<Credentials>,
+    feature_level: u32,
 }
 
 impl Client {
@@ -56,7 +57,19 @@ impl Client {
             http: http.build()?,
             realm,
             credentials,
+            feature_level: MIN_FEATURE_LEVEL,
         })
+    }
+
+    /// Turns on what newer servers can do. The level is in [`crate::Snapshot`].
+    pub fn with_feature_level(mut self, feature_level: u32) -> Self {
+        self.feature_level = feature_level;
+        self
+    }
+
+    /// Whether [`Client::send_message`] with the same key is safe to repeat.
+    pub fn has_idempotency_keys(&self) -> bool {
+        self.feature_level >= 529
     }
 
     pub fn realm(&self) -> &Url {
@@ -65,6 +78,12 @@ impl Client {
 
     pub(crate) async fn get<T: DeserializeOwned>(&self, path: &str, params: Params) -> Result<T> {
         self.call(Method::GET, path, params, TIMEOUT).await
+    }
+
+    /// For requests whose answer carries nothing of interest.
+    pub(crate) async fn run(&self, method: Method, path: &str, params: Params) -> Result<()> {
+        self.call_raw(method, path, params, TIMEOUT).await?;
+        Ok(())
     }
 
     pub(crate) async fn post<T: DeserializeOwned>(&self, path: &str, params: Params) -> Result<T> {
@@ -89,16 +108,26 @@ impl Client {
         params: Params,
         timeout: Duration,
     ) -> Result<Vec<u8>> {
+        let request = self.api_request(method, path, params, timeout)?;
+        check(request.send().await?).await
+    }
+
+    pub(crate) fn api_request(
+        &self,
+        method: Method,
+        path: &str,
+        params: Params,
+        timeout: Duration,
+    ) -> Result<RequestBuilder> {
         let is_get = method == Method::GET;
         let request = self
             .request(method, &format!("/api/v1/{path}"))?
             .timeout(timeout);
-        let request = if is_get {
+        Ok(if is_get {
             request.query(&params.0)
         } else {
             request.form(&params.0)
-        };
-        check(request.send().await?).await
+        })
     }
 
     /// `url` may be relative to the realm or absolute. Only the realm's own origin gets the
@@ -130,7 +159,6 @@ fn user_agent() -> String {
 #[derive(Clone, Default)]
 pub(crate) struct Params(Vec<(&'static str, String)>);
 
-#[allow(dead_code)] // the last ones get their first caller with the message routes
 impl Params {
     pub fn new() -> Self {
         Self::default()
@@ -149,13 +177,6 @@ impl Params {
     pub fn raw_opt(self, name: &'static str, value: Option<impl ToString>) -> Self {
         match value {
             Some(value) => self.raw(name, value),
-            None => self,
-        }
-    }
-
-    pub fn json_opt(self, name: &'static str, value: Option<&(impl Serialize + ?Sized)>) -> Self {
-        match value {
-            Some(value) => self.json(name, value),
             None => self,
         }
     }

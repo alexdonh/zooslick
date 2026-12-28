@@ -189,7 +189,7 @@ mod tests {
         let Some(client) = live::user("alice").await else {
             return;
         };
-        let s = client.register().await.unwrap();
+        let s = live::snapshot(&client).await;
         assert_eq!(s.last_event_id, -1);
         assert!(s.realm_users.len() >= 4);
     }

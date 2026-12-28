@@ -6,12 +6,14 @@ mod event;
 #[cfg(test)]
 mod live;
 mod model;
+mod narrow;
 mod route;
 
 pub use client::{Client, Credentials};
 pub use error::Error;
 pub use event::*;
 pub use model::*;
+pub use narrow::*;
 pub use route::*;
 
 /// Zulip 12.0. Compatibility checks for newer levels belong in this crate too.
