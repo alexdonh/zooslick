@@ -1,0 +1,24 @@
+# Local Zulip server
+
+For testing only. Listens on `https://zulip.localhost:8443`, reachable from this machine only.
+
+```sh
+./setup.sh                                  # dev CA, certificate, random passwords
+docker compose run --rm zulip app:init      # first time only
+docker compose up zulip --wait
+curl --cacert certs/ca.crt https://zulip.localhost:8443/api/v1/server_settings
+```
+
+To test the oldest supported version, use a separate project so the databases do not mix:
+
+```sh
+export ZULIP_TAG=12.1-0 COMPOSE_PROJECT_NAME=zoolip-zulip-12
+```
+
+Both versions use port 8443, so run one at a time.
+
+## Trusting the dev CA (debug builds only)
+
+- Mac: `export ZOOLIP_DEV_CA=$PWD/certs/ca.crt`
+- iOS simulator: `xcrun simctl keychain booted add-root-cert certs/ca.crt`
+- Android emulator: `adb reverse tcp:8443 tcp:8443`; the debug build trusts the CA through its network security config
