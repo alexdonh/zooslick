@@ -1,13 +1,18 @@
-use std::time::Duration;
+use std::{cell::Cell, time::Duration};
 
 use futures_executor::block_on;
 use serde_json::{Value, json};
-use zoolip_api::{Destination, Emoji, Event, FlagOp, MoveMessage, NewMessage, PropagateMode};
+use zoolip_api::{
+    Destination, Effect, Emoji, Event, FlagOp, MoveMessage, NewMessage, PropagateMode,
+};
 
 use super::*;
 use crate::{
     Core,
-    store::tests::snapshot,
+    store::{
+        outbox::tests::{echo, session},
+        tests::snapshot,
+    },
     tests::core_with,
     vm::diff::tests::{apply, random},
 };
@@ -257,6 +262,7 @@ impl Server {
 /// An open timeline and the list that an app would show.
 struct App {
     store: Store,
+    outbox: Outbox,
     state: TimelineState,
     updates: async_channel::Receiver<TimelineUpdate>,
     rows: Vec<Row>,
@@ -270,6 +276,7 @@ impl App {
         state.day = |timestamp| (timestamp / DAY) as i32;
         let mut app = Self {
             store: Store::new(snapshot()),
+            outbox: Outbox::load(session(), 1).unwrap(),
             state,
             updates,
             rows: vec![],
@@ -281,7 +288,7 @@ impl App {
     }
 
     fn show(&mut self) {
-        self.state.publish(&self.store);
+        self.state.publish(&self.store, &self.outbox);
         while let Ok(update) = self.updates.try_recv() {
             assert_eq!(update.target, self.state.target);
             self.last = update.diffs.clone();
@@ -289,12 +296,13 @@ impl App {
         }
         // names from a new snapshot show when the messages have come again
         if self.state.all == Idle {
-            assert_eq!(self.rows, rows(&self.state, &self.store));
+            assert_eq!(self.rows, rows(&self.state, &self.store, &self.outbox));
         }
     }
 
     fn receive(&mut self, server: &mut Server, count: usize) {
         for event in server.events.drain(..count) {
+            self.outbox.event(&event);
             self.store.apply(event.clone()).unwrap();
             self.state.apply(&event, &self.store);
             self.show();
@@ -325,6 +333,7 @@ impl App {
             }
             Row::DateSeparator { .. } => "day".into(),
             Row::UnreadMarker => "new".into(),
+            Row::Outbox(m) => format!("{}{}", if m.show_header { "+" } else { "" }, m.text),
             Row::Message(m) => format!("{}{}", if m.show_header { "+" } else { "" }, m.id),
         });
         shown.collect::<Vec<String>>().join(" ")
@@ -339,9 +348,15 @@ impl App {
     }
 }
 
-fn rows(state: &TimelineState, store: &Store) -> Vec<Row> {
-    let entries = state.entries();
-    entries.iter().map(|e| state.row(e, store)).collect()
+fn rows(state: &TimelineState, store: &Store, outbox: &Outbox) -> Vec<Row> {
+    let there = |m: &&Unsent| !matches!(m.step, Step::Sent(id) if state.find(id).is_ok());
+    let place = state.place(store);
+    let unsent: Vec<_> = outbox.at(&place, ME).filter(there).collect();
+    let entries = state.entries(ME, &unsent);
+    entries
+        .iter()
+        .map(|e| state.row(e, store, &unsent))
+        .collect()
 }
 
 /// What a timeline over the same range shows when it is made from the server's messages.
@@ -359,8 +374,10 @@ fn truth(app: &App, server: &Server) -> Vec<Row> {
             state.insert(Item::new(message.clone(), &realm(), ME, &[]));
         }
     }
-    rows(&state, &app.store)
+    rows(&state, &app.store, &app.outbox)
 }
+
+type Answer = Result<u64, Effect>;
 
 /// Events and pages come in any order that a real connection allows.
 #[test]
@@ -378,17 +395,18 @@ fn random_changes_end_as_the_server_has_it() {
     let (mut pages, mut reloads) = (0, 0);
     for round in 0..400 {
         let mut server = Server::default();
-        let (mut id, mut time) = (100, 0);
+        let (last_id, time) = (Cell::new(100), Cell::new(0));
         let target = targets[[0, 0, 0, 4, 6][below(5)]].clone();
-        let mut send = |server: &mut Server, below: &mut dyn FnMut(usize) -> usize| {
-            id += 1 + below(3) as u64;
-            time += [20, 200, 400, DAY][below(4)];
+        let send = |server: &mut Server, below: &mut dyn FnMut(usize) -> usize| {
+            let id = last_id.get() + 1 + below(3) as u64;
+            last_id.set(id);
+            time.set(time.get() + [20, 200, 400, DAY][below(4)]);
             let to = if below(3) > 0 {
                 &target
             } else {
                 &targets[below(7)]
             };
-            server.send(id, to, [ME, BOB, BOB, CAROL][below(4)], time);
+            server.send(id, to, [ME, BOB, BOB, CAROL][below(4)], time.get());
         };
         for _ in 0..below(40) {
             send(&mut server, &mut below);
@@ -406,11 +424,17 @@ fn random_changes_end_as_the_server_has_it() {
             _ => TimelineStart::Message(100 + below(60) as u64),
         };
         let mut app = App::new(target.clone(), start);
+        // our own messages: the one on its way, and the answer once the server has made it
+        let has_keys = below(2) == 0;
+        let (mut queue, mut texts) = (0, 0);
+        let mut sending: Option<(Unsent, String, Option<Answer>)> = None;
+        let mut by_key = std::collections::HashMap::new();
+        let mut written = vec![];
         // the request, its place, and the answer once the server has made it
         let mut running: Option<(Load, Conversation, Option<MessagePage>)> = None;
         for _ in 0..150 {
             let count = server.messages.len();
-            match below(20) {
+            match below(25) {
                 0..=2 => send(&mut server, &mut below),
                 3..=9 if count > 0 => {
                     let at = below(count);
@@ -469,8 +493,61 @@ fn random_changes_end_as_the_server_has_it() {
                         app.finish(&load, page.filter(|_| below(8) > 0));
                     }
                 }
+                20 => {
+                    texts += 1;
+                    let text = format!("text {texts}");
+                    app.outbox.add(target.clone(), text, 0).unwrap();
+                    app.show();
+                }
+                21..=24 => match &mut sending {
+                    None => {
+                        let queue = queue.to_string();
+                        let next = app.outbox.next(has_keys, &queue, 1);
+                        sending = next.map(|message| (message, queue, None));
+                        app.show();
+                    }
+                    Some((message, sent_on, answer @ None)) => {
+                        *answer = Some(match below(5) {
+                            0 => Err(Effect::None { retry_after: None }),
+                            1 if !message.key().is_some_and(|k| by_key.contains_key(&k)) => {
+                                Err(Effect::Refused)
+                            }
+                            lost => {
+                                let new = last_id.get() + 1;
+                                let key = message.key().unwrap_or_else(|| new.to_string());
+                                let id = *by_key.entry(key).or_insert(new);
+                                if id == new {
+                                    last_id.set(new);
+                                    written.push(message.text.clone());
+                                    server.send(id, &message.target, ME, time.get());
+                                    let event = server.events.pop().unwrap();
+                                    let EventData::Message { message: m, .. } = &event else {
+                                        unreachable!();
+                                    };
+                                    let same_queue = *sent_on == queue.to_string();
+                                    let echo = echo(m, message.local_id);
+                                    server.events.push(if same_queue { echo } else { event });
+                                }
+                                if lost == 2 {
+                                    Err(Effect::Unknown)
+                                } else {
+                                    Ok(id)
+                                }
+                            }
+                        });
+                    }
+                    Some(_) => {
+                        let (message, _, answer) = sending.take().unwrap();
+                        let answer = answer.unwrap().map_err(|e| (e, "no".into()));
+                        let id = message.local_id;
+                        let _ = app.outbox.answered(id, answer, &queue.to_string(), true);
+                        app.show();
+                    }
+                },
                 19 if below(6) == 0 => {
                     // the queue expired
+                    queue += 1;
+                    app.outbox.new_queue();
                     reloads += 1;
                     server.events.clear();
                     app.store = Store::new(snapshot());
@@ -484,8 +561,21 @@ fn random_changes_end_as_the_server_has_it() {
             let page = page.unwrap_or_else(|| server.page(&place, &load.range));
             app.finish(&load, Some(page));
         }
+        if let Some((message, _, answer)) = sending {
+            let answer = answer.unwrap_or(Err(Effect::Refused));
+            let answer = answer.map_err(|e| (e, "no".into()));
+            let queue = queue.to_string();
+            let _ = app.outbox.answered(message.local_id, answer, &queue, true);
+            app.show();
+        }
         app.state.retry();
         app.settle(&mut server);
+        // nothing twice, and nothing left that the server has as far as we know
+        let count = written.len();
+        written.sort();
+        written.dedup();
+        assert_eq!(count, written.len(), "round {round}");
+        assert!(!app.outbox.has_sent(), "round {round}");
         assert!(app.state.loaded && app.state.all == Idle);
         assert!(
             app.rows == truth(&app, &server),

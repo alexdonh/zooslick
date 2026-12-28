@@ -11,11 +11,14 @@ use tokio::{
     sync::Notify,
     time::{Instant, sleep, sleep_until},
 };
-use zoolip_api::{Client, Error, Event, Result, Snapshot};
+use zoolip_api::{Client, Effect, Error, Event, Result, Snapshot};
 
 use crate::{
     AbortOnDrop, Core,
-    store::Store,
+    store::{
+        Store,
+        outbox::{self, Outbox, Unsent},
+    },
     vm::{Timeline, TimelineStart, TimelineState, TimelineTarget},
 };
 
@@ -41,7 +44,7 @@ pub enum ConnectionState {
 }
 
 pub(crate) struct Connection {
-    _task: AbortOnDrop<()>,
+    _tasks: [AbortOnDrop<()>; 2],
     wake: Arc<Notify>,
     client: Client,
     live: Arc<Live>,
@@ -55,18 +58,30 @@ impl Drop for Connection {
 }
 
 /// What the event loop writes and the view models read.
-#[derive(Default)]
 pub(crate) struct Live(Mutex<LiveData>);
 
-#[derive(Default)]
 pub(crate) struct LiveData {
     /// `None` until the first snapshot. Keeps the last state while offline.
     pub store: Option<Store>,
+    /// Belongs to the snapshot in `store`.
+    queue_id: String,
+    is_online: bool,
+    pub outbox: Outbox,
     /// The open ones, by a number of our own.
     pub timelines: HashMap<u64, TimelineState>,
 }
 
 impl Live {
+    fn new(outbox: Outbox) -> Self {
+        Self(Mutex::new(LiveData {
+            store: None,
+            queue_id: String::new(),
+            is_online: false,
+            outbox,
+            timelines: HashMap::new(),
+        }))
+    }
+
     /// Never hold this across an await.
     pub fn lock(&self) -> MutexGuard<'_, LiveData> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
@@ -75,30 +90,87 @@ impl Live {
 
 impl LiveData {
     fn update(&mut self, update: &Update) -> std::result::Result<(), String> {
-        let Self { store, timelines } = self;
+        let Self {
+            store,
+            outbox,
+            timelines,
+            ..
+        } = self;
         match update {
-            Update::State(ConnectionState::Live) => {
-                timelines.values_mut().for_each(TimelineState::retry);
+            Update::State(state) => {
+                self.is_online = *state == ConnectionState::Live;
+                if self.is_online {
+                    timelines.values_mut().for_each(TimelineState::retry);
+                    outbox.wake();
+                }
             }
-            Update::State(_) => {}
             Update::Snapshot(snapshot) => {
                 *store = Some(Store::new((**snapshot).clone()));
+                self.queue_id.clone_from(&snapshot.queue_id);
+                outbox.new_queue();
                 timelines.values_mut().for_each(TimelineState::reload);
             }
             Update::Event(event) => {
                 let store = store.as_mut().ok_or("event before snapshot")?;
+                outbox.event(&event.data);
                 store.apply(event.data.clone())?;
                 for timeline in timelines.values_mut() {
                     timeline.apply(&event.data, store);
                 }
             }
         }
-        if let Some(store) = store {
-            for timeline in timelines.values_mut() {
-                timeline.publish(store);
+        self.publish();
+        Ok(())
+    }
+
+    fn publish(&mut self) {
+        if let Some(store) = &self.store {
+            for timeline in self.timelines.values_mut() {
+                timeline.publish(store, &self.outbox);
             }
         }
-        Ok(())
+    }
+
+    /// With the event queue, the feature level and our user id.
+    pub fn next_message(&mut self) -> Option<(Unsent, String, u32, u64)> {
+        let store = self.store.as_ref().filter(|_| self.is_online)?;
+        let (level, self_id) = (store.feature_level, store.user_id);
+        let has_keys = level >= zoolip_api::IDEMPOTENCY_KEYS;
+        let next = self.outbox.next(has_keys, &self.queue_id, outbox::now());
+        self.publish();
+        Some((next?, self.queue_id.clone(), level, self_id))
+    }
+
+    /// See [`Outbox::answered`].
+    pub fn message_answered(
+        &mut self,
+        message: &Unsent,
+        answer: std::result::Result<u64, (Effect, String)>,
+    ) -> std::result::Result<(), Option<Duration>> {
+        let store = self.store.as_ref();
+        let has_events = store.is_none_or(|store| match &message.target {
+            TimelineTarget::Topic { channel_id, .. } => {
+                store.channels.subscribed.contains_key(channel_id)
+            }
+            TimelineTarget::Dm { .. } => true,
+        });
+        if answer.is_ok()
+            && !has_events
+            && let Some(store) = store
+        {
+            let place = message.target.place(store.user_id);
+            for timeline in self.timelines.values_mut() {
+                if timeline.place(store) == place {
+                    timeline.reload();
+                }
+            }
+        }
+        let queue = &self.queue_id;
+        let result = self
+            .outbox
+            .answered(message.local_id, answer, queue, has_events);
+        self.publish();
+        result
     }
 }
 
@@ -116,7 +188,9 @@ impl Core {
         };
         let wake = Arc::new(Notify::new());
         let waker = wake.clone();
-        let live = Arc::new(Live::default());
+        let outbox = Outbox::load(self.session.clone(), account_id)?;
+        let wanted = outbox.wanted();
+        let live = Arc::new(Live::new(outbox));
         let (writer, session) = (live.clone(), self.session.clone());
         let poller = client.clone();
         let task = self.rt.spawn(async move {
@@ -135,8 +209,11 @@ impl Core {
             };
             run(&poller, &waker, on_update).await;
         });
+        let sender = self
+            .rt
+            .spawn(outbox::send(client.clone(), live.clone(), wanted));
         let connection = Connection {
-            _task: AbortOnDrop(task),
+            _tasks: [AbortOnDrop(task), AbortOnDrop(sender)],
             wake,
             client,
             live,
@@ -159,6 +236,20 @@ impl Core {
         Ok(Timeline::open(&self.rt, client, live, target, start))
     }
 
+    pub(crate) fn with_outbox<T>(
+        &self,
+        account_id: i64,
+        change: impl FnOnce(&mut Outbox) -> crate::Result<T>,
+    ) -> crate::Result<T> {
+        let connections = self.connections();
+        let connection = connections.get(&account_id);
+        let connection = connection.ok_or(crate::Error::NotConnected)?;
+        let mut live = connection.live.lock();
+        let result = change(&mut live.outbox);
+        live.publish();
+        result
+    }
+
     pub fn disconnect(&self, account_id: i64) {
         self.connections().remove(&account_id);
     }
@@ -167,6 +258,7 @@ impl Core {
     pub fn wake(&self) {
         for connection in self.connections().values() {
             connection.wake.notify_one();
+            connection.live.lock().outbox.wake();
         }
     }
 

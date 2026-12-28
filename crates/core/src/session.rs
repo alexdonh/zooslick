@@ -73,7 +73,7 @@ impl Core {
 }
 
 pub(crate) struct Session {
-    db: Db,
+    pub db: Db,
     secrets: Arc<dyn SecretStore>,
     pending: Mutex<Option<PendingLogin>>,
 }

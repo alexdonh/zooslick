@@ -14,6 +14,7 @@ use std::{
 };
 
 use chrono::{Datelike, TimeZone};
+use serde::{Deserialize, Serialize};
 use tokio::{runtime::Runtime, sync::Notify, time::sleep};
 use url::Url;
 use zoolip_api::{
@@ -24,7 +25,10 @@ use super::diff::{ListDiff, diff};
 use crate::{
     AbortOnDrop,
     content::{Block, emoji_from_code, mark_alert_words, parse},
-    store::{Conversation, Store},
+    store::{
+        Conversation, Store,
+        outbox::{Outbox, Step, Unsent},
+    },
     sync::Live,
 };
 
@@ -33,12 +37,21 @@ const PAGE: u32 = if cfg!(test) { 5 } else { 100 };
 /// Messages by one person within this many seconds share a header.
 const GROUP: i64 = 5 * 60;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TimelineTarget {
     /// An empty topic means the channel's main messages.
     Topic { channel_id: u64, topic: String },
     /// Everyone but us; empty for messages to self.
     Dm { user_ids: Vec<u64> },
+}
+
+impl TimelineTarget {
+    pub(crate) fn place(&self, self_id: u64) -> Conversation {
+        match self {
+            Self::Topic { channel_id, topic } => Conversation::topic(*channel_id, &**topic),
+            Self::Dm { user_ids } => Conversation::dm(user_ids.clone(), self_id),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,6 +89,8 @@ pub enum Row {
     /// Everything below was unread when the timeline was opened.
     UnreadMarker,
     Message(MessageRow),
+    /// Written by us and not there yet; always at the end.
+    Outbox(OutboxRow),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -99,6 +114,30 @@ pub struct MessageRow {
     pub mentions_us: bool,
     /// We muted the sender; hide the message until asked.
     pub sender_muted: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OutboxRow {
+    pub local_id: i64,
+    pub sender_name: String,
+    pub avatar_url: String,
+    /// Seconds since 1970.
+    pub timestamp: i64,
+    pub show_header: bool,
+    /// Markdown, as it was written.
+    pub text: String,
+    pub state: OutboxState,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OutboxState {
+    Sending,
+    /// The server refused it, for this reason. Offer [`crate::Core::resend_message`] and
+    /// [`crate::Core::discard_message`].
+    Failed(String),
+    /// The answer was lost, so the message may have been sent. Offer the same, and say that
+    /// it may then be there twice.
+    Unclear,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -137,7 +176,7 @@ impl Timeline {
         let wanted = state.wanted.clone();
         {
             let mut live = live.lock();
-            state.start(live.store.as_ref());
+            state.start(live.store.as_ref().map(|store| (store, &live.outbox)));
             live.timelines.insert(id, state);
         }
         let task = rt.spawn(load(client, live.clone(), id, wanted));
@@ -175,7 +214,7 @@ impl Timeline {
         if let Some(state) = live.timelines.get_mut(&self.id) {
             change(state);
             if let Some(store) = &live.store {
-                state.publish(store);
+                state.publish(store, &live.outbox);
             }
         }
     }
@@ -217,7 +256,7 @@ async fn load(client: Client, live: Arc<Live>, id: u64, wanted: Arc<Notify>) {
         let live = &mut *live.lock();
         if let (Some(state), Some(store)) = (live.timelines.get_mut(&id), &live.store) {
             state.finish(load.part, page, store);
-            state.publish(store);
+            state.publish(store, &live.outbox);
         }
     }
 }
@@ -297,6 +336,14 @@ impl Item {
     }
 }
 
+/// What decides whether a line continues the one above.
+#[derive(Clone, Copy)]
+struct Line {
+    sender_id: u64,
+    timestamp: i64,
+    is_me: bool,
+}
+
 /// What a row is made from: cheap to make for all rows, and to compare.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Entry {
@@ -310,6 +357,11 @@ enum Entry {
         version: u64,
     },
     Bottom(End),
+    Outbox {
+        local_id: i64,
+        show_header: bool,
+        state: OutboxState,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -326,6 +378,7 @@ impl Entry {
             Self::Unread(id) => (2, *id),
             Self::Message { id, .. } => (3, *id),
             Self::Bottom(_) => (4, 0),
+            Self::Outbox { local_id, .. } => (5, *local_id as u64),
         }
     }
 }
@@ -401,9 +454,9 @@ impl TimelineState {
     }
 
     /// Shows that it loads, even when there is no snapshot yet.
-    fn start(&mut self, store: Option<&Store>) {
-        if let Some(store) = store {
-            return self.publish(store);
+    fn start(&mut self, known: Option<(&Store, &Outbox)>) {
+        if let Some((store, outbox)) = known {
+            return self.publish(store, outbox);
         }
         self.entries = vec![Entry::Top(End::Loading)];
         self.sent_target = Some(self.target.clone());
@@ -541,13 +594,8 @@ impl TimelineState {
         }
     }
 
-    fn place(&self, store: &Store) -> Conversation {
-        match &self.target {
-            TimelineTarget::Topic { channel_id, topic } => {
-                Conversation::topic(*channel_id, &**topic)
-            }
-            TimelineTarget::Dm { user_ids } => Conversation::dm(user_ids.clone(), store.user_id),
-        }
+    pub fn place(&self, store: &Store) -> Conversation {
+        self.target.place(store.user_id)
     }
 
     fn is_after_start(&self, id: u64) -> bool {
@@ -705,45 +753,24 @@ impl TimelineState {
     }
 
     fn follow_move(&mut self, event: &EventData, store: &Store) {
-        let EventData::UpdateMessage {
-            message_ids,
-            stream_id: Some(channel),
-            new_stream_id,
-            orig_subject: Some(old_topic),
-            subject,
-            propagate_mode,
-            ..
-        } = event
-        else {
+        let Some(moved) = topic_move(event) else {
             return;
         };
-        let new_channel = new_stream_id.unwrap_or(*channel);
-        let new_topic = subject.as_ref().unwrap_or(old_topic);
         let here = self.place(store);
-        let from_here = Conversation::topic(*channel, old_topic) == here;
-        let to_here = Conversation::topic(new_channel, new_topic) == here;
-        let target = TimelineTarget::Topic {
-            channel_id: new_channel,
-            topic: new_topic.clone(),
-        };
-        // one message moved out is a new thread; more of them are the topic itself
-        let whole = matches!(
-            propagate_mode.as_deref(),
-            Some("change_all" | "change_later")
-        );
-        match (from_here, to_here) {
-            (true, true) if whole => self.target = target,
-            (true, false) if whole => {
-                self.target = target;
+        let to_here = moved.to.place(store.user_id) == here;
+        match (moved.from == here, to_here) {
+            (true, true) if moved.whole => self.target = moved.to,
+            (true, false) if moved.whole => {
+                self.target = moved.to;
                 self.reload();
             }
-            (true, false) => self.remove(message_ids),
+            (true, false) => self.remove(moved.message_ids),
             (false, true) => {
                 let loaded = |id: &&u64| {
                     self.is_after_start(**id)
                         && (self.found_newest || self.newest.is_some_and(|newest| **id <= newest))
                 };
-                let mut ids = message_ids.iter().filter(loaded);
+                let mut ids = moved.message_ids.iter().filter(loaded);
                 if ids.any(|id| self.find(*id).is_err()) {
                     self.reload();
                 }
@@ -752,7 +779,7 @@ impl TimelineState {
         }
     }
 
-    fn entries(&self) -> Vec<Entry> {
+    fn entries(&self, self_id: u64, unsent: &[&Unsent]) -> Vec<Entry> {
         let mut out = vec![];
         let end = |progress| match progress {
             Wanted | Running => End::Loading,
@@ -761,12 +788,11 @@ impl TimelineState {
             },
         };
         if !self.loaded {
-            return vec![Entry::Top(end(self.all))];
-        }
-        if !self.found_oldest {
+            out.push(Entry::Top(end(self.all)));
+        } else if !self.found_oldest {
             out.push(Entry::Top(end(self.older)));
         }
-        let mut before: Option<&Message> = None;
+        let mut before = None;
         // Shown only when the place is certain: the message below it is the first unread one,
         // or it is known what comes before.
         let mut unread = self
@@ -775,17 +801,12 @@ impl TimelineState {
         for item in &self.items {
             let message = &item.message;
             let id = message.id;
-            let mut show_header = before.is_none_or(|before| {
-                before.sender_id != message.sender_id
-                    || message.timestamp.abs_diff(before.timestamp) > GROUP as u64
-                    || before.is_me_message
-                    || message.is_me_message
-            });
-            let day = |m: &Message| (self.day)(m.timestamp);
-            if before.is_none_or(|before| day(before) != day(message)) {
-                out.push(Entry::Date(id, message.timestamp));
-                show_header = true;
-            }
+            let line = Line {
+                sender_id: message.sender_id,
+                timestamp: message.timestamp,
+                is_me: message.is_me_message,
+            };
+            let mut show_header = self.start_line(&mut out, &mut before, line, id);
             if unread.is_some_and(|unread| unread <= id) {
                 unread = None;
                 out.push(Entry::Unread(id));
@@ -796,18 +817,59 @@ impl TimelineState {
                 show_header,
                 version: item.version,
             });
-            before = Some(message);
         }
-        if self.all == Failed {
+        if self.loaded && self.all == Failed {
             // what was missed is not there
             out.push(Entry::Bottom(end(self.all)));
-        } else if !self.found_newest {
+        } else if self.loaded && !self.found_newest {
             out.push(Entry::Bottom(end(self.newer)));
+            // they come after messages that are not there yet
+            return out;
+        }
+        for message in unsent {
+            let line = Line {
+                sender_id: self_id,
+                timestamp: message.created_at,
+                is_me: message.text.starts_with("/me "),
+            };
+            // from the other end, away from the ids of messages
+            let id = u64::MAX - message.local_id as u64;
+            let show_header = self.start_line(&mut out, &mut before, line, id);
+            out.push(Entry::Outbox {
+                local_id: message.local_id,
+                show_header,
+                state: match &message.step {
+                    Step::Queued | Step::Sending | Step::Sent(_) => OutboxState::Sending,
+                    Step::Failed(reason) => OutboxState::Failed(reason.clone()),
+                    Step::Unclear => OutboxState::Unclear,
+                },
+            });
         }
         out
     }
 
-    fn row(&self, entry: &Entry, store: &Store) -> Row {
+    /// Puts a new day before the line if it is one, and says whether the line needs a header.
+    fn start_line(
+        &self,
+        out: &mut Vec<Entry>,
+        before: &mut Option<Line>,
+        line: Line,
+        id: u64,
+    ) -> bool {
+        let last = before.replace(line);
+        if last.is_none_or(|last| (self.day)(last.timestamp) != (self.day)(line.timestamp)) {
+            out.push(Entry::Date(id, line.timestamp));
+            return true;
+        }
+        last.is_none_or(|last| {
+            last.sender_id != line.sender_id
+                || line.timestamp.abs_diff(last.timestamp) > GROUP as u64
+                || last.is_me
+                || line.is_me
+        })
+    }
+
+    fn row(&self, entry: &Entry, store: &Store, unsent: &[&Unsent]) -> Row {
         match *entry {
             Entry::Top(End::Loading) | Entry::Bottom(End::Loading) => Row::Loading,
             Entry::Top(End::More { failed }) => Row::LoadOlder { failed },
@@ -820,16 +882,14 @@ impl TimelineState {
                 let at = self.find(id).expect("entries are made from the items");
                 let item = &self.items[at];
                 let message = &item.message;
-                let sender = store.users.by_id.get(&message.sender_id);
-                let avatar = sender.and_then(|s| s.avatar_url.as_ref());
-                let avatar = avatar.or(message.avatar_url.as_ref()).cloned();
-                let avatar = avatar.unwrap_or_else(|| format!("/avatar/{}", message.sender_id));
-                let name = sender.map_or(&message.sender_full_name, |s| &s.full_name);
+                let avatar = message.avatar_url.as_deref();
+                let (name, avatar) =
+                    self.person(message.sender_id, &message.sender_full_name, avatar, store);
                 Row::Message(MessageRow {
                     id,
                     sender_id: message.sender_id,
-                    sender_name: name.clone(),
-                    avatar_url: self.url(&avatar),
+                    sender_name: name,
+                    avatar_url: avatar,
                     timestamp: message.timestamp,
                     show_header,
                     content: item.content.clone(),
@@ -848,7 +908,33 @@ impl TimelineState {
                     sender_muted: store.users.muted.contains(&message.sender_id),
                 })
             }
+            Entry::Outbox {
+                local_id,
+                show_header,
+                ref state,
+            } => {
+                let message = unsent.iter().find(|m| m.local_id == local_id);
+                let message = message.expect("entries are made from the unsent messages");
+                let (sender_name, avatar_url) = self.person(store.user_id, "", None, store);
+                Row::Outbox(OutboxRow {
+                    local_id,
+                    sender_name,
+                    avatar_url,
+                    timestamp: message.created_at,
+                    show_header,
+                    text: message.text.clone(),
+                    state: state.clone(),
+                })
+            }
         }
+    }
+
+    /// Name and picture as they are now; else those that came with the message.
+    fn person(&self, id: u64, name: &str, avatar: Option<&str>, store: &Store) -> (String, String) {
+        let known = store.users.by_id.get(&id);
+        let avatar = known.and_then(|p| p.avatar_url.as_deref()).or(avatar);
+        let avatar = avatar.map_or_else(|| self.url(&format!("/avatar/{id}")), |a| self.url(a));
+        (known.map_or(name, |p| &p.full_name).to_owned(), avatar)
     }
 
     fn reactions(&self, reactions: &[Reaction], store: &Store) -> Vec<ReactionRow> {
@@ -896,12 +982,17 @@ impl TimelineState {
     }
 
     /// Sends what changed since the last call, and starts requests that are wanted.
-    pub fn publish(&mut self, store: &Store) {
+    pub fn publish(&mut self, store: &Store, outbox: &Outbox) {
         if [self.all, self.older, self.newer].contains(&Wanted) {
             self.wanted.notify_one();
         }
-        let entries = self.entries();
-        let diffs = diff(&self.entries, &entries, Entry::id, |e| self.row(e, store));
+        let place = self.place(store);
+        // the timeline may know the message before the outbox does
+        let there = |m: &&Unsent| !matches!(m.step, Step::Sent(id) if self.find(id).is_ok());
+        let unsent: Vec<_> = outbox.at(&place, store.user_id).filter(there).collect();
+        let entries = self.entries(store.user_id, &unsent);
+        let make = |entry: &Entry| self.row(entry, store, &unsent);
+        let diffs = diff(&self.entries, &entries, Entry::id, make);
         self.entries = entries;
         if diffs.is_empty() && self.sent_target.as_ref() == Some(&self.target) {
             return;
@@ -913,6 +1004,42 @@ impl TimelineState {
             diffs,
         });
     }
+}
+
+pub(crate) struct TopicMove<'a> {
+    pub from: Conversation,
+    pub to: TimelineTarget,
+    /// The topic itself and not just some of its messages. One message moved out is a new
+    /// thread; more of them are the topic.
+    pub whole: bool,
+    message_ids: &'a [u64],
+}
+
+pub(crate) fn topic_move(event: &EventData) -> Option<TopicMove<'_>> {
+    let EventData::UpdateMessage {
+        message_ids,
+        stream_id: Some(channel),
+        new_stream_id,
+        orig_subject: Some(old_topic),
+        subject,
+        propagate_mode,
+        ..
+    } = event
+    else {
+        return None;
+    };
+    Some(TopicMove {
+        from: Conversation::topic(*channel, old_topic),
+        to: TimelineTarget::Topic {
+            channel_id: new_stream_id.unwrap_or(*channel),
+            topic: subject.as_ref().unwrap_or(old_topic).clone(),
+        },
+        whole: matches!(
+            propagate_mode.as_deref(),
+            Some("change_all" | "change_later")
+        ),
+        message_ids,
+    })
 }
 
 fn same(a: &Reaction, b: &Reaction) -> bool {

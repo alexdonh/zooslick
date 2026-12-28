@@ -10,7 +10,10 @@ use rusqlite_migration::{M, Migrations};
 
 use crate::Result;
 
-const MIGRATIONS: &[M<'_>] = &[M::up(include_str!("migrations/1_accounts.sql"))];
+const MIGRATIONS: &[M<'_>] = &[
+    M::up(include_str!("migrations/1_accounts.sql")),
+    M::up(include_str!("migrations/2_outbox.sql")),
+];
 
 pub(crate) struct Db(Mutex<Connection>);
 

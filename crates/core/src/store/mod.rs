@@ -3,6 +3,7 @@
 
 mod channels;
 mod groups;
+pub(crate) mod outbox;
 mod permissions;
 mod realm;
 mod unreads;
