@@ -33,9 +33,9 @@ impl Core {
     /// The best matches first; without a query, the latest places. `#` at the start finds only
     /// channels, `@` only people.
     pub fn find_places(&self, account_id: i64, query: &str) -> Result<Vec<SwitcherRow>> {
-        self.with_live(account_id, |live| {
+        self.read_live(account_id, |live| {
             let store = live.store.as_ref();
-            Ok(store.map_or_else(Vec::new, |store| find(store, live.realm(), query)))
+            store.map_or_else(Vec::new, |store| find(store, live.realm(), query))
         })
     }
 }

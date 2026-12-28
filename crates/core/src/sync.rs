@@ -176,7 +176,7 @@ impl LiveData {
         let store = self
             .store
             .as_ref()
-            .filter(|_| self.state == Some(ConnectionState::Live));
+            .filter(|_| !self.is_closed && self.state == Some(ConnectionState::Live));
         let store = store?;
         let (level, self_id) = (store.feature_level, store.user_id);
         let has_keys = level >= zoolip_api::IDEMPOTENCY_KEYS;
@@ -241,9 +241,10 @@ impl Core {
         };
         let wake = Arc::new(Notify::new());
         let waker = wake.clone();
+        // first, or it could still send a message that the new outbox takes for waiting
+        connections.remove(&account_id);
         let outbox = Outbox::load(self.session.clone(), account_id)?;
         let wanted = outbox.wanted();
-        connections.remove(&account_id);
         let (realm, accounts) = (client.realm().clone(), self.accounts.clone());
         let live = Arc::new(Live::new(account_id, realm, accounts, outbox));
         let (writer, session) = (live.clone(), self.session.clone());
@@ -293,6 +294,19 @@ impl Core {
         Ok(Timeline::open(&self.rt, client, live, target, start))
     }
 
+    /// For questions, which can come with every key.
+    pub(crate) fn read_live<T>(
+        &self,
+        account_id: i64,
+        read: impl FnOnce(&LiveData) -> T,
+    ) -> crate::Result<T> {
+        let connections = self.connections();
+        let connection = connections.get(&account_id);
+        let connection = connection.ok_or(crate::Error::NotConnected)?;
+        Ok(read(&connection.live.lock()))
+    }
+
+    /// For changes: open lists get them at once.
     pub(crate) fn with_live<T>(
         &self,
         account_id: i64,
@@ -821,6 +835,26 @@ mod tests {
         let steps = vec![snapshot("q"), Events(Err(limited)), events(&[0])];
         let o = play(steps, Some(60.0), None).await;
         assert!((o.calls[2].0 - 60.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_closed_connection_sends_nothing() {
+        let session = outbox::tests::session();
+        let mut waiting = Outbox::load(session.clone(), 1).unwrap();
+        let to_self = TimelineTarget::Dm { user_ids: vec![] };
+        waiting.add(to_self, "text".into(), 0).unwrap();
+        let realm = "https://a.example/".parse().unwrap();
+        let live = Live::new(1, realm, Arc::new(Accounts::new(session)), waiting);
+        let live = &mut *live.lock();
+        let Register(Ok(snapshot)) = snapshot("q") else {
+            unreachable!()
+        };
+        live.update(&Update::Snapshot(Box::new(snapshot))).unwrap();
+        live.update(&Update::State(ConnectionState::Live)).unwrap();
+        live.is_closed = true;
+        assert!(live.next_message().is_none());
+        live.is_closed = false;
+        assert!(live.next_message().is_some());
     }
 
     /// Restarts the dev server, so it only runs when asked for:
