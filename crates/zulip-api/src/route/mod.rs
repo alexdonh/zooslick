@@ -1,8 +1,11 @@
 mod channels;
+mod drafts;
 mod events;
 mod messages;
 mod register;
+mod scheduled;
 mod server;
+mod snippets;
 mod uploads;
 mod users;
 
