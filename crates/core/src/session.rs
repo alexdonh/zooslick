@@ -7,7 +7,7 @@ use std::{
 
 use rusqlite::{OptionalExtension, Row, params};
 use url::Url;
-use zoolip_api::{Client, Credentials, ServerSettings};
+use zoolip_api::{Client, Credentials, ServerSettings, Snapshot};
 
 use crate::{Core, Error, Result, SecretStore, db::Db, secret};
 
@@ -218,6 +218,22 @@ impl Session {
         Ok(Some(client.with_feature_level(account.feature_level)))
     }
 
+    /// Keeps what the account list shows in line with the server.
+    pub fn refresh_account(&self, id: i64, snapshot: &Snapshot) -> Result<()> {
+        self.db.lock().execute(
+            "UPDATE accounts SET realm_name = ?2, realm_icon = ?3, feature_level = ?4,
+                                 server_version = ?5 WHERE id = ?1",
+            params![
+                id,
+                snapshot.realm.realm_name,
+                snapshot.realm.realm_icon_url,
+                snapshot.zulip_feature_level,
+                snapshot.zulip_version,
+            ],
+        )?;
+        Ok(())
+    }
+
     fn remove_account(&self, id: i64) -> Result<()> {
         // the key first: if that fails the account stays, and removing it can be tried again
         self.secrets.delete(secret::api_key(id))?;
@@ -306,6 +322,13 @@ pub(crate) mod tests {
     }
 
     const KEY: &str = "abcdefghijklmnopqrstuvwxyz012345";
+
+    impl Session {
+        pub fn api_key(&self, id: i64) -> String {
+            let key = self.secrets.get(secret::api_key(id)).unwrap().unwrap();
+            String::from_utf8(key).unwrap()
+        }
+    }
 
     fn session(locked: bool) -> (Session, Arc<MemorySecrets>) {
         crate::tests::enter_repository();
@@ -455,6 +478,22 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn refresh_updates_only_that_account() {
+        let (session, _) = session(false);
+        let (a, b) = (server("a.example.com"), server("b.example.com"));
+        let first = session.add_account(&a, 7, "x@example.com", KEY).unwrap();
+        let second = session.add_account(&b, 7, "x@example.com", KEY).unwrap();
+        let mut snapshot = crate::store::tests::snapshot();
+        snapshot.realm.realm_name = "Renamed".into();
+        snapshot.zulip_feature_level = 529;
+        session.refresh_account(first.id, &snapshot).unwrap();
+        let accounts = session.accounts().unwrap();
+        assert_eq!(accounts[0], second);
+        assert_eq!(accounts[1].realm_name, "Renamed");
+        assert_eq!(accounts[1].feature_level, 529);
+    }
+
+    #[test]
     fn no_account_without_its_key() {
         let (session, _) = session(true);
         let e = session.add_account(&server("a.example.com"), 7, "x@example.com", KEY);
@@ -507,7 +546,7 @@ pub(crate) mod tests {
             .init();
 
         let secrets = Arc::new(MemorySecrets::default());
-        let core = crate::tests::core_with(secrets.clone());
+        let core = crate::tests::core_with(secrets);
         let login = |password: &str| {
             futures_executor::block_on(core.login_password(
                 "zulip.localhost:8443".into(),
@@ -525,8 +564,7 @@ pub(crate) mod tests {
         assert_eq!(account.realm_name, "Zoolip Dev");
 
         // a request that sends the key
-        let key = secrets.get(secret::api_key(account.id)).unwrap().unwrap();
-        let key = String::from_utf8(key).unwrap();
+        let key = core.session.api_key(account.id);
         let client = core.session.client(account.id).unwrap().unwrap();
         futures_executor::block_on(core.run(async move { Ok(client.drafts().await?) })).unwrap();
 

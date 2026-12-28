@@ -236,7 +236,7 @@ pub struct UnreadDetails {
 impl Event {
     /// Fails when a known event does not look as expected. State built from events can then
     /// no longer be trusted and needs a new snapshot.
-    pub(crate) fn from_json(mut json: Value) -> serde_json::Result<Self> {
+    pub fn from_json(mut json: Value) -> serde_json::Result<Self> {
         #[derive(Deserialize)]
         struct Header {
             id: i64,

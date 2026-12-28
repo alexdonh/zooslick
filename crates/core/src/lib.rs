@@ -4,6 +4,7 @@ mod db;
 mod error;
 mod secret;
 mod session;
+mod store;
 mod sync;
 
 use std::{

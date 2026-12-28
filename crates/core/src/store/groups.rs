@@ -1,0 +1,69 @@
+use std::collections::HashMap;
+
+use zoolip_api::{EventData, UserGroup};
+
+use super::{Applied, patch};
+
+/// Members and subgroups are kept sorted.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Groups(HashMap<u64, UserGroup>);
+
+impl Groups {
+    pub(super) fn new(groups: Vec<UserGroup>) -> Self {
+        let mut store = Self(HashMap::new());
+        for group in groups {
+            store.insert(group);
+        }
+        store
+    }
+
+    fn insert(&mut self, mut group: UserGroup) {
+        group.members.sort_unstable();
+        group.direct_subgroup_ids.sort_unstable();
+        self.0.insert(group.id, group);
+    }
+
+    fn get_mut(&mut self, id: u64) -> Result<&mut UserGroup, String> {
+        self.0.get_mut(&id).ok_or_else(|| "unknown group".into())
+    }
+
+    pub(super) fn apply(&mut self, event: EventData) -> Applied {
+        match event {
+            EventData::GroupAdded { group } => self.insert(group),
+            EventData::GroupChanged { group_id, data } => patch(self.get_mut(group_id)?, data)?,
+            EventData::GroupRemoved { group_id } => {
+                self.0.remove(&group_id);
+            }
+            EventData::GroupMembersAdded { group_id, user_ids } => {
+                add(&mut self.get_mut(group_id)?.members, user_ids);
+            }
+            EventData::GroupMembersRemoved { group_id, user_ids } => {
+                let group = self.get_mut(group_id)?;
+                group.members.retain(|id| !user_ids.contains(id));
+            }
+            EventData::SubgroupsAdded {
+                group_id,
+                direct_subgroup_ids,
+            } => add(
+                &mut self.get_mut(group_id)?.direct_subgroup_ids,
+                direct_subgroup_ids,
+            ),
+            EventData::SubgroupsRemoved {
+                group_id,
+                direct_subgroup_ids,
+            } => {
+                let group = self.get_mut(group_id)?;
+                let subgroups = &mut group.direct_subgroup_ids;
+                subgroups.retain(|id| !direct_subgroup_ids.contains(id));
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
+fn add(ids: &mut Vec<u64>, new: Vec<u64>) {
+    ids.extend(new);
+    ids.sort_unstable();
+    ids.dedup();
+}

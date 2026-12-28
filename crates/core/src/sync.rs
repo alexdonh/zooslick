@@ -2,7 +2,7 @@
 //! app runs.
 
 use std::{
-    sync::{Arc, PoisonError},
+    sync::{Arc, Mutex, PoisonError},
     time::Duration,
 };
 
@@ -12,7 +12,7 @@ use tokio::{
 };
 use zoolip_api::{Client, Error, Event, Result, Snapshot};
 
-use crate::{AbortOnDrop, Core};
+use crate::{AbortOnDrop, Core, store::Store};
 
 /// The server sends a heartbeat every minute, so a longer silence means a dead connection.
 const POLL_TIMEOUT: Duration = Duration::from_secs(90);
@@ -38,6 +38,9 @@ pub enum ConnectionState {
 pub(crate) struct Connection {
     _task: AbortOnDrop<()>,
     wake: Arc<Notify>,
+    /// `None` until the first snapshot. Keeps the last state while offline.
+    #[allow(dead_code)] // the view models (P3.8) read it
+    store: Arc<Mutex<Option<Store>>>,
 }
 
 impl Core {
@@ -54,11 +57,24 @@ impl Core {
         };
         let wake = Arc::new(Notify::new());
         let waker = wake.clone();
+        let store = Arc::new(Mutex::new(None));
+        let (writer, session) = (store.clone(), self.session.clone());
         let task = self.rt.spawn(async move {
             let on_update = |update| {
-                if let Update::State(state) = update {
+                let mut store = writer.lock().unwrap_or_else(PoisonError::into_inner);
+                match update {
                     // fails only when nobody listens
-                    let _ = states.try_send(state);
+                    Update::State(state) => drop(states.try_send(state)),
+                    Update::Snapshot(snapshot) => {
+                        if let Err(e) = session.refresh_account(account_id, &snapshot) {
+                            tracing::error!("cannot update the account: {e}");
+                        }
+                        *store = Some(Store::new(*snapshot));
+                    }
+                    Update::Event(event) => {
+                        let store = store.as_mut().ok_or("event before snapshot")?;
+                        store.apply(event.data)?;
+                    }
                 }
                 Ok(())
             };
@@ -67,6 +83,7 @@ impl Core {
         let connection = Connection {
             _task: AbortOnDrop(task),
             wake,
+            store,
         };
         self.connections().insert(account_id, connection);
         Ok(receiver)
@@ -113,7 +130,7 @@ impl Server for Client {
 }
 
 #[derive(Debug)]
-#[allow(clippy::large_enum_variant, dead_code)] // short-lived; the store (P3.4) reads the data
+#[allow(clippy::large_enum_variant)] // short-lived
 pub(crate) enum Update {
     State(ConnectionState),
     /// Replaces everything known so far.
@@ -291,7 +308,7 @@ impl<F: FnMut(Update) -> std::result::Result<(), String>> Link<'_, F> {
 
 #[cfg(test)]
 mod tests {
-    use std::{collections::VecDeque, sync::Mutex};
+    use std::collections::VecDeque;
 
     use tokio::time::timeout;
     use zoolip_api::EventData;

@@ -62,7 +62,7 @@ impl Client {
         self.run(method, "users/me/subscriptions", params).await
     }
 
-    /// `property` is a field of [`crate::Subscription`], such as `pin_to_top`.
+    /// `property` is a field of [`crate::SubscriptionSettings`], such as `pin_to_top`.
     pub async fn set_subscription_property(
         &self,
         stream_id: u64,
@@ -156,7 +156,7 @@ mod tests {
                 .set_subscription_property(id, "pin_to_top", pinned)
                 .await
                 .unwrap();
-            assert_eq!(find().await.unwrap().pin_to_top, pinned);
+            assert_eq!(find().await.unwrap().settings.pin_to_top, pinned);
         }
 
         let carol = live::user("carol").await.unwrap();

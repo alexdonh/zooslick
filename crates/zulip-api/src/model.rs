@@ -167,10 +167,20 @@ pub struct Channel {
     pub can_subscribe_group: GroupSetting,
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct Subscription {
     #[serde(flatten)]
     pub channel: Channel,
+    #[serde(flatten)]
+    pub settings: SubscriptionSettings,
+    /// The full list, or else `partial_subscribers`: large channels only list some people.
+    pub subscribers: Option<Vec<u64>>,
+    pub partial_subscribers: Option<Vec<u64>>,
+}
+
+/// Our own choices for a channel.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct SubscriptionSettings {
     pub color: String,
     pub is_muted: bool,
     pub pin_to_top: bool,
@@ -180,9 +190,6 @@ pub struct Subscription {
     pub push_notifications: Option<bool>,
     pub email_notifications: Option<bool>,
     pub wildcard_mentions_notify: Option<bool>,
-    /// The full list, or else `partial_subscribers`: large channels only list some people.
-    pub subscribers: Option<Vec<u64>>,
-    pub partial_subscribers: Option<Vec<u64>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
