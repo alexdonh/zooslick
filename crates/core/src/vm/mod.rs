@@ -1,6 +1,7 @@
 //! View models: rows that the apps only have to draw.
 
 pub(crate) mod accounts;
+pub(crate) mod composer;
 pub(crate) mod diff;
 pub(crate) mod sidebar;
 mod switcher;
@@ -9,6 +10,7 @@ mod timeline;
 use url::Url;
 
 pub use accounts::AccountRow;
+pub use composer::{Attachment, AttachmentState, Blocked, Composer, ComposerState, UploadError};
 pub use diff::ListDiff;
 pub use sidebar::{ChannelRow, DmRow, Section, SidebarRow};
 pub use switcher::SwitcherRow;

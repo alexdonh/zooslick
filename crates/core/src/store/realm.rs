@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use serde::{Deserialize, Serialize};
 use zoolip_api::{Changes, EventData, ProfileField, Realm, RealmEmoji};
 
 use super::{Applied, one, patch};
@@ -7,9 +8,21 @@ use super::{Applied, one, patch};
 #[derive(Debug, PartialEq)]
 pub(crate) struct RealmStore {
     pub settings: Realm,
+    pub limits: Limits,
     /// By id, including deactivated ones, which old reactions still use.
     pub emoji: HashMap<String, RealmEmoji>,
     pub profile_fields: Vec<ProfileField>,
+}
+
+/// Named as in the API.
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Limits {
+    /// In code points.
+    pub max_message_length: usize,
+    /// 0 when uploads are switched off.
+    pub max_file_upload_size_mib: u64,
+    pub server_typing_started_wait_period_milliseconds: u64,
+    pub server_typing_stopped_wait_period_milliseconds: u64,
 }
 
 impl RealmStore {
@@ -30,6 +43,7 @@ impl RealmStore {
     }
 
     fn change(&mut self, changes: Changes) -> Applied {
+        patch(&mut self.limits, changes.clone())?;
         let prefixed = changes.into_iter().map(|(k, v)| (format!("realm_{k}"), v));
         patch(&mut self.settings, prefixed.collect())
     }

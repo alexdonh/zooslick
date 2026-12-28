@@ -28,7 +28,6 @@ impl Groups {
     }
 
     /// Whether a person is in the group or in any group inside it.
-    #[allow(dead_code)] // only permissions ask, which wait for their view models
     pub(super) fn contains(&self, setting: &GroupSetting, user_id: u64) -> bool {
         let mut open = match setting {
             GroupSetting::Group(id) => vec![*id],

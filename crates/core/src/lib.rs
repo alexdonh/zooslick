@@ -9,11 +9,7 @@ mod store;
 mod sync;
 pub mod vm;
 
-use std::{
-    collections::HashMap,
-    path::Path,
-    sync::{Arc, Mutex},
-};
+use std::{path::Path, sync::Arc};
 
 use tokio::{runtime::Runtime, task::JoinHandle};
 
@@ -25,7 +21,8 @@ pub use zoolip_api as api;
 
 use db::Db;
 use session::Session;
-use vm::accounts::Accounts;
+use sync::Connections;
+use vm::{accounts::Accounts, composer::Composers};
 
 /// What the apps talk to. Its async functions work on any executor, because the work itself
 /// runs on a tokio runtime that lives in here.
@@ -33,7 +30,8 @@ pub struct Core {
     rt: Runtime,
     session: Arc<Session>,
     accounts: Arc<Accounts>,
-    connections: Mutex<HashMap<i64, sync::Connection>>,
+    composers: Arc<Composers>,
+    connections: Arc<Connections>,
 }
 
 impl Core {
@@ -46,8 +44,9 @@ impl Core {
         Self {
             rt: Runtime::new().expect("the system can start threads"),
             accounts: Arc::new(Accounts::new(session.clone())),
+            composers: Arc::new(Composers::new(session.clone())),
             session,
-            connections: Mutex::default(),
+            connections: Arc::default(),
         }
     }
 

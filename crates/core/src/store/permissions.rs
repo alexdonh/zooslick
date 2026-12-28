@@ -1,12 +1,13 @@
 //! What we may do. This only chooses what to offer; the server has the final word.
 //!
-//! Rules: `zerver/lib/streams.py` and `zerver/actions/message_edit.py` in zulip/zulip.
+//! Rules: `zerver/lib/streams.py`, `zerver/actions/message_edit.py` and
+//! `zerver/actions/message_send.py` in zulip/zulip.
 
-use zoolip_api::{Channel, GroupSetting, Role};
+use zoolip_api::{Channel, GroupSetting, Role, TopicsPolicy};
 
 use super::Store;
 
-#[allow(dead_code)] // threads (P5) and the composer (P3.11) ask these
+#[allow(dead_code)] // threads (P5) ask the rest
 impl Store {
     pub fn can_send(&self, channel: &Channel) -> bool {
         if channel.is_archived || !self.allowed(&channel.can_send_message_group) {
@@ -23,6 +24,38 @@ impl Store {
             || channel.history_public_to_subscribers
                 && (self.allowed(&channel.can_add_subscribers_group)
                     || self.allowed(&channel.can_subscribe_group))
+    }
+
+    /// `others` is everyone but us. `has_messages`: some message there is loaded, which counts
+    /// when the conversation is too old for the list of recent ones.
+    pub fn can_send_dm(&self, others: &[u64], has_messages: impl FnOnce() -> bool) -> bool {
+        let users = &self.users.by_id;
+        if others
+            .iter()
+            .any(|id| users.get(id).is_none_or(|user| !user.is_active))
+        {
+            return false;
+        }
+        if others.iter().all(|id| users[id].is_bot) {
+            return true;
+        }
+        let realm = &self.realm.settings;
+        let permitted = &realm.realm_direct_message_permission_group;
+        // one of all who take part is enough
+        let permitted =
+            self.allowed(permitted) || others.iter().any(|id| self.groups.contains(permitted, *id));
+        permitted
+            && (self.allowed(&realm.realm_direct_message_initiator_group)
+                || self.recent_dms.contains_key(others)
+                || has_messages())
+    }
+
+    /// Never [`TopicsPolicy::Inherit`].
+    pub fn topics_policy(&self, channel: &Channel) -> TopicsPolicy {
+        match channel.topics_policy {
+            TopicsPolicy::Inherit => self.realm.settings.realm_topics_policy,
+            policy => policy,
+        }
     }
 
     /// Whether a message may start a topic, by sending or by moving. Existing topics need only
@@ -258,6 +291,43 @@ mod tests {
             general(&mut s).can_add_subscribers_group = GroupSetting::Group(15);
             assert_eq!(send(&s), by_joining);
             assert_eq!([subscribed, outside, by_joining], expected, "person {user}");
+        }
+    }
+
+    #[test]
+    fn direct_messages() {
+        const BOT: u64 = 6;
+        // the groups that permit and that may begin, and whether MEMBER may write to:
+        // GUEST for the first time, GUEST again, both others, a bot, nobody but themselves
+        let rows = [
+            (15, 15, [true, true, true, true, true]),
+            (NOBODY, 15, [false, false, false, true, true]),
+            // one who takes part is enough
+            (12, 15, [false, false, true, true, true]),
+            (15, NOBODY, [false, true, false, true, true]),
+            (15, 100, [true, true, true, true, true]),
+            (15, 12, [false, true, false, true, true]),
+        ];
+        for (permitted, begins, expected) in rows {
+            let mut s = store(MEMBER);
+            s.recent_dms.clear();
+            let realm = &mut s.realm.settings;
+            realm.realm_direct_message_permission_group = GroupSetting::Group(permitted);
+            realm.realm_direct_message_initiator_group = GroupSetting::Group(begins);
+            let can = |others: &[u64], loaded: bool| s.can_send_dm(others, || loaded);
+            let got = [
+                can(&[GUEST], false),
+                can(&[GUEST], true),
+                can(&[MODERATOR, GUEST], false),
+                can(&[BOT], false),
+                can(&[], false),
+            ];
+            assert_eq!(got, expected, "{permitted} {begins}");
+            s.recent_dms.insert(vec![GUEST], 1);
+            assert_eq!(s.can_send_dm(&[GUEST], || false), expected[1]);
+            s.users.by_id.get_mut(&GUEST).unwrap().is_active = false;
+            assert!(!s.can_send_dm(&[GUEST], || true));
+            assert!(!s.can_send_dm(&[999], || true));
         }
     }
 

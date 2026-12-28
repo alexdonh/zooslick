@@ -3,7 +3,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use rusqlite::{Params, Row, params};
+use rusqlite::{Connection, Params, Row, params};
 use tokio::{
     sync::Notify,
     time::{sleep, timeout},
@@ -101,13 +101,24 @@ impl Outbox {
         self.messages.iter().filter(here)
     }
 
-    pub fn add(&mut self, target: TimelineTarget, text: String, now: i64) -> Result<i64> {
-        let message = self.session.db.lock().query_row(
+    /// `also` changes the database only if the message gets there, and the other way round.
+    pub fn add(
+        &mut self,
+        target: TimelineTarget,
+        text: String,
+        now: i64,
+        also: impl FnOnce(&Connection) -> rusqlite::Result<()>,
+    ) -> Result<i64> {
+        let mut db = self.session.db.lock();
+        let db = db.transaction()?;
+        let message = db.query_row(
             "INSERT INTO outbox (account_id, dest, content, step, created_at)
              VALUES (?1, ?2, ?3, 'queued', ?4) RETURNING *",
             params![self.account_id, to_json(&target), text, now],
             read,
         )?;
+        also(&db)?;
+        db.commit()?;
         let local_id = message.local_id;
         self.messages.push(message);
         self.wake();
@@ -377,7 +388,7 @@ fn read(row: &Row<'_>) -> rusqlite::Result<Unsent> {
     })
 }
 
-fn to_json(target: &TimelineTarget) -> String {
+pub(crate) fn to_json(target: &TimelineTarget) -> String {
     serde_json::to_string(target).expect("numbers and text")
 }
 
@@ -403,6 +414,19 @@ pub(crate) fn now() -> i64 {
         .map_or(0, |time| time.as_secs() as i64)
 }
 
+pub(crate) fn destination<'a>(target: &'a TimelineTarget, self_id: &'a u64) -> Destination<'a> {
+    match target {
+        TimelineTarget::Topic { channel_id, topic } => Destination::Channel {
+            stream_id: *channel_id,
+            topic,
+        },
+        TimelineTarget::Dm { user_ids } if user_ids.is_empty() => {
+            Destination::Direct(std::slice::from_ref(self_id))
+        }
+        TimelineTarget::Dm { user_ids } => Destination::Direct(user_ids),
+    }
+}
+
 /// Sends what is waiting for as long as the connection exists.
 pub(crate) async fn send(client: Client, live: Arc<Live>, wanted: Arc<Notify>) {
     let mut pause = MIN_WAIT;
@@ -412,19 +436,9 @@ pub(crate) async fn send(client: Client, live: Arc<Live>, wanted: Arc<Notify>) {
             wanted.notified().await;
             continue;
         };
-        let to_self = [self_id];
         let local_id = message.local_id.to_string();
         let request = NewMessage {
-            to: match &message.target {
-                TimelineTarget::Topic { channel_id, topic } => Destination::Channel {
-                    stream_id: *channel_id,
-                    topic,
-                },
-                TimelineTarget::Dm { user_ids } if user_ids.is_empty() => {
-                    Destination::Direct(&to_self)
-                }
-                TimelineTarget::Dm { user_ids } => Destination::Direct(user_ids),
-            },
+            to: destination(&message.target, &self_id),
             content: &message.text,
             queue_id: &queue,
             local_id: &local_id,
@@ -466,7 +480,9 @@ impl Core {
         target: TimelineTarget,
         text: String,
     ) -> Result<i64> {
-        self.with_live(account_id, |live| live.outbox.add(target, text, now()))
+        self.with_live(account_id, |live| {
+            live.outbox.add(target, text, now(), |_| Ok(()))
+        })
     }
 
     /// Sends a message that failed or is unclear once more. An unclear one may then be there

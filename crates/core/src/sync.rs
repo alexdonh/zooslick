@@ -23,6 +23,7 @@ use crate::{
     vm::{
         SidebarRow, Timeline, TimelineStart, TimelineState, TimelineTarget,
         accounts::{Accounts, Status},
+        composer::Composers,
         diff::Listener,
         sidebar,
     },
@@ -52,8 +53,18 @@ pub enum ConnectionState {
 pub(crate) struct Connection {
     _tasks: [AbortOnDrop<()>; 2],
     wake: Arc<Notify>,
-    client: Client,
-    live: Arc<Live>,
+    pub client: Client,
+    pub live: Arc<Live>,
+}
+
+/// By account. Lock this before any [`Live`].
+#[derive(Default)]
+pub(crate) struct Connections(Mutex<HashMap<i64, Connection>>);
+
+impl Connections {
+    pub fn lock(&self) -> MutexGuard<'_, HashMap<i64, Connection>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 impl Drop for Connection {
@@ -64,6 +75,7 @@ impl Drop for Connection {
         live.sidebars.clear();
         live.is_closed = true;
         live.accounts.set(live.account_id, None);
+        live.composers.publish(live.account_id, None);
     }
 }
 
@@ -79,6 +91,7 @@ pub(crate) struct LiveData {
     account_id: i64,
     realm: Url,
     accounts: Arc<Accounts>,
+    composers: Arc<Composers>,
     /// The event loop can run on for a moment after the connection is gone.
     is_closed: bool,
     pub outbox: Outbox,
@@ -88,7 +101,13 @@ pub(crate) struct LiveData {
 }
 
 impl Live {
-    fn new(account_id: i64, realm: Url, accounts: Arc<Accounts>, outbox: Outbox) -> Self {
+    fn new(
+        account_id: i64,
+        realm: Url,
+        accounts: Arc<Accounts>,
+        composers: Arc<Composers>,
+        outbox: Outbox,
+    ) -> Self {
         Self(Mutex::new(LiveData {
             store: None,
             queue_id: String::new(),
@@ -96,6 +115,7 @@ impl Live {
             account_id,
             realm,
             accounts,
+            composers,
             is_closed: false,
             outbox,
             timelines: HashMap::new(),
@@ -115,6 +135,7 @@ impl LiveData {
             store,
             outbox,
             timelines,
+            composers,
             ..
         } = self;
         match update {
@@ -134,6 +155,7 @@ impl LiveData {
             Update::Event(event) => {
                 let store = store.as_mut().ok_or("event before snapshot")?;
                 outbox.event(&event.data);
+                composers.event(self.account_id, &event.data);
                 store.apply(event.data.clone())?;
                 for timeline in timelines.values_mut() {
                     timeline.apply(&event.data, store);
@@ -148,7 +170,7 @@ impl LiveData {
         &self.realm
     }
 
-    fn publish(&mut self) {
+    pub fn publish(&mut self) {
         if self.is_closed {
             return;
         }
@@ -169,6 +191,23 @@ impl LiveData {
                 timeline.publish(store, &self.outbox);
             }
         }
+        self.composers.publish(self.account_id, Some(self));
+    }
+
+    /// False when only the person can bring the connection back.
+    pub fn is_signed_in(&self) -> bool {
+        use ConnectionState::*;
+        !matches!(self.state, Some(LoggedOut | UnsupportedServer { .. }))
+    }
+
+    /// Whether an open timeline shows any there.
+    pub fn has_messages(&self, target: &TimelineTarget) -> bool {
+        let Some(store) = &self.store else {
+            return false;
+        };
+        let place = target.place(store.user_id);
+        let mut timelines = self.timelines.values();
+        timelines.any(|timeline| timeline.has_messages() && timeline.place(store) == place)
     }
 
     /// With the event queue, the feature level and our user id.
@@ -246,7 +285,8 @@ impl Core {
         let outbox = Outbox::load(self.session.clone(), account_id)?;
         let wanted = outbox.wanted();
         let (realm, accounts) = (client.realm().clone(), self.accounts.clone());
-        let live = Arc::new(Live::new(account_id, realm, accounts, outbox));
+        let composers = self.composers.clone();
+        let live = Arc::new(Live::new(account_id, realm, accounts, composers, outbox));
         let (writer, session) = (live.clone(), self.session.clone());
         let accounts = self.accounts.clone();
         let poller = client.clone();
@@ -334,9 +374,39 @@ impl Core {
     }
 
     fn connections(&self) -> MutexGuard<'_, HashMap<i64, Connection>> {
-        self.connections
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+        self.connections.lock()
+    }
+}
+
+#[cfg(test)]
+impl Core {
+    /// Connected to a server that says nothing more than this.
+    pub(crate) fn pretend(&self, account_id: i64, snapshot: Snapshot) -> Arc<Live> {
+        let outbox = Outbox::load(self.session.clone(), account_id).unwrap();
+        let realm: Url = "https://127.0.0.1:1/".parse().unwrap();
+        let (accounts, composers) = (self.accounts.clone(), self.composers.clone());
+        let live = Live::new(account_id, realm.clone(), accounts, composers, outbox);
+        let live = Arc::new(live);
+        let mut data = live.lock();
+        data.update(&Update::Snapshot(Box::new(snapshot))).unwrap();
+        data.update(&Update::State(ConnectionState::Live)).unwrap();
+        drop(data);
+        let connection = Connection {
+            _tasks: [(); 2].map(|()| AbortOnDrop(self.rt.spawn(async {}))),
+            wake: Arc::default(),
+            client: Client::new(realm, None).unwrap(),
+            live: live.clone(),
+        };
+        self.connections().insert(account_id, connection);
+        live
+    }
+}
+
+#[cfg(test)]
+impl LiveData {
+    pub fn event(&mut self, event: serde_json::Value) {
+        let event = Event::from_json(event).unwrap();
+        self.update(&Update::Event(event)).unwrap();
     }
 }
 
@@ -842,9 +912,11 @@ mod tests {
         let session = outbox::tests::session();
         let mut waiting = Outbox::load(session.clone(), 1).unwrap();
         let to_self = TimelineTarget::Dm { user_ids: vec![] };
-        waiting.add(to_self, "text".into(), 0).unwrap();
+        waiting.add(to_self, "text".into(), 0, |_| Ok(())).unwrap();
         let realm = "https://a.example/".parse().unwrap();
-        let live = Live::new(1, realm, Arc::new(Accounts::new(session)), waiting);
+        let accounts = Arc::new(Accounts::new(session.clone()));
+        let composers = Arc::new(Composers::new(session));
+        let live = Live::new(1, realm, accounts, composers, waiting);
         let live = &mut *live.lock();
         let Register(Ok(snapshot)) = snapshot("q") else {
             unreachable!()

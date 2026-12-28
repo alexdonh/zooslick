@@ -13,6 +13,7 @@ use crate::Result;
 const MIGRATIONS: &[M<'_>] = &[
     M::up(include_str!("migrations/1_accounts.sql")),
     M::up(include_str!("migrations/2_outbox.sql")),
+    M::up(include_str!("migrations/3_drafts.sql")),
 ];
 
 pub(crate) struct Db(Mutex<Connection>);

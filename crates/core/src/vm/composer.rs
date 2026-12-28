@@ -1,0 +1,620 @@
+//! What someone is writing in one conversation. The app owns the text field and reports each
+//! change; everything else about the message is here.
+
+mod typing;
+
+use std::{
+    collections::HashMap,
+    sync::{
+        Arc, Mutex, MutexGuard, PoisonError, Weak,
+        atomic::{AtomicU8, AtomicU64, Ordering},
+    },
+    time::Duration,
+};
+
+use tokio::{
+    runtime::Handle,
+    sync::{Notify, watch},
+    time::{Instant, sleep},
+};
+use zoolip_api::{Client, Error, EventData, TopicsPolicy};
+
+use self::typing::Typed;
+use super::{TimelineTarget, topic_move};
+use crate::{
+    AbortOnDrop, Core, Result,
+    session::Session,
+    store::{
+        Conversation, Store,
+        drafts::{self, Draft, File},
+        outbox::{destination, now},
+    },
+    sync::{Connections, LiveData},
+};
+
+/// A crash loses at most this much typing.
+const SAVE_AFTER: Duration = Duration::from_millis(500);
+
+static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ComposerState {
+    /// Changes when the whole topic is renamed or moved.
+    pub target: TimelineTarget,
+    pub attachments: Vec<Attachment>,
+    /// Why the message cannot be sent now.
+    pub blocked: Option<Blocked>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Blocked {
+    /// Signed out, or never connected. Being offline does not block.
+    NotConnected,
+    Empty,
+    /// By so many characters.
+    TooLong(usize),
+    Uploading,
+    /// The person has to remove the attachment that failed.
+    UploadFailed,
+    /// We may not write here, or the other person is gone.
+    NoPermission,
+    /// This channel wants a topic for each message.
+    NeedsTopic,
+    /// This channel has no topics.
+    NoTopics,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Attachment {
+    pub id: u64,
+    pub name: String,
+    pub state: AttachmentState,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AttachmentState {
+    Uploading {
+        percent: u8,
+    },
+    /// Where it is on the server, relative to the realm.
+    Done {
+        url: String,
+    },
+    Failed(UploadError),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum UploadError {
+    /// This organization allows no uploads.
+    Disabled,
+    TooLarge {
+        limit_mib: u64,
+    },
+    /// The organization has no space left.
+    OverQuota,
+    Other(String),
+}
+
+/// The message being written in one conversation. Dropping it keeps the draft, but ends
+/// uploads that are still running.
+// ponytail: two for the same place at once overwrite each other's draft
+pub struct Composer {
+    link: Link,
+    updates: async_channel::Receiver<ComposerState>,
+    rt: Handle,
+    _saver: AbortOnDrop<()>,
+}
+
+/// All open ones, of every account. Lock them after the connections and the live data.
+pub(crate) struct Composers {
+    session: Arc<Session>,
+    open: Mutex<HashMap<u64, Open>>,
+}
+
+struct Open {
+    account_id: i64,
+    self_id: u64,
+    target: TimelineTarget,
+    text: String,
+    files: Vec<Attached>,
+    /// A draft that was in the place this one moved to. The text field cannot take it now, so
+    /// it is only kept with the draft.
+    also: Draft,
+    /// Not in the database yet.
+    changed: bool,
+    save: Arc<Notify>,
+    typing: watch::Sender<Option<Typed<TimelineTarget>>>,
+    sent: Option<ComposerState>,
+    updates: async_channel::Sender<ComposerState>,
+}
+
+struct Attached {
+    attachment: Attachment,
+    _task: Option<AbortOnDrop<()>>,
+}
+
+impl Core {
+    /// Works without a connection too, so that drafts can be read while signed out.
+    pub fn composer(&self, account_id: i64, target: TimelineTarget) -> Result<Composer> {
+        let self_id = self.session.user_id(account_id)?;
+        let link = Link {
+            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
+            account_id,
+            composers: self.composers.clone(),
+            connections: Arc::downgrade(&self.connections),
+        };
+        // one for the same place may be about to close
+        self.composers.save_all();
+        let place = target.place(self_id);
+        let draft = drafts::load(&self.session.db.lock(), account_id, &place)?;
+        let (updates, receiver) = async_channel::unbounded();
+        let (typing, last_typed) = watch::channel(None);
+        let save = Arc::new(Notify::new());
+        let open = Open {
+            account_id,
+            self_id,
+            target,
+            text: draft.text,
+            files: draft.files.into_iter().map(Attached::from).collect(),
+            also: Draft::default(),
+            changed: false,
+            save: save.clone(),
+            typing,
+            sent: None,
+            updates,
+        };
+        self.composers.lock().insert(link.id, open);
+        link.with(|_, _| ());
+
+        // Not aborted, or others would see us typing for a while. It ends by itself.
+        let typist = link.clone();
+        self.rt
+            .spawn(typing::run(last_typed, move |target, typing| {
+                let known = typist.connected(|client, live| {
+                    let store = live.store.as_ref();
+                    store.map(|store| (client.clone(), store.user_id))
+                });
+                async move {
+                    if let Some((client, self_id)) = known.flatten() {
+                        let to = destination(&target, &self_id);
+                        if let Err(e) = client.send_typing(to, typing).await {
+                            tracing::debug!("cannot report typing: {e}");
+                        }
+                    }
+                }
+            }));
+        let saver = link.clone();
+        let saver = self.rt.spawn(async move {
+            loop {
+                save.notified().await;
+                sleep(SAVE_AFTER).await;
+                saver.composers.save_all();
+            }
+        });
+        Ok(Composer {
+            link,
+            updates: receiver,
+            rt: self.rt.handle().clone(),
+            _saver: AbortOnDrop(saver),
+        })
+    }
+}
+
+impl Composer {
+    /// The text as last reported, at first that of the draft.
+    pub fn text(&self) -> String {
+        let text = self.link.with(|open, _| open.text.clone());
+        text.unwrap_or_default()
+    }
+
+    /// The first one comes at once. For one listener only.
+    pub fn updates(&self) -> async_channel::Receiver<ComposerState> {
+        self.updates.clone()
+    }
+
+    /// Call this after every change of the text field.
+    pub fn edit(&self, text: &str) {
+        self.link.with(|open, live| {
+            // filling the field with the draft is not typing
+            if open.text == text {
+                return;
+            }
+            open.text = text.to_owned();
+            open.change();
+            let typed = live.and_then(|(_, live)| open.typed(live.store.as_ref()?));
+            open.typing.send_replace(typed);
+        });
+    }
+
+    /// Puts the message in the outbox and starts an empty one. Returns false and does nothing
+    /// if it is blocked.
+    pub fn send(&self) -> Result<bool> {
+        let sent = self.link.connected(|_, live| {
+            let mut composers = self.link.composers.lock();
+            let Some(open) = composers.get_mut(&self.link.id) else {
+                return Ok(false);
+            };
+            if open.blocked(Some(live)).is_some() {
+                return Ok(false);
+            }
+            let (account_id, self_id) = (open.account_id, open.self_id);
+            let (target, left, now) = (&open.target, &open.also, now());
+            // together, so that a crash neither loses the message nor leaves a sent draft
+            live.outbox.add(target.clone(), open.body(), now, |db| {
+                drafts::save(db, account_id, self_id, target, left, now)
+            })?;
+            open.text.clear();
+            open.files.clear();
+            open.changed = false;
+            open.typing.send_replace(None);
+            drop(composers);
+            live.publish();
+            Ok(true)
+        });
+        sent.unwrap_or(Ok(false))
+    }
+
+    /// Uploads a file and adds it to the message.
+    // ponytail: the whole file in memory, and nothing to resume a failed one
+    pub fn attach(&self, name: &str, data: Vec<u8>) {
+        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        let link = self.link.clone();
+        self.link.with(|open, live| {
+            let limit = live.as_ref().and_then(|(_, live)| live.store.as_ref());
+            let limit = limit.map(|store| store.realm.limits.max_file_upload_size_mib);
+            let state = match (live, limit) {
+                (_, Some(0)) => Err(UploadError::Disabled),
+                (_, Some(limit_mib)) if data.len() as u64 > limit_mib << 20 => {
+                    Err(UploadError::TooLarge { limit_mib })
+                }
+                (None, _) => {
+                    let reason = crate::Error::NotConnected.to_string();
+                    Err(UploadError::Other(reason))
+                }
+                (Some((client, _)), _) => Ok(client.clone()),
+            };
+            let (state, task) = match state {
+                Err(e) => (AttachmentState::Failed(e), None),
+                Ok(client) => {
+                    let work = upload(client, link, id, name.to_owned(), data);
+                    let task = AbortOnDrop(self.rt.spawn(work));
+                    (AttachmentState::Uploading { percent: 0 }, Some(task))
+                }
+            };
+            open.files.push(Attached {
+                attachment: Attachment {
+                    id,
+                    name: name.to_owned(),
+                    state,
+                },
+                _task: task,
+            });
+        });
+    }
+
+    /// Also stops its upload.
+    pub fn remove_attachment(&self, id: u64) {
+        self.link.with(|open, _| {
+            open.files.retain(|file| file.attachment.id != id);
+            open.change();
+        });
+    }
+}
+
+impl Drop for Composer {
+    fn drop(&mut self) {
+        let mut composers = self.link.composers.lock();
+        // before the lock is gone, so that the next one for this place finds it
+        if let Some(mut open) = composers.remove(&self.link.id) {
+            open.save(&self.link.composers.session);
+        }
+    }
+}
+
+async fn upload(client: Client, link: Link, id: u64, name: String, data: Vec<u8>) {
+    let len = data.len().max(1) as u64;
+    let reporter = link.clone();
+    let last = AtomicU8::new(0);
+    let progress = move |sent: u64| {
+        let percent = (sent * 100 / len) as u8;
+        if last.swap(percent, Ordering::Relaxed) != percent
+            && let Some(open) = reporter.composers.lock().get_mut(&reporter.id)
+        {
+            open.set_file(id, AttachmentState::Uploading { percent });
+            let blocked = open.sent.as_ref().and_then(|state| state.blocked.clone());
+            open.publish(blocked);
+        }
+    };
+    let state = match client.upload(&name, data, progress).await {
+        Ok(upload) => AttachmentState::Done { url: upload.url },
+        Err(e) => {
+            tracing::warn!("cannot upload a file: {e}");
+            AttachmentState::Failed(match e {
+                Error::Malformed { status: 413, .. } => UploadError::OverQuota,
+                Error::Api { msg, .. } => UploadError::Other(msg),
+                e => UploadError::Other(e.to_string()),
+            })
+        }
+    };
+    link.with(|open, _| {
+        open.set_file(id, state);
+        open.change();
+    });
+}
+
+/// The way to an open composer and to the connection of the moment, which may change.
+#[derive(Clone)]
+struct Link {
+    id: u64,
+    account_id: i64,
+    composers: Arc<Composers>,
+    connections: Weak<Connections>,
+}
+
+impl Link {
+    fn connected<T>(&self, f: impl FnOnce(&Client, &mut LiveData) -> T) -> Option<T> {
+        let connections = self.connections.upgrade()?;
+        let connections = connections.lock();
+        let connection = connections.get(&self.account_id)?;
+        Some(f(&connection.client, &mut connection.live.lock()))
+    }
+
+    /// Reports what changed. `None` after the composer was closed.
+    fn with<T>(
+        &self,
+        change: impl FnOnce(&mut Open, Option<(&Client, &LiveData)>) -> T,
+    ) -> Option<T> {
+        let mut change = Some(change);
+        let mut run = |live: Option<(&Client, &LiveData)>| {
+            let mut composers = self.composers.lock();
+            let open = composers.get_mut(&self.id)?;
+            let result = change.take()?(open, live);
+            open.publish(open.blocked(live.map(|(_, live)| live)));
+            Some(result)
+        };
+        match self.connected(|client, live| run(Some((client, live)))) {
+            Some(result) => result,
+            None => run(None),
+        }
+    }
+}
+
+impl Composers {
+    pub fn new(session: Arc<Session>) -> Self {
+        Self {
+            session,
+            open: Mutex::default(),
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, HashMap<u64, Open>> {
+        self.open.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn save_all(&self) {
+        for open in self.lock().values_mut() {
+            open.save(&self.session);
+        }
+    }
+
+    /// `None`: the account is not connected any more.
+    pub fn publish(&self, account_id: i64, live: Option<&LiveData>) {
+        for open in self.lock().values_mut() {
+            if open.account_id == account_id {
+                open.publish(open.blocked(live));
+            }
+        }
+    }
+
+    /// Drafts go with their topic, or the answer to a topic that was resolved would start a
+    /// new one with the old name.
+    pub fn event(&self, account_id: i64, event: &EventData) {
+        let Some(moved) = topic_move(event).filter(|moved| moved.whole) else {
+            return;
+        };
+        let mut composers = self.lock();
+        for open in composers.values_mut() {
+            open.save(&self.session);
+        }
+        let to = moved.to.place(0);
+        let ours = composers
+            .values_mut()
+            .filter(|open| open.account_id == account_id);
+        let (mut here, mut there) = (vec![], vec![]);
+        for open in ours {
+            match open.target.place(0) {
+                place if place == moved.from => here.push(open),
+                place if place == to => there.push(open),
+                _ => {}
+            }
+        }
+        if to != moved.from {
+            let result = (|| {
+                let mut db = self.session.db.lock();
+                let db = db.transaction()?;
+                let draft = drafts::load(&db, account_id, &moved.from)?;
+                let waiting = drafts::load(&db, account_id, &to)?;
+                drafts::delete(&db, account_id, &moved.from)?;
+                let both = draft.clone().and(waiting.clone());
+                drafts::save(&db, account_id, 0, &moved.to, &both, now())?;
+                db.commit()?;
+                Ok::<_, rusqlite::Error>((draft, waiting))
+            })();
+            match result {
+                Ok((draft, waiting)) => {
+                    // each composer has its own text; it saves the other with it
+                    for (open, other) in [(here.first_mut(), waiting), (there.first_mut(), draft)] {
+                        if let Some(open) = open {
+                            open.also = std::mem::take(&mut open.also).and(other);
+                        }
+                    }
+                }
+                Err(e) => tracing::error!("cannot move a draft: {e}"),
+            }
+        }
+        for open in here {
+            open.target = moved.to.clone();
+        }
+    }
+}
+
+impl Open {
+    fn change(&mut self) {
+        self.changed = true;
+        self.save.notify_one();
+    }
+
+    fn save(&mut self, session: &Session) {
+        if !std::mem::take(&mut self.changed) {
+            return;
+        }
+        let draft = Draft {
+            text: self.text.clone(),
+            files: self.done().collect(),
+        };
+        let draft = draft.and(self.also.clone());
+        let db = session.db.lock();
+        let result = drafts::save(
+            &db,
+            self.account_id,
+            self.self_id,
+            &self.target,
+            &draft,
+            now(),
+        );
+        if let Err(e) = result {
+            // the next change tries again
+            tracing::error!("cannot save a draft: {e}");
+        }
+    }
+
+    fn done(&self) -> impl Iterator<Item = File> {
+        self.files.iter().filter_map(|file| {
+            let name = file.attachment.name.clone();
+            match &file.attachment.state {
+                AttachmentState::Done { url } => Some(File {
+                    name,
+                    url: url.clone(),
+                }),
+                _ => None,
+            }
+        })
+    }
+
+    fn set_file(&mut self, id: u64, state: AttachmentState) {
+        let mut files = self.files.iter_mut();
+        if let Some(file) = files.find(|file| file.attachment.id == id) {
+            file.attachment.state = state;
+        }
+    }
+
+    /// The text, then a link for each file.
+    fn body(&self) -> String {
+        let text = self.text.trim_end().trim_start_matches('\n');
+        let links = self.done().map(|File { name, url }| {
+            // these would end the link early
+            let name = name.replace(['[', ']', '\n', '\r'], "");
+            format!("[{name}]({url})")
+        });
+        let lines = [text.to_owned()].into_iter().chain(links);
+        let lines: Vec<_> = lines.filter(|line| !line.is_empty()).collect();
+        lines.join("\n")
+    }
+
+    fn blocked(&self, live: Option<&LiveData>) -> Option<Blocked> {
+        let Some(live) = live.filter(|live| live.is_signed_in()) else {
+            return Some(Blocked::NotConnected);
+        };
+        // before the first snapshot the server decides
+        let store = live.store.as_ref();
+        if let Some(refused) = store.and_then(|store| self.refused(store, live)) {
+            return Some(refused);
+        }
+        let has = |state: fn(&AttachmentState) -> bool| {
+            self.files.iter().any(|file| state(&file.attachment.state))
+        };
+        if has(|state| matches!(state, AttachmentState::Uploading { .. })) {
+            return Some(Blocked::Uploading);
+        }
+        if has(|state| matches!(state, AttachmentState::Failed(_))) {
+            return Some(Blocked::UploadFailed);
+        }
+        let body = self.body();
+        if body.is_empty() {
+            return Some(Blocked::Empty);
+        }
+        let limit = store.map_or(usize::MAX, |s| s.realm.limits.max_message_length);
+        let over = body.chars().count().saturating_sub(limit);
+        (over > 0).then_some(Blocked::TooLong(over))
+    }
+
+    /// Nothing at all can be sent here.
+    fn refused(&self, store: &Store, live: &LiveData) -> Option<Blocked> {
+        match self.target.place(self.self_id) {
+            Conversation::Dm(others) => {
+                let has_messages = || live.has_messages(&self.target);
+                let allowed = store.can_send_dm(&others, has_messages);
+                (!allowed).then_some(Blocked::NoPermission)
+            }
+            Conversation::Topic(channel_id, topic) => {
+                let channel = store.channels.by_id.get(&channel_id);
+                let Some(channel) = channel.filter(|channel| store.can_send(channel)) else {
+                    return Some(Blocked::NoPermission);
+                };
+                match (store.topics_policy(channel), topic.name.is_empty()) {
+                    (TopicsPolicy::DisableEmptyTopic, true) => Some(Blocked::NeedsTopic),
+                    (TopicsPolicy::EmptyTopicOnly, false) => Some(Blocked::NoTopics),
+                    _ => None,
+                }
+            }
+        }
+    }
+
+    /// `None` if others should not see us typing.
+    fn typed(&self, store: &Store) -> Option<Typed<TimelineTarget>> {
+        let wanted = match &self.target {
+            TimelineTarget::Topic { .. } => store.settings.send_stream_typing_notifications,
+            TimelineTarget::Dm { user_ids } => {
+                store.settings.send_private_typing_notifications
+                    && user_ids.iter().any(|id| *id != self.self_id)
+            }
+        };
+        let limits = &store.realm.limits;
+        (wanted && !self.text.trim().is_empty()).then(|| Typed {
+            target: self.target.clone(),
+            at: Instant::now(),
+            repeat: Duration::from_millis(limits.server_typing_started_wait_period_milliseconds),
+            idle: Duration::from_millis(limits.server_typing_stopped_wait_period_milliseconds),
+        })
+    }
+
+    fn publish(&mut self, blocked: Option<Blocked>) {
+        let files = self.files.iter().map(|file| file.attachment.clone());
+        let state = ComposerState {
+            target: self.target.clone(),
+            attachments: files.collect(),
+            blocked,
+        };
+        if self.sent.as_ref() != Some(&state) {
+            self.sent = Some(state.clone());
+            // fails only when nobody listens
+            let _ = self.updates.try_send(state);
+        }
+    }
+}
+
+impl From<File> for Attached {
+    fn from(File { name, url }: File) -> Self {
+        Self {
+            attachment: Attachment {
+                id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
+                name,
+                state: AttachmentState::Done { url },
+            },
+            _task: None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

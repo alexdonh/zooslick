@@ -496,7 +496,7 @@ fn random_changes_end_as_the_server_has_it() {
                 20 => {
                     texts += 1;
                     let text = format!("text {texts}");
-                    app.outbox.add(target.clone(), text, 0).unwrap();
+                    app.outbox.add(target.clone(), text, 0, |_| Ok(())).unwrap();
                     app.show();
                 }
                 21..=24 => match &mut sending {

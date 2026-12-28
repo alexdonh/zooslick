@@ -25,6 +25,11 @@ impl TopicKey {
         let folded = name.to_lowercase();
         Self { name, folded }
     }
+
+    /// The same for all spellings.
+    pub fn folded(&self) -> &str {
+        &self.folded
+    }
 }
 
 impl PartialEq for TopicKey {

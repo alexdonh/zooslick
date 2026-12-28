@@ -2,6 +2,7 @@
 //! that it always equals a snapshot taken now.
 
 mod channels;
+pub(crate) mod drafts;
 mod groups;
 pub(crate) mod outbox;
 mod permissions;
@@ -17,7 +18,7 @@ use zoolip_api::{Changes, EventData, Snapshot, UserSettings};
 
 pub(crate) use channels::{Channels, TopicKey};
 pub(crate) use groups::Groups;
-pub(crate) use realm::RealmStore;
+pub(crate) use realm::{Limits, RealmStore};
 pub(crate) use unreads::{Conversation, Count, Counts, Unreads};
 pub(crate) use users::Users;
 
@@ -48,6 +49,14 @@ impl Store {
             feature_level: s.zulip_feature_level,
             realm: RealmStore {
                 settings: s.realm,
+                limits: Limits {
+                    max_message_length: s.max_message_length,
+                    max_file_upload_size_mib: s.max_file_upload_size_mib,
+                    server_typing_started_wait_period_milliseconds: s
+                        .server_typing_started_wait_period_milliseconds,
+                    server_typing_stopped_wait_period_milliseconds: s
+                        .server_typing_stopped_wait_period_milliseconds,
+                },
                 emoji: s.realm_emoji,
                 profile_fields: s.custom_profile_fields,
             },

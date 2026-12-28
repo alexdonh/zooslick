@@ -602,6 +602,10 @@ impl TimelineState {
         self.target.place(store.user_id)
     }
 
+    pub fn has_messages(&self) -> bool {
+        !self.items.is_empty()
+    }
+
     fn is_after_start(&self, id: u64) -> bool {
         self.found_oldest || self.oldest.is_none_or(|oldest| id >= oldest)
     }

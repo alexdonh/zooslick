@@ -229,6 +229,16 @@ impl Session {
         Ok(Some(client.with_feature_level(account.feature_level)))
     }
 
+    pub fn user_id(&self, id: i64) -> Result<u64> {
+        let user_id =
+            self.db
+                .lock()
+                .query_row("SELECT user_id FROM accounts WHERE id = ?1", [id], |row| {
+                    row.get(0)
+                });
+        user_id.optional()?.ok_or(Error::NoAccount)
+    }
+
     /// Keeps what the account list shows in line with the server.
     pub fn refresh_account(&self, id: i64, snapshot: &Snapshot) -> Result<()> {
         self.db.lock().execute(
