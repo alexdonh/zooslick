@@ -1,1 +1,117 @@
 //! Sync, store, view models and threads shared by all Zoolip apps.
+
+mod db;
+mod error;
+mod secret;
+mod session;
+
+use std::{path::Path, sync::Arc};
+
+use tokio::{runtime::Runtime, task::JoinHandle};
+
+pub use error::{Error, Result};
+pub use secret::SecretStore;
+pub use session::Account;
+pub use zoolip_api as api;
+
+use db::Db;
+use session::Session;
+
+/// What the apps talk to. Its async functions work on any executor, because the work itself
+/// runs on a tokio runtime that lives in here.
+pub struct Core {
+    rt: Runtime,
+    session: Arc<Session>,
+}
+
+impl Core {
+    pub fn new(database: &Path, secrets: Arc<dyn SecretStore>) -> Result<Self> {
+        Ok(Self::with_db(Db::open(database)?, secrets))
+    }
+
+    fn with_db(db: Db, secrets: Arc<dyn SecretStore>) -> Self {
+        Self {
+            rt: Runtime::new().expect("the system can start threads"),
+            session: Arc::new(Session::new(db, secrets)),
+        }
+    }
+
+    /// Runs on our runtime. Dropping the returned future cancels the work.
+    async fn run<T: Send + 'static>(
+        &self,
+        work: impl Future<Output = Result<T>> + Send + 'static,
+    ) -> Result<T> {
+        struct AbortOnDrop<T>(JoinHandle<T>);
+        impl<T> Drop for AbortOnDrop<T> {
+            fn drop(&mut self) {
+                self.0.abort();
+            }
+        }
+        let mut task = AbortOnDrop(self.rt.spawn(work));
+        match (&mut task.0).await {
+            Ok(result) => result,
+            Err(e) => std::panic::resume_unwind(e.into_panic()),
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use std::time::Duration;
+
+    use super::*;
+    use crate::session::tests::MemorySecrets;
+
+    pub fn core_with(secrets: Arc<MemorySecrets>) -> Core {
+        // the documented ZOOLIP_DEV_CA is relative to the repository
+        std::env::set_current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).unwrap();
+        Core::with_db(Db::in_memory(), secrets)
+    }
+
+    fn core() -> Core {
+        core_with(Default::default())
+    }
+
+    #[test]
+    fn works_without_a_tokio_runtime() {
+        // tokio's timer, like its network code, panics outside of a tokio runtime
+        let sleep = async {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+            Ok(5)
+        };
+        assert_eq!(futures_executor::block_on(core().run(sleep)).unwrap(), 5);
+
+        let core = core();
+        let login = core.server_settings("127.0.0.1:1".into());
+        let e = futures_executor::block_on(login).unwrap_err();
+        assert!(matches!(e, Error::Api(api::Error::Network(_))), "{e}");
+    }
+
+    #[test]
+    fn dropping_the_future_stops_the_work() {
+        let core = core();
+        let alive = Arc::new(());
+        let held = alive.clone();
+        let work = core.run(async move {
+            let _held = held;
+            std::future::pending::<Result<()>>().await
+        });
+        futures_executor::block_on(async {
+            let mut work = std::pin::pin!(work);
+            // poll once, so that the task starts
+            std::future::poll_fn(|cx| {
+                assert!(work.as_mut().poll(cx).is_pending());
+                std::task::Poll::Ready(())
+            })
+            .await;
+            assert_eq!(Arc::strong_count(&alive), 2);
+        });
+        for _ in 0..1000 {
+            if Arc::strong_count(&alive) == 1 {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        panic!("still running");
+    }
+}

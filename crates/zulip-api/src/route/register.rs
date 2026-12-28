@@ -5,9 +5,10 @@ use serde::Deserialize;
 use serde_json::json;
 
 use crate::{
-    Client, Error, MIN_FEATURE_LEVEL, Result,
+    Client, Result,
     client::{Params, TIMEOUT, decode},
     model::*,
+    route::server::check_feature_level,
 };
 
 /// Everything the server knows that matters to us, and the event queue that keeps it current.
@@ -110,16 +111,14 @@ fn snapshot(body: &[u8]) -> Result<Snapshot> {
     let Level {
         zulip_feature_level: feature_level,
     } = decode(body)?;
-    if feature_level < MIN_FEATURE_LEVEL {
-        return Err(Error::UnsupportedServer { feature_level });
-    }
+    check_feature_level(feature_level)?;
     decode(body)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::live;
+    use crate::{Error, live};
 
     const V12: &[u8] = include_bytes!("../../tests/fixtures/register_12.1.json");
     const V13: &[u8] = include_bytes!("../../tests/fixtures/register_13.5.json");

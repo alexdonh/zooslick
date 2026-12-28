@@ -3,7 +3,7 @@ use std::{collections::HashMap, fmt};
 use serde::Deserialize;
 use url::Url;
 
-use crate::{Client, Result, client::Params};
+use crate::{Client, Error, MIN_FEATURE_LEVEL, Result, client::Params};
 
 /// Works without signing in, and on servers too old for us, so that the app can say so.
 #[derive(Clone, Debug, Deserialize)]
@@ -45,6 +45,19 @@ impl fmt::Debug for ApiKey {
     }
 }
 
+impl ServerSettings {
+    pub fn check_supported(&self) -> Result<()> {
+        check_feature_level(self.zulip_feature_level)
+    }
+}
+
+pub(crate) fn check_feature_level(feature_level: u32) -> Result<()> {
+    if feature_level < MIN_FEATURE_LEVEL {
+        return Err(Error::UnsupportedServer { feature_level });
+    }
+    Ok(())
+}
+
 impl Client {
     pub async fn server_settings(&self) -> Result<ServerSettings> {
         self.get("server_settings", Params::new()).await
@@ -61,7 +74,7 @@ impl Client {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Error, live};
+    use crate::live;
 
     #[test]
     fn parses_server_settings() {
@@ -79,6 +92,8 @@ mod tests {
         let s: ServerSettings =
             serde_json::from_str(r#"{"zulip_version": "4.0", "zulip_feature_level": 65}"#).unwrap();
         assert!(s.realm_url.is_none());
+        let e = s.check_supported().unwrap_err();
+        assert!(matches!(e, Error::UnsupportedServer { feature_level: 65 }));
     }
 
     #[test]

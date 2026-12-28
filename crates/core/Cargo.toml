@@ -8,3 +8,17 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+getrandom.workspace = true
+rusqlite.workspace = true
+rusqlite_migration.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+url.workspace = true
+zoolip-api.workspace = true
+
+[dev-dependencies]
+futures-executor.workspace = true
+serde_json.workspace = true
+tracing-subscriber.workspace = true
