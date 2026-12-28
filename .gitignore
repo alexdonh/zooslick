@@ -1,0 +1,7 @@
+# build output
+target/
+.DS_Store
+
+# throwaway or secret
+spikes/
+dev/zulip/certs/
