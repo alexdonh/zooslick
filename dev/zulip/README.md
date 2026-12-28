@@ -6,6 +6,7 @@ For testing only. Listens on `https://zulip.localhost:8443`, reachable from this
 ./setup.sh                                  # dev CA, certificate, random passwords
 docker compose run --rm zulip app:init      # first time only
 docker compose up zulip --wait
+./seed.sh                                   # test data, safe to run again
 curl --cacert certs/ca.crt https://zulip.localhost:8443/api/v1/server_settings
 ```
 
@@ -22,3 +23,9 @@ Both versions use port 8443, so run one at a time.
 - Mac: `export ZOOLIP_DEV_CA=$PWD/certs/ca.crt`
 - iOS simulator: `xcrun simctl keychain booted add-root-cert certs/ca.crt`
 - Android emulator: `adb reverse tcp:8443 tcp:8443`; the debug build trusts the CA through its network security config
+
+## Test users
+
+`alice` (owner), `bob` (member), `carol` (moderator) and `dave` (guest), all `@zoolip.test` with password `zoolip-dev-password`.
+
+Reset everything, deleting all test data: `docker compose down -v`.
