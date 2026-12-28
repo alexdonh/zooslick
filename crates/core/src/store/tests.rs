@@ -514,7 +514,10 @@ fn talk(people: &mut [Person<'_>; 3], old: &Old, f: &mut Vec<String>) {
     let channels = &dave.store.channels;
     // Bob is in it and the guest is not
     let private = bob.store.channels.subscribed.keys();
-    let private = private.copied().find(|id| !channels.by_id.contains_key(id));
+    // a run that crashed can leave one behind that Alice is not in
+    let alices = &alice.store.channels.subscribed;
+    let mut private = private.copied().filter(|id| alices.contains_key(id));
+    let private = private.find(|id| !channels.by_id.contains_key(id));
     let topic = |what: &str| format!("{what} {now}");
     let to_topic = |topic: String, content: &str| json!({"type": "channel", "to": general, "topic": topic, "content": content});
     let to_people = |ids: &[u64]| json!({"type": "direct", "to": ids, "content": "hello"});
