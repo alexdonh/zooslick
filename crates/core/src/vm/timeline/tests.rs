@@ -570,12 +570,32 @@ fn random_changes_end_as_the_server_has_it() {
         }
         app.state.retry();
         app.settle(&mut server);
-        // nothing twice, and nothing left that the server has as far as we know
+        // send the rest, so that only what the person has to decide remains
+        while let Some(message) = app.outbox.next(has_keys, "last", 1) {
+            let new = last_id.get() + 1;
+            let known = message.key().and_then(|key| by_key.get(&key).copied());
+            if known.is_none() {
+                last_id.set(new);
+                written.push(message.text.clone());
+                server.send(new, &message.target, ME, time.get());
+                if let Some(EventData::Message {
+                    local_message_id, ..
+                }) = server.events.last_mut()
+                {
+                    *local_message_id = Some(message.local_id.to_string());
+                }
+            }
+            let answer = Ok(known.unwrap_or(new));
+            let _ = app.outbox.answered(message.local_id, answer, "last", true);
+            app.show();
+        }
+        app.settle(&mut server);
+        assert!(app.outbox.is_decided(), "round {round}");
+        // nothing twice
         let count = written.len();
         written.sort();
         written.dedup();
         assert_eq!(count, written.len(), "round {round}");
-        assert!(!app.outbox.has_sent(), "round {round}");
         assert!(app.state.loaded && app.state.all == Idle);
         assert!(
             app.rows == truth(&app, &server),

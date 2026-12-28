@@ -229,17 +229,37 @@ fn refused_waits_for_the_person() {
     assert_eq!((o.messages.len(), rows(&session)), (0, 0));
 }
 
+/// The server may refuse an old key for a request that is not the same.
+#[test]
+fn a_moved_message_loses_its_key() {
+    let session = session();
+    let mut o = one(&session);
+    o.next(true, "q", 1).unwrap();
+    fail(&mut o, LOST).unwrap_err();
+    o.event(&renamed());
+    let mut again = Outbox::load(session, 1).unwrap();
+    for o in [&mut o, &mut again] {
+        assert!(o.next(true, "q", 2).is_none());
+        assert_eq!(steps(o), [Step::Unclear]);
+    }
+}
+
+/// Topic "a" becomes "✔ A".
+fn renamed() -> EventData {
+    let event = serde_json::json!({
+        "id": 1, "type": "update_message", "user_id": 9, "rendering_only": false,
+        "message_id": 5, "message_ids": [5], "flags": [], "edit_timestamp": 5, "stream_id": 3,
+        "orig_subject": "A", "subject": "✔ A", "propagate_mode": "change_all",
+    });
+    zoolip_api::Event::from_json(event).unwrap().data
+}
+
 #[test]
 fn moves_with_its_topic() {
     let session = session();
     let mut o = one(&session);
     o.add(topic("b"), "other".into(), 0).unwrap();
-    let moved = serde_json::json!({
-        "id": 1, "type": "update_message", "user_id": 9, "rendering_only": false,
-        "message_id": 5, "message_ids": [5], "flags": [], "edit_timestamp": 5, "stream_id": 3,
-        "orig_subject": "A", "subject": "✔ A", "propagate_mode": "change_all",
-    });
-    o.event(&zoolip_api::Event::from_json(moved).unwrap().data);
+    o.event(&renamed());
     let o = Outbox::load(session, 1).unwrap();
     let targets: Vec<_> = o.messages.iter().map(|m| m.target.clone()).collect();
     assert_eq!(targets, [topic("✔ A"), topic("b")]);

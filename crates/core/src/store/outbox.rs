@@ -272,9 +272,11 @@ impl Outbox {
                 // our own id only matters for direct messages
                 if message.target.place(0) == moved.from {
                     message.target = moved.to.clone();
+                    // a key is only good for the same request
+                    message.key = None;
                     let (local_id, target) = (message.local_id, to_json(&message.target));
                     self.write(
-                        "UPDATE outbox SET dest = ?2 WHERE local_id = ?1",
+                        "UPDATE outbox SET dest = ?2, idempotency_key = NULL WHERE local_id = ?1",
                         params![local_id, target],
                     );
                 }
@@ -322,9 +324,10 @@ impl Outbox {
 
 #[cfg(test)]
 impl Outbox {
-    pub fn has_sent(&self) -> bool {
+    /// Nothing is left but what the person has to decide about.
+    pub fn is_decided(&self) -> bool {
         let mut steps = self.messages.iter().map(|m| &m.step);
-        steps.any(|step| matches!(step, Step::Sent(_)))
+        steps.all(|step| matches!(step, Step::Failed(_) | Step::Unclear))
     }
 }
 
