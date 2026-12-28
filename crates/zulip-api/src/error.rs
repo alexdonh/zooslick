@@ -5,6 +5,8 @@ use std::time::Duration;
 pub enum Error {
     #[error("realm address must be https: {0}")]
     InsecureRealm(url::Url),
+    #[error("unusable address: {0}")]
+    InvalidUrl(String),
     /// No usable answer: offline, timeout, TLS, connection lost.
     #[error("network error: {0}")]
     Network(#[source] reqwest::Error),

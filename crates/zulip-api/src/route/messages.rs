@@ -116,6 +116,15 @@ pub struct Emoji<'a> {
     pub reaction_type: ReactionType,
 }
 
+impl Emoji<'_> {
+    pub(crate) fn params(self, params: Params) -> Params {
+        params
+            .raw("emoji_name", self.name)
+            .raw("emoji_code", self.code)
+            .raw("reaction_type", self.reaction_type.as_str())
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FlagOp {
     Add,
@@ -254,10 +263,7 @@ impl Client {
     }
 
     async fn react(&self, method: Method, id: u64, emoji: Emoji<'_>) -> Result<()> {
-        let params = Params::new()
-            .raw("emoji_name", emoji.name)
-            .raw("emoji_code", emoji.code)
-            .raw("reaction_type", emoji.reaction_type.as_str());
+        let params = emoji.params(Params::new());
         self.run(method, &format!("messages/{id}/reactions"), params)
             .await
     }

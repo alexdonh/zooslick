@@ -336,8 +336,8 @@ pub enum DraftType {
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct Draft {
-    /// Chosen by the server; ignored when sending.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Chosen by the server, which refuses drafts that are sent with one.
+    #[serde(skip_serializing)]
     pub id: Option<u64>,
     #[serde(rename = "type")]
     pub kind: DraftType,

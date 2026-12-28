@@ -130,13 +130,15 @@ impl Client {
         })
     }
 
+    pub(crate) fn resolve(&self, url: &str) -> Result<Url> {
+        let joined = self.realm.join(url);
+        joined.map_err(|e| Error::InvalidUrl(format!("{url}: {e}")))
+    }
+
     /// `url` may be relative to the realm or absolute. Only the realm's own origin gets the
     /// credentials; reqwest also drops them when a redirect leaves that origin.
     pub(crate) fn request(&self, method: Method, url: &str) -> Result<RequestBuilder> {
-        let url = self.realm.join(url).map_err(|e| Error::Malformed {
-            status: 0,
-            detail: format!("bad url: {e}"),
-        })?;
+        let url = self.resolve(url)?;
         let same_origin = url.origin() == self.realm.origin();
         let request = self.http.request(method, url);
         Ok(match &self.credentials {
