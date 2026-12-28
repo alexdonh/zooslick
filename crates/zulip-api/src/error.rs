@@ -29,6 +29,41 @@ pub enum Error {
     Malformed { status: u16, detail: String },
 }
 
+/// What an error says about a request that must not take effect twice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Effect {
+    /// The server has not acted on it. It may accept the same request later.
+    None { retry_after: Option<Duration> },
+    /// The server has not acted on it and never will.
+    Refused,
+    /// The answer was lost.
+    Unknown,
+}
+
+impl Error {
+    pub fn effect(&self) -> Effect {
+        match self {
+            Self::Network(e) if e.is_connect() => Effect::None { retry_after: None },
+            Self::RateLimited { retry_after } => Effect::None {
+                retry_after: *retry_after,
+            },
+            Self::Unauthorized { .. } => Effect::None { retry_after: None },
+            // an earlier attempt is still running
+            Self::Api { code, .. } if code == "IDEMPOTENCY_KEY_IN_USE" => Effect::Unknown,
+            // 408 comes from proxies
+            Self::Api { status, .. } | Self::Malformed { status, .. }
+                if (400..500).contains(status) && *status != 408 =>
+            {
+                Effect::Refused
+            }
+            Self::Network(_) | Self::Api { .. } | Self::Malformed { .. } => Effect::Unknown,
+            Self::InsecureRealm(_) | Self::InvalidUrl(_) | Self::UnsupportedServer { .. } => {
+                Effect::Refused
+            }
+        }
+    }
+}
+
 impl From<reqwest::Error> for Error {
     fn from(e: reqwest::Error) -> Self {
         // URLs carry queue ids and search terms, which must stay out of logs

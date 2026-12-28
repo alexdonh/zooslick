@@ -6,6 +6,9 @@ use url::Url;
 
 use crate::{Error, MIN_FEATURE_LEVEL, Result};
 
+/// The feature level from which [`Client::send_message`] can be repeated.
+pub const IDEMPOTENCY_KEYS: u32 = 529;
+
 pub(crate) const TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Clone)]
@@ -47,6 +50,8 @@ impl Client {
     ) -> Result<Self> {
         let mut http = reqwest::Client::builder()
             .user_agent(user_agent())
+            // well below TIMEOUT, to know that the server has not seen the request
+            .connect_timeout(Duration::from_secs(10))
             .https_only(realm.scheme() == "https");
         if let Some(path) = dev_ca {
             let pem = std::fs::read(path)
@@ -69,7 +74,7 @@ impl Client {
 
     /// Whether [`Client::send_message`] with the same key is safe to repeat.
     pub fn has_idempotency_keys(&self) -> bool {
-        self.feature_level >= 529
+        self.feature_level >= IDEMPOTENCY_KEYS
     }
 
     pub fn realm(&self) -> &Url {
@@ -253,6 +258,7 @@ mod tests {
     };
 
     use super::*;
+    use crate::Effect;
 
     fn client(server: &MockServer) -> Client {
         let credentials = Credentials {
@@ -350,6 +356,36 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn says_whether_a_request_took_effect() {
+        let page = |status| ResponseTemplate::new(status).set_body_string("<html>");
+        for (answer, effect) in [
+            (error(400, "BAD_REQUEST"), Effect::Refused),
+            (page(413), Effect::Refused),
+            (error(409, "IDEMPOTENCY_KEY_IN_USE"), Effect::Unknown),
+            (error(500, "INTERNAL"), Effect::Unknown),
+            (page(504), Effect::Unknown),
+            (page(408), Effect::Unknown),
+            (page(200), Effect::Unknown),
+            (error(401, "X"), Effect::None { retry_after: None }),
+            (page(429), Effect::None { retry_after: None }),
+        ] {
+            assert_eq!(respond(answer).await.unwrap_err().effect(), effect);
+        }
+        // the connection was open, so the server may have acted
+        let server = MockServer::start().await;
+        let slow = ResponseTemplate::new(200).set_delay(Duration::from_secs(5));
+        Mock::given(method("GET"))
+            .respond_with(slow)
+            .mount(&server)
+            .await;
+        let short = Duration::from_millis(100);
+        let lost: Result<Value> = client(&server)
+            .call(Method::GET, "x", Params::new(), short)
+            .await;
+        assert_eq!(lost.unwrap_err().effect(), Effect::Unknown);
+    }
+
+    #[tokio::test]
     async fn bad_json_is_malformed() {
         let e = respond(ResponseTemplate::new(200).set_body_string("{"))
             .await
@@ -364,6 +400,7 @@ mod tests {
         let params = Params::new().raw("queue_id", "secret-queue");
         let e = client.get::<Value>("events", params).await.unwrap_err();
         assert!(matches!(e, Error::Network(_)));
+        assert_eq!(e.effect(), Effect::None { retry_after: None });
         assert!(!format!("{e} {e:?}").contains("secret-queue"));
     }
 

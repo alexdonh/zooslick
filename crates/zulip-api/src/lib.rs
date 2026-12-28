@@ -9,8 +9,8 @@ mod model;
 mod narrow;
 mod route;
 
-pub use client::{Client, Credentials};
-pub use error::Error;
+pub use client::{Client, Credentials, IDEMPOTENCY_KEYS};
+pub use error::{Effect, Error};
 pub use event::*;
 pub use model::*;
 pub use narrow::*;
