@@ -240,6 +240,7 @@ fn topics_ignore_case_but_keep_their_spelling() {
     // a move that changes only the case
     apply(&mut s, updated(&[1, 2, 3], &[], json!({"subject": "Bbb"})));
     assert_eq!(s.unreads.count(&Conversation::topic(GENERAL, "bbb")), 3);
+    assert_eq!(spelling(&s), "Bbb");
 }
 
 #[test]

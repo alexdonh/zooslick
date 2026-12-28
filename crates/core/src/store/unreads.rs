@@ -139,22 +139,25 @@ impl Unreads {
                 if new_stream_id.is_none() && subject.is_none() {
                     return Ok(());
                 }
-                for id in message_ids {
-                    let Some(Conversation::Topic(channel, topic)) =
-                        self.places.get(id).map(|p| &**p)
-                    else {
-                        continue; // read, or too old to be listed
-                    };
-                    let channel = new_stream_id.unwrap_or(*channel);
-                    let topic = subject.as_ref().unwrap_or(&topic.name).clone();
-                    // The server reads them for us and tells nobody.
-                    if !channels.subscribed.contains_key(&channel) {
-                        self.remove(&[*id]);
-                        continue;
-                    }
-                    self.take(*id);
-                    self.add(Conversation::topic(channel, topic), [*id]);
+                // All of them come from one topic. The others are read, or too old to be listed.
+                let ids = message_ids.iter().copied();
+                let ids: Vec<_> = ids.filter(|id| self.places.contains_key(id)).collect();
+                let place = ids.first().and_then(|id| self.places.get(id));
+                let Some(Conversation::Topic(channel, topic)) = place.map(|p| &**p) else {
+                    return Ok(());
+                };
+                let channel = new_stream_id.unwrap_or(*channel);
+                let topic = subject.as_ref().unwrap_or(&topic.name).clone();
+                // The server reads them for us and tells nobody.
+                if !channels.subscribed.contains_key(&channel) {
+                    self.remove(&ids);
+                    return Ok(());
                 }
+                // all out before the first goes in, so that a topic can change its spelling
+                for id in &ids {
+                    self.take(*id);
+                }
+                self.add(Conversation::topic(channel, topic), ids);
             }
             EventData::DeleteMessage { message_ids, .. } => self.remove(message_ids),
             EventData::FlagsAdded {
