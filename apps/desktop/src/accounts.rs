@@ -13,7 +13,7 @@ const ACTIVE: &str = "account";
 pub struct Accounts {
     pub rows: Vec<AccountRow>,
     active: Option<i64>,
-    /// Signing in to one more.
+    /// The window shows the sign-in, which stays until [`Accounts::signed_in`].
     pub adding: bool,
     /// Something went wrong outside of any view.
     pub notice: Option<SharedString>,
@@ -24,6 +24,11 @@ pub struct GlobalAccounts(pub Entity<Accounts>);
 
 impl Global for GlobalAccounts {}
 
+/// The account has a new connection, which ends all lists of an earlier one.
+pub struct Connected(pub i64);
+
+impl EventEmitter<Connected> for Accounts {}
+
 impl Accounts {
     pub fn global(cx: &App) -> Entity<Self> {
         cx.global::<GlobalAccounts>().0.clone()
@@ -32,26 +37,32 @@ impl Accounts {
     pub fn new(cx: &mut Context<Self>) -> Self {
         let core = core(cx);
         let active = core.setting(ACTIVE).ok().flatten();
-        let mut notice = None;
+        let (mut rows, mut notice) = (vec![], None);
         let updates = match core.account_rows() {
-            Ok(updates) => cx.spawn(async move |this, cx| {
-                while let Ok(diffs) = updates.recv().await {
-                    let update = |this: &mut Self, cx: &mut Context<Self>| {
-                        vm::apply(&mut this.rows, diffs);
-                        cx.notify();
-                    };
-                    if this.update(cx, update).is_err() {
-                        break;
-                    }
+            Ok(updates) => {
+                // the first report is there at once
+                if let Ok(diffs) = updates.try_recv() {
+                    vm::apply(&mut rows, diffs);
                 }
-            }),
+                cx.spawn(async move |this, cx| {
+                    while let Ok(diffs) = updates.recv().await {
+                        let update = |this: &mut Self, cx: &mut Context<Self>| {
+                            vm::apply(&mut this.rows, diffs);
+                            cx.notify();
+                        };
+                        if this.update(cx, update).is_err() {
+                            break;
+                        }
+                    }
+                })
+            }
             Err(e) => {
                 notice = Some(e.message().into());
                 Task::ready(())
             }
         };
         Self {
-            rows: vec![],
+            rows,
             active: active.and_then(|id| id.parse().ok()),
             adding: false,
             notice,
@@ -79,10 +90,11 @@ impl Accounts {
 
     pub fn connect(&mut self, id: i64, cx: &mut Context<Self>) {
         // its state comes with the rows
-        if let Err(e) = core(cx).connect(id) {
-            self.notice = Some(e.message().into());
-            cx.notify();
+        match core(cx).connect(id) {
+            Ok(_) => cx.emit(Connected(id)),
+            Err(e) => self.notice = Some(e.message().into()),
         }
+        cx.notify();
     }
 
     pub fn sign_out(&mut self, id: i64, cx: &mut Context<Self>) {

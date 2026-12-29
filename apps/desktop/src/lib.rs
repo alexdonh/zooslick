@@ -1,9 +1,12 @@
 //! Zoolip for macOS, Windows and Linux. Draws what `zoolip-core` prepares.
 
+mod account_view;
 pub mod accounts;
+mod icons;
 mod keys;
 pub mod login;
 mod rail;
+pub mod sidebar;
 mod single_instance;
 pub mod theme;
 mod window_bounds;
@@ -71,7 +74,7 @@ fn start() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let keys = Arc::new(keys);
     let core = Arc::new(Core::new(&dir.join("zoolip.db"), keys.clone())?);
 
-    let app = gpui_kit::application().with_assets(gpui_kit::assets::Assets);
+    let app = gpui_kit::application().with_assets(icons::Icons);
     // macOS keeps an app running without windows; a click on its Dock icon brings one back
     app.on_reopen(show_window);
     app.on_open_urls(move |links| {
@@ -142,6 +145,7 @@ pub fn init(core: Arc<Core>, cx: &mut App) {
     cx.set_global(GlobalCore(core));
     let accounts = cx.new(Accounts::new);
     cx.set_global(GlobalAccounts(accounts));
+    sidebar::init(cx);
     init_menus(cx);
 }
 

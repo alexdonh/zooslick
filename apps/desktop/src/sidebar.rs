@@ -1,0 +1,322 @@
+//! Channels and direct messages of one account.
+
+use std::ops::Range;
+
+use async_channel::Receiver;
+use gpui_kit::{
+    component::{ActiveTheme, Icon, Sizable, h_flex, v_flex},
+    prelude::*,
+    *,
+};
+use zoolip_core::vm::TimelineTarget;
+use zoolip_core::vm::{self, ChannelRow, DmRow, ListDiff, Section, SidebarKey, SidebarRow};
+
+use crate::{icons::IconName, key, rail::badge};
+
+actions!(sidebar, [Previous, Next, Open, Collapse, Expand]);
+
+const CONTEXT: &str = "Sidebar";
+
+pub(crate) fn init(cx: &mut App) {
+    let keys = [
+        key("up", Previous, Some(CONTEXT), cx),
+        key("down", Next, Some(CONTEXT), cx),
+        key("enter", Open, Some(CONTEXT), cx),
+        key("space", Open, Some(CONTEXT), cx),
+        key("left", Collapse, Some(CONTEXT), cx),
+        key("right", Expand, Some(CONTEXT), cx),
+    ];
+    cx.bind_keys(keys);
+}
+
+pub enum SidebarEvent {
+    Open(TimelineTarget),
+    Collapse(Section, bool),
+}
+
+pub struct Sidebar {
+    rows: Vec<SidebarRow>,
+    /// What the window shows.
+    open: Option<SidebarKey>,
+    /// Where the arrow keys are.
+    cursor: Option<SidebarKey>,
+    focus: FocusHandle,
+    scroll: UniformListScrollHandle,
+    _updates: Task<()>,
+}
+
+impl EventEmitter<SidebarEvent> for Sidebar {}
+
+impl Sidebar {
+    pub fn new(updates: Receiver<Vec<ListDiff<SidebarRow>>>, cx: &mut Context<Self>) -> Self {
+        let follow = cx.spawn(async move |this, cx| {
+            while let Ok(diffs) = updates.recv().await {
+                let update = |this: &mut Self, cx: &mut Context<Self>| {
+                    vm::apply(&mut this.rows, diffs);
+                    cx.notify();
+                };
+                if this.update(cx, update).is_err() {
+                    break;
+                }
+            }
+        });
+        Self {
+            rows: vec![],
+            open: None,
+            cursor: None,
+            focus: cx.focus_handle(),
+            scroll: UniformListScrollHandle::new(),
+            _updates: follow,
+        }
+    }
+
+    /// Marks what is open now.
+    pub fn show_open(&mut self, target: &TimelineTarget, cx: &mut Context<Self>) {
+        let key = match target {
+            TimelineTarget::Topic { channel_id, .. } => SidebarKey::Channel(*channel_id),
+            TimelineTarget::Dm { user_ids } => SidebarKey::Dm(user_ids.clone()),
+        };
+        self.cursor = Some(key.clone());
+        self.open = Some(key);
+        cx.notify();
+    }
+
+    fn cursor_index(&self) -> Option<usize> {
+        let cursor = self.cursor.as_ref()?;
+        self.rows.iter().position(|row| row.key() == *cursor)
+    }
+
+    fn move_cursor(&mut self, down: bool, cx: &mut Context<Self>) {
+        let Some(last) = self.rows.len().checked_sub(1) else {
+            return;
+        };
+        let index = match (self.cursor_index(), down) {
+            (None, _) => 0,
+            (Some(i), true) => (i + 1).min(last),
+            (Some(i), false) => i.saturating_sub(1),
+        };
+        self.cursor = Some(self.rows[index].key());
+        self.scroll.scroll_to_item(index, ScrollStrategy::Nearest);
+        cx.notify();
+    }
+
+    /// With `collapse`, only for sections; `None` turns it over.
+    fn activate(&mut self, index: usize, collapse: Option<bool>, cx: &mut Context<Self>) {
+        let Some(row) = self.rows.get(index) else {
+            return;
+        };
+        self.cursor = Some(row.key());
+        let event = match row {
+            SidebarRow::Section {
+                section,
+                is_collapsed,
+            } => SidebarEvent::Collapse(section.clone(), collapse.unwrap_or(!is_collapsed)),
+            _ if collapse.is_some() => return,
+            SidebarRow::Channel(row) => SidebarEvent::Open(TimelineTarget::Topic {
+                channel_id: row.id,
+                topic: String::new(),
+            }),
+            SidebarRow::Dm(row) => SidebarEvent::Open(TimelineTarget::Dm {
+                user_ids: row.user_ids.clone(),
+            }),
+        };
+        cx.emit(event);
+        cx.notify();
+    }
+
+    fn activate_cursor(&mut self, collapse: Option<bool>, cx: &mut Context<Self>) {
+        if let Some(index) = self.cursor_index() {
+            self.activate(index, collapse, cx);
+        }
+    }
+
+    fn rows(&self, range: Range<usize>, has_focus: bool, cx: &Context<Self>) -> Vec<AnyElement> {
+        let theme = cx.theme();
+        let draw = |index: usize| {
+            let row = &self.rows[index];
+            let key = row.key();
+            let is_open = self.open.as_ref() == Some(&key);
+            let has_cursor = has_focus && self.cursor.as_ref() == Some(&key);
+            let (id, label, content, is_unread, is_muted) = match row {
+                SidebarRow::Section {
+                    section,
+                    is_collapsed,
+                } => (
+                    ElementId::Name(format!("section-{}", section_name(section)).into()),
+                    section_name(section),
+                    section_content(section, *is_collapsed),
+                    false,
+                    false,
+                ),
+                SidebarRow::Channel(row) => (
+                    ("channel", row.id).into(),
+                    label(&row.name, row.unread, row.mentions, row.is_muted),
+                    channel_content(row),
+                    row.unread > 0,
+                    row.is_muted,
+                ),
+                SidebarRow::Dm(row) => (
+                    ElementId::Name(format!("dm-{:?}", row.user_ids).into()),
+                    label(&row.name, row.unread, row.unread, false),
+                    dm_content(row, theme.sidebar_accent),
+                    row.unread > 0,
+                    false,
+                ),
+            };
+            let bright = theme.sidebar_accent_foreground;
+            // the frame of a list row has to be as wide as the list, so the gaps are inside
+            div()
+                .w_full()
+                .px_2()
+                .child(
+                    h_flex()
+                        .id(id)
+                        .test_support()
+                        .role(Role::TreeItem)
+                        .aria_label(label)
+                        .aria_selected(is_open)
+                        .h(px(28.))
+                        .px_2()
+                        .gap_2()
+                        .rounded(px(6.))
+                        .border_1()
+                        .border_color(transparent_black())
+                        .cursor_pointer()
+                        .when(is_muted && !is_open, |row| row.opacity(0.6))
+                        .when(is_unread, |row| {
+                            row.text_color(bright).font_weight(FontWeight::BOLD)
+                        })
+                        .when(is_open, |row| {
+                            row.bg(theme.sidebar_primary)
+                                .text_color(theme.sidebar_primary_foreground)
+                        })
+                        .when(!is_open, |row| {
+                            row.hover(|style| style.bg(theme.sidebar_accent))
+                        })
+                        .when(has_cursor, |row| row.border_color(theme.ring))
+                        .child(content)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            window.focus(&this.focus, cx);
+                            this.activate(index, None, cx);
+                        })),
+                )
+                .into_any_element()
+        };
+        range.map(draw).collect()
+    }
+}
+
+fn section_name(section: &Section) -> SharedString {
+    match section {
+        Section::Starred => "Starred".into(),
+        Section::Channels => "Channels".into(),
+        Section::Dms => "Direct messages".into(),
+        Section::Folder { name, .. } => name.clone().into(),
+    }
+}
+
+/// What a screen reader says.
+fn label(name: &str, unread: u32, mentions: u32, is_muted: bool) -> SharedString {
+    let mut label = name.to_owned();
+    if unread > 0 {
+        label += &format!(", {unread} unread");
+    }
+    if mentions > 0 {
+        label += &format!(", {mentions} for you");
+    }
+    if is_muted {
+        label += ", muted";
+    }
+    label.into()
+}
+
+fn section_content(section: &Section, is_collapsed: bool) -> Div {
+    let icon = match is_collapsed {
+        true => IconName::ChevronRight,
+        false => IconName::ChevronDown,
+    };
+    h_flex()
+        .size_full()
+        .gap_2()
+        .text_size(px(14.))
+        .child(Icon::new(icon).small())
+        .child(name(section_name(section)))
+}
+
+fn channel_content(row: &ChannelRow) -> Div {
+    let icon = match row.is_private {
+        true => IconName::Lock,
+        false => IconName::Hash,
+    };
+    h_flex()
+        .size_full()
+        .gap_2()
+        .child(Icon::new(icon).small())
+        .child(name(row.name.clone()))
+        .when(row.mentions > 0, |div| div.child(badge(row.mentions)))
+}
+
+fn dm_content(row: &DmRow, background: Hsla) -> Div {
+    let picture = match row.user_ids.len() {
+        0 | 1 => row.name.chars().take(1).collect::<String>().to_uppercase(),
+        n => n.to_string(),
+    };
+    h_flex()
+        .size_full()
+        .gap_2()
+        .child(
+            div()
+                .size(px(20.))
+                .flex_none()
+                .rounded(px(4.))
+                .bg(background)
+                .text_size(px(12.))
+                .line_height(px(20.))
+                .text_center()
+                .child(picture),
+        )
+        .child(name(row.name.clone()))
+        .when(row.unread > 0, |div| div.child(badge(row.unread)))
+}
+
+fn name(text: impl Into<SharedString>) -> Div {
+    div().flex_1().min_w_0().truncate().child(text.into())
+}
+
+impl Focusable for Sidebar {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl Render for Sidebar {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let has_focus = self.focus.is_focused(window);
+        let theme = cx.theme();
+        let list = uniform_list(
+            "rows",
+            self.rows.len(),
+            cx.processor(move |this, range, _, cx| this.rows(range, has_focus, cx)),
+        );
+        v_flex()
+            .id("sidebar")
+            .test_support()
+            .key_context(CONTEXT)
+            .role(Role::Tree)
+            .aria_label("Channels and direct messages")
+            .track_focus(&self.focus)
+            .tab_index(0)
+            .on_action(cx.listener(|this, _: &Previous, _, cx| this.move_cursor(false, cx)))
+            .on_action(cx.listener(|this, _: &Next, _, cx| this.move_cursor(true, cx)))
+            .on_action(cx.listener(|this, _: &Open, _, cx| this.activate_cursor(None, cx)))
+            .on_action(
+                cx.listener(|this, _: &Collapse, _, cx| this.activate_cursor(Some(true), cx)),
+            )
+            .on_action(cx.listener(|this, _: &Expand, _, cx| this.activate_cursor(Some(false), cx)))
+            .size_full()
+            .py_2()
+            .bg(theme.sidebar)
+            .text_color(theme.sidebar_foreground)
+            .child(list.track_scroll(&self.scroll).flex_1())
+    }
+}

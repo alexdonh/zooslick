@@ -1,5 +1,7 @@
 //! The main window.
 
+use std::collections::HashMap;
+
 use gpui_kit::{
     component::{
         ActiveTheme, IconName, Sizable, Theme, TitleBar,
@@ -11,8 +13,13 @@ use gpui_kit::{
 };
 
 use crate::{
-    CloseWindow, Minimize, Zoom, accounts::Accounts, core, login::Login, rail::Rail, theme,
-    window_bounds,
+    CloseWindow, Minimize, Zoom,
+    account_view::AccountView,
+    accounts::{Accounts, Connected},
+    core,
+    login::Login,
+    rail::Rail,
+    theme, window_bounds,
 };
 
 pub struct Workspace {
@@ -20,6 +27,8 @@ pub struct Workspace {
     accounts: Entity<Accounts>,
     rail: Entity<Rail>,
     login: Option<Entity<Login>>,
+    /// By account. Made when first shown.
+    views: HashMap<i64, Entity<AccountView>>,
     bounds: WindowBounds,
     display: Option<String>,
     _subscriptions: Vec<Subscription>,
@@ -35,12 +44,21 @@ impl Workspace {
             focus,
             rail: cx.new(Rail::new),
             login: None,
+            views: HashMap::new(),
             bounds: window.window_bounds(),
             display: None,
             _subscriptions: vec![
                 cx.observe_in(&accounts, window, |this, _, window, cx| {
                     this.accounts_changed(window, cx)
                 }),
+                cx.subscribe_in(
+                    &accounts,
+                    window,
+                    |this, _, &Connected(id): &Connected, window, cx| {
+                        this.views.remove(&id);
+                        this.accounts_changed(window, cx);
+                    },
+                ),
                 cx.observe_window_bounds(window, |this, window, cx| {
                     this.remember_bounds(window, cx)
                 }),
@@ -62,11 +80,25 @@ impl Workspace {
 
     fn accounts_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let accounts = self.accounts.read(cx);
-        if !accounts.adding && accounts.active().is_some() {
+        let active = accounts.active().map(|row| row.id);
+        let shown = active.filter(|_| !accounts.adding);
+        let ids: Vec<_> = accounts.rows.iter().map(|row| row.id).collect();
+        self.views.retain(|id, _| ids.contains(id));
+        if let Some(id) = shown {
             if self.login.take().is_some() {
                 window.focus(&self.focus, cx);
             }
+            // not connected yet: comes with `Connected`
+            if !self.views.contains_key(&id)
+                && let Ok(view) = AccountView::new(id, cx)
+            {
+                self.views.insert(id, view);
+            }
         } else if self.login.is_none() {
+            // or the login would be gone, and with it its request, as soon as the new account
+            // is in the list
+            self.accounts
+                .update(cx, |accounts, _| accounts.adding = true);
             self.login = Some(cx.new(|cx| Login::new(None, window, cx)));
         }
         cx.notify();
@@ -85,17 +117,12 @@ impl Workspace {
 impl Render for Workspace {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let accounts = self.accounts.read(cx);
-        let active = accounts.active().map(|row| row.name.clone());
+        let view = accounts.active().and_then(|row| self.views.get(&row.id));
         let notice = accounts.notice.clone();
         let theme = cx.theme();
         let content = match &self.login {
-            Some(login) => login.clone().into_any_element(),
-            None => v_flex()
-                .size_full()
-                .items_center()
-                .justify_center()
-                .child(active.unwrap_or_default())
-                .into_any_element(),
+            Some(login) => Some(login.clone().into_any_element()),
+            None => view.map(|view| view.clone().into_any_element()),
         };
         v_flex()
             .id("workspace")
@@ -125,7 +152,7 @@ impl Render for Workspace {
                             .flex_1()
                             .min_w_0()
                             .children(notice.map(|text| self.notice(text, cx)))
-                            .child(div().flex_1().min_h_0().child(content)),
+                            .child(div().flex_1().min_h_0().children(content)),
                     ),
             )
     }

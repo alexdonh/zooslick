@@ -38,25 +38,29 @@ impl Rail {
             n => format!("{name}, {n} unread").into(),
         };
         let (show, menu) = (self.accounts.clone(), self.accounts.clone());
-        button(("account", id as u64).into(), label, name, cx)
+        let icon = button(("account", id as u64).into(), label, name, cx)
             .when(active, |b| b.border_color(theme.sidebar_accent_foreground))
             .bg(theme.sidebar_accent)
             .text_color(theme.sidebar_accent_foreground)
             .font_weight(FontWeight::BOLD)
             .child(initial(&row.name))
-            .when(row.badge > 0, |b| {
-                b.child(badge(row.badge).absolute().top(px(-6.)).right(px(-8.)))
-            })
-            .when(row.badge == 0 && row.has_unread, |b| {
-                let dot = div().absolute().top(px(-3.)).right(px(-3.)).size(px(9.));
-                b.child(dot.rounded_full().bg(theme.sidebar_accent_foreground))
-            })
             .on_click(move |_, _, cx| show.update(cx, |accounts, cx| accounts.activate(id, cx)))
             .context_menu(move |popup, _, _| {
                 let accounts = menu.clone();
                 popup.item(PopupMenuItem::new("Sign out").on_click(move |_, _, cx| {
                     accounts.update(cx, |accounts, cx| accounts.sign_out(id, cx));
                 }))
+            });
+        // next to the icon, whose border would cover them
+        div()
+            .relative()
+            .child(icon)
+            .when(row.badge > 0, |b| {
+                b.child(badge(row.badge).absolute().top(px(-6.)).right(px(-8.)))
+            })
+            .when(row.badge == 0 && row.has_unread, |b| {
+                let dot = div().absolute().top(px(-3.)).right(px(-3.)).size(px(9.));
+                b.child(dot.rounded_full().bg(theme.sidebar_accent_foreground))
             })
     }
 }

@@ -4,7 +4,7 @@ use std::prelude::v1::test; // not the one of gpui_kit
 
 use common::{PASSWORD, SERVER, act, has, is_live, open, open_workspace, start, wait};
 use gpui_kit::{test::TestWindowExt, *};
-use zoolip_core::api::Client;
+use zoolip_core::{ConnectionState, api::Client};
 use zoolip_desktop::{accounts::Accounts, login::Login};
 
 fn type_into(cx: &mut TestAppContext, window: AnyWindowHandle, id: &'static str, text: &str) {
@@ -69,6 +69,11 @@ fn live_two_accounts_with_passwords(cx: &mut TestAppContext) {
     });
     assert_eq!(ids.len(), 2);
     for (id, email) in ids {
+        wait(cx, window, "connection", |_, cx| {
+            let rows = &Accounts::global(cx).read(cx).rows;
+            let row = rows.iter().find(|row| row.id == id).unwrap();
+            row.state == Some(ConnectionState::Live)
+        });
         act(cx, window, |window, cx| {
             window.click(("account", id as u64), cx)
         });
