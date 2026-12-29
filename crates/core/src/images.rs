@@ -9,6 +9,8 @@ use std::{
     time::SystemTime,
 };
 
+use zoolip_api::Client;
+
 use crate::{Core, Error, Result};
 
 const LIMIT: u64 = 200 * 1024 * 1024;
@@ -86,18 +88,9 @@ impl ImageCache {
     }
 
     fn put(&self, account_id: i64, url: &str, image: &[u8]) -> io::Result<()> {
-        let path = self.path(account_id, url);
-        let size = (url.len() + 1 + image.len()) as u64;
-        if size > self.limit {
-            return Ok(());
-        }
-        fs::create_dir_all(path.parent().expect("has a folder"))?;
-        // first, so that the cache is never over its limit
-        self.shrink_to(self.limit - size)?;
-        // a half-written file must not count as an image
-        let part = path.with_extension(format!("{:?}.part", std::thread::current().id()));
-        fs::write(&part, [url.as_bytes(), b"\n", image].concat())?;
-        fs::rename(part, path)
+        let content = [url.as_bytes(), b"\n", image].concat();
+        self.write(&self.path(account_id, url), &content)?;
+        Ok(())
     }
 
     /// Removes what was not used for the longest time.
@@ -119,6 +112,51 @@ impl ImageCache {
         Ok(())
     }
 
+    /// Sound or video as a file that a player can open. `None` if it is too large to keep.
+    // ponytail: comes whole through memory; the limit of the cache is the ceiling
+    pub async fn media(
+        self: Arc<Self>,
+        account_id: i64,
+        client: &Client,
+        url: &str,
+    ) -> Result<Option<PathBuf>> {
+        let Some(name) = media_name(url) else {
+            return Ok(None);
+        };
+        let path = self.path(account_id, url);
+        let id = path.file_name().expect("a hash").to_string_lossy();
+        let path = path.with_file_name(format!("{id}-{name}"));
+        if path.is_file() {
+            return Ok(Some(path));
+        }
+        let media = client.download(url).await?;
+        let save = move || {
+            self.write(&path, &media)
+                .map(|is_kept| is_kept.then_some(path))
+        };
+        let saved = tokio::task::spawn_blocking(save).await.expect("no panic");
+        Ok(saved.unwrap_or_else(|e| {
+            tracing::warn!("cannot keep a media file: {e}");
+            None
+        }))
+    }
+
+    /// False if it is larger than all that we keep.
+    fn write(&self, path: &Path, content: &[u8]) -> io::Result<bool> {
+        let size = content.len() as u64;
+        if size > self.limit {
+            return Ok(false);
+        }
+        fs::create_dir_all(path.parent().expect("has a folder"))?;
+        // first, so that the cache is never over its limit
+        self.shrink_to(self.limit - size)?;
+        // a half-written file must not count as a whole one
+        let part = path.with_extension(format!("{:?}.part", std::thread::current().id()));
+        fs::write(&part, content)?;
+        fs::rename(part, path)?;
+        Ok(true)
+    }
+
     /// For an account that signs out.
     pub fn forget(&self, account_id: i64) {
         match fs::remove_dir_all(self.dir.join(account_id.to_string())) {
@@ -128,6 +166,23 @@ impl ImageCache {
             _ => {}
         }
     }
+}
+
+/// What to call the file of an upload if it is sound or video. The name decides which program
+/// the system starts, and other people choose it, so everything else is refused.
+pub(crate) fn media_name(url: &str) -> Option<String> {
+    const MEDIA: [&str; 13] = [
+        "aac", "flac", "m4a", "m4v", "mkv", "mov", "mp3", "mp4", "oga", "ogg", "opus", "wav",
+        "webm",
+    ];
+    let (name, kind) = url.rsplit('/').next()?.rsplit_once('.')?;
+    let kind = kind.to_ascii_lowercase();
+    if !MEDIA.contains(&&*kind) {
+        return None;
+    }
+    let is_plain = |c: &char| c.is_ascii_alphanumeric() || "-_".contains(*c);
+    let name: String = name.chars().filter(is_plain).take(60).collect();
+    Some(format!("{name}.{kind}"))
 }
 
 fn list(dir: &Path) -> io::Result<Vec<(SystemTime, u64, PathBuf)>> {
@@ -148,6 +203,7 @@ mod tests {
     use futures_executor::block_on;
 
     use super::*;
+    use crate::vm::Opening;
 
     /// Removed at the end of the test.
     struct Folder(PathBuf);
@@ -215,6 +271,64 @@ mod tests {
         cache.put(1, "a", b"image").unwrap();
         fs::rename(cache.path(1, "a"), cache.path(1, "b")).unwrap();
         assert_eq!(cache.get(1, "b"), None);
+    }
+
+    #[test]
+    fn only_sound_and_video_open_in_other_programs() {
+        let name = |url| media_name(url);
+        assert_eq!(name("/user_uploads/2/ab/a.mp4").unwrap(), "a.mp4");
+        assert_eq!(name("2/ab/Ein Lied (1).MP3").unwrap(), "EinLied1.mp3");
+        assert_eq!(name("2/ab/%2e%2e%2fa.ogg").unwrap(), "2e2e2fa.ogg");
+        for other in [
+            "a.app",
+            "a.mp4/b.command",
+            "mp4",
+            "a.mp4.exe",
+            "a.html",
+            "a.",
+        ] {
+            assert_eq!(name(other), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn live_media_becomes_a_file() {
+        if std::env::var("ZULIP_LIVE").as_deref() != Ok("1") {
+            return;
+        }
+        let folder = Folder::new("media");
+        let core = crate::tests::core_with(Default::default()).with_image_cache(folder.0.clone());
+        let login = core.login_password(
+            "zulip.localhost:8443".into(),
+            "alice@zoolip.test".into(),
+            "zoolip-dev-password".into(),
+        );
+        let account = block_on(login).unwrap();
+        let _states = core.connect(account.id).unwrap();
+        let client = core.client(account.id).unwrap();
+        let upload = |name: &'static str| {
+            let client = client.clone();
+            let work = async move { Ok(client.upload(name, b"sound".to_vec(), |_| {}).await?) };
+            block_on(core.run(work)).unwrap().url
+        };
+        let start = std::time::Instant::now();
+        while core.me(account.id).is_err() {
+            assert!(start.elapsed().as_secs() < 20, "not connected");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let open = |url: &str| {
+            let url = format!("https://zulip.localhost:8443{url}");
+            block_on(core.open_link(account.id, url)).unwrap()
+        };
+        let song = upload("song.mp3");
+        let Opening::File(path) = open(&song) else {
+            panic!("no file");
+        };
+        assert_eq!(fs::read(&path).unwrap(), b"sound");
+        assert!(path.to_string_lossy().ends_with("song.mp3"));
+        assert_eq!(open(&song), Opening::File(path), "kept");
+        assert!(matches!(open(&upload("run.command")), Opening::Browser(_)));
+        core.disconnect(account.id);
     }
 
     #[test]

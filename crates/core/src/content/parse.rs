@@ -305,6 +305,12 @@ impl Parser<'_> {
                 }
                 return;
             }
+            "span" if changed(node).is_some() => {
+                for child in node.children.borrow().iter() {
+                    self.inline(child, changed(node), depth + 1, out);
+                }
+                return;
+            }
             "span" => span(node),
             _ => None,
         };
@@ -324,6 +330,14 @@ impl Parser<'_> {
             url: self.url(&url),
             content: vec![Inline::Text { text, mark: None }],
         })
+    }
+}
+
+fn changed(node: &Handle) -> Option<Mark> {
+    match attr(node, "class")?.as_str() {
+        "highlight_text_inserted" => Some(Mark::Inserted),
+        "highlight_text_deleted" => Some(Mark::Deleted),
+        _ => None,
     }
 }
 
@@ -407,7 +421,7 @@ fn code_block(node: &Handle) -> Block {
         let mark = if has_class(&node, "highlight") {
             Some(Mark::SearchHit)
         } else {
-            mark
+            changed(&node).or(mark)
         };
         let classes = attr(&node, "class").unwrap_or_default();
         let style = match tag(&node) {

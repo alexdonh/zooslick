@@ -32,6 +32,8 @@ pub enum Error {
     NoChannelName,
     #[error("another channel has this name")]
     ChannelNameTaken,
+    #[error("empty, or already in the poll")]
+    PollOptionTaken,
     /// With the number of characters that fit.
     #[error("longer than {0}")]
     TooLong(usize),
@@ -116,6 +118,7 @@ impl Error {
             Self::NoSuchPerson => "This person is not known here.",
             Self::NoSuchChannel => "This channel is not there any more.",
             Self::NoChannelName => "A channel needs a name.",
+            Self::PollOptionTaken => "The poll already has this option.",
             Self::ChannelNameTaken => "There is already a channel with this name.",
             Self::TooLong(limit) => return format!("Use at most {limit} characters."),
             Self::NoSuchMessage => "This message is not there any more.",

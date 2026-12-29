@@ -1,5 +1,7 @@
 //! What a person can do with a message, a link or a conversation.
 
+use std::path::PathBuf;
+
 use url::Url;
 use zoolip_api::{Anchor, Client, Emoji, FlagOp, Narrow, ReactionType};
 
@@ -9,6 +11,7 @@ use super::{
 use crate::{
     Core, Error, Result,
     content::{Destination, address, destination},
+    images::media_name,
     store::{EmojiNames, Store},
 };
 
@@ -37,6 +40,8 @@ pub enum Opening {
     },
     /// Safe to give to the system.
     Browser(String),
+    /// Sound or video, for the player of the system.
+    File(PathBuf),
 }
 
 impl Core {
@@ -175,6 +180,7 @@ impl Core {
     pub async fn open_link(&self, account_id: i64, url: String) -> Result<Opening> {
         let client = self.client(account_id)?;
         let self_id = self.session.user_id(account_id)?;
+        let images = self.images.clone();
         let destination = self.read_live(account_id, |live| {
             let channels = &live.store.as_ref()?.channels;
             destination(&url, live.realm(), channels)
@@ -214,6 +220,12 @@ impl Core {
                 }
                 Some(Destination::Upload { path }) => {
                     let url = format!("/user_uploads/{path}");
+                    if let Some(images) = images
+                        && media_name(&path).is_some()
+                        && let Some(file) = images.media(account_id, &client, &url).await?
+                    {
+                        return Ok(Opening::File(file));
+                    }
                     Opening::Browser(client.temporary_url(&url).await?.into())
                 }
                 // the browser has them too, and a list is no conversation
@@ -459,6 +471,8 @@ mod tests {
         let allowed = Allowed {
             edit: true,
             delete: true,
+            readers: true,
+            versions: false,
         };
         assert_eq!(sent.allowed(id), allowed);
         assert!(!received.allowed(id).edit);

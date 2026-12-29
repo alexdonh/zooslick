@@ -115,6 +115,9 @@ pub enum Inline {
 pub enum Mark {
     SearchHit,
     AlertWord,
+    /// In the history of a message.
+    Inserted,
+    Deleted,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -168,11 +168,13 @@ pub struct MessageVersion {
     pub prev_topic: Option<String>,
     pub stream: Option<u64>,
     pub prev_stream: Option<u64>,
-    /// Markdown.
-    pub content: String,
-    pub rendered_content: String,
+    /// Markdown. `None` if the organization only shows moves.
+    pub content: Option<String>,
+    pub rendered_content: Option<String>,
     pub prev_content: Option<String>,
     pub prev_rendered_content: Option<String>,
+    /// `rendered_content` with marks on what is new and what is gone.
+    pub content_html_diff: Option<String>,
 }
 
 impl Range {
@@ -277,6 +279,16 @@ impl Client {
     pub async fn delete_message(&self, id: u64) -> Result<()> {
         let path = format!("messages/{id}");
         self.run(Method::DELETE, &path, Params::new()).await
+    }
+
+    /// A step of a poll or to-do list, as JSON. The API documentation leaves this out; see
+    /// `zerver/views/submessage.py`.
+    pub async fn add_submessage(&self, message_id: u64, content: &str) -> Result<()> {
+        let params = Params::new()
+            .raw("message_id", message_id)
+            .raw("msg_type", "widget")
+            .raw("content", content);
+        self.run(Method::POST, "submessage", params).await
     }
 
     pub async fn add_reaction(&self, id: u64, emoji: Emoji<'_>) -> Result<()> {
@@ -483,7 +495,8 @@ mod tests {
         bob.move_message(id, to).await.unwrap();
         let history = bob.message_history(id).await.unwrap();
         assert_eq!(history.len(), 3);
-        assert_eq!(history[0].content, "**first**");
+        assert_eq!(history[0].content.as_deref(), Some("**first**"));
+        assert!(history[1].content_html_diff.is_some());
         assert_eq!(history[2].prev_topic.as_deref(), Some(""));
         assert_eq!(history[2].topic, topic);
 

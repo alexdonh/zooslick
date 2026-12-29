@@ -3,6 +3,7 @@
 pub(crate) mod accounts;
 mod channels;
 pub(crate) mod composer;
+mod details;
 pub(crate) mod diff;
 pub(crate) mod drafts;
 pub(crate) mod emoji;
@@ -10,6 +11,7 @@ pub(crate) mod message;
 pub(crate) mod message_list;
 mod people;
 pub(crate) mod planned;
+mod poll;
 mod search;
 pub(crate) mod sidebar;
 mod switcher;
@@ -24,6 +26,7 @@ pub use composer::{
     Attachment, AttachmentState, Blocked, Completion, CompletionKind, Completions, Composer,
     ComposerState, Edit, Format, UploadError, toggle_format,
 };
+pub use details::VersionRow;
 pub use diff::{ListDiff, apply};
 pub use drafts::{DraftId, DraftRow};
 pub use emoji::{EmojiCategory, EmojiSection};
@@ -36,6 +39,7 @@ pub use people::{
 pub use planned::{
     ReminderRow, ScheduledRow, TimeChoice, local_timestamp, next_morning, time_choices,
 };
+pub use poll::{Poll, PollOption};
 pub use search::{SearchHit, SearchPage, SearchQuery};
 pub use sidebar::{ChannelRow, DmRow, Section, SidebarKey, SidebarRow, next_place};
 pub use switcher::SwitcherRow;
@@ -72,6 +76,11 @@ fn person(
         None => absolute(realm, &format!("/avatar/{id}")),
     };
     (known.map_or(name, |p| &p.full_name).to_owned(), avatar)
+}
+
+fn name_of(store: &Store, id: u64) -> String {
+    let user = store.users.by_id.get(&id);
+    user.map_or("Someone", |user| &user.full_name).to_owned()
 }
 
 /// For comparing with what someone typed: without case and accents, so that "nguyen" finds

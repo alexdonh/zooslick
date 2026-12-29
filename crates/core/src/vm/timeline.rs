@@ -25,14 +25,15 @@ use tokio::{
 use url::Url;
 use zoolip_api::{
     Anchor, Client, Error, EventData, FlagOp, Message, MessagePage, Narrow, Range, Reaction,
-    ReactionType, TopicsPolicy, VisibilityPolicy,
+    ReactionType, Submessage, TopicsPolicy, VisibilityPolicy,
 };
 
 use super::{
-    StatusEmoji, absolute,
+    Poll, StatusEmoji, absolute,
     diff::{ListDiff, diff},
     people::status_emoji,
     person,
+    poll::poll,
     threads::{self, ThreadLevel},
 };
 use crate::{
@@ -139,6 +140,7 @@ pub struct TimelineUpdate {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[expect(clippy::large_enum_variant)] // nearly all rows are messages
 pub enum Row {
     /// More is on its way.
     Loading,
@@ -178,6 +180,8 @@ pub struct MessageRow {
     /// Show the sender: the message does not just continue the one above.
     pub show_header: bool,
     pub content: Vec<Block>,
+    /// Shown in place of the content.
+    pub poll: Option<Poll>,
     /// Written with `/me`: the content continues the sender's name.
     pub is_me_message: bool,
     pub reactions: Vec<ReactionRow>,
@@ -271,6 +275,10 @@ pub struct Timeline {
 pub struct Allowed {
     pub edit: bool,
     pub delete: bool,
+    /// See who read it.
+    pub readers: bool,
+    /// See how it was before.
+    pub versions: bool,
 }
 
 impl Timeline {
@@ -343,11 +351,26 @@ impl Timeline {
             Some(Allowed {
                 edit: store.can_edit(sender, sent, now),
                 delete: store.can_delete(message.stream_id, sender, sent, now),
+                readers: store.realm.settings.realm_enable_read_receipts,
+                versions: match &*store
+                    .realm
+                    .settings
+                    .realm_message_edit_history_visibility_policy
+                {
+                    "none" => false,
+                    "moves" => message.last_moved_timestamp.is_some(),
+                    _ => message
+                        .last_edit_timestamp
+                        .or(message.last_moved_timestamp)
+                        .is_some(),
+                },
             })
         };
         allowed().unwrap_or(Allowed {
             edit: false,
             delete: false,
+            readers: false,
+            versions: false,
         })
     }
 
@@ -1357,12 +1380,33 @@ impl TimelineState {
             } => self.each(&[*message_id], |item| {
                 item.message.reactions.retain(|r| !same(r, reaction));
             }),
+            EventData::Submessage {
+                message_id,
+                submessage_id,
+                sender_id,
+                msg_type,
+                content,
+            } => self.each(&[*message_id], |item| {
+                let steps = &mut item.message.submessages;
+                if !steps.iter().any(|step| step.id == *submessage_id) {
+                    steps.push(Submessage {
+                        id: *submessage_id,
+                        message_id: *message_id,
+                        sender_id: *sender_id,
+                        msg_type: msg_type.clone(),
+                        content: content.clone(),
+                    });
+                }
+            }),
             // names, pictures, and who is muted
             EventData::UserChanged { person } => {
                 let theirs = self.items.iter().map(|i| &i.message);
                 let id = person.user_id;
-                let theirs = theirs
-                    .filter(|m| m.sender_id == id || m.reactions.iter().any(|r| r.user_id == id));
+                let theirs = theirs.filter(|m| {
+                    m.sender_id == id
+                        || m.reactions.iter().any(|r| r.user_id == id)
+                        || m.submessages.iter().any(|s| s.sender_id == id)
+                });
                 let mut ids: Vec<_> = theirs.map(|m| m.id).collect();
                 if self.target.channel().is_some() && !ids.is_empty() {
                     // they can be among those who answered
@@ -1591,6 +1635,7 @@ impl TimelineState {
                     timestamp: message.timestamp,
                     show_header,
                     content: item.content.clone(),
+                    poll: poll(message, store),
                     is_me_message: message.is_me_message,
                     reactions: reactions(&self.realm, &message.reactions, store),
                     edited: message.last_edit_timestamp.is_some(),
