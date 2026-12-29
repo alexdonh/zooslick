@@ -571,7 +571,9 @@ impl TimelineView {
         let Some(timeline) = &self.timeline else {
             return;
         };
-        let mut rows = self.rows.iter().enumerate().rev();
+        let rows = self.rows.iter().enumerate().rev();
+        // one that is still being sent is the last one, but cannot be changed yet
+        let mut rows = rows.take_while(|(_, row)| !matches!(row, Row::Outbox(_)));
         let last = rows.find_map(|(index, row)| match row {
             Row::Message(row) if timeline.allowed(row.id).edit => Some((index, row.id)),
             _ => None,

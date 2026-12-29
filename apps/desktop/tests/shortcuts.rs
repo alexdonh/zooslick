@@ -68,6 +68,18 @@ fn assert_open(cx: &mut TestAppContext, window: AnyWindowHandle, wanted: &str) {
     assert_eq!(open.map(|i| name(&labels[i])), Some(wanted), "{labels:?}");
 }
 
+fn tab_to(cx: &mut TestAppContext, window: AnyWindowHandle, id: &'static str) {
+    for _ in 0..40 {
+        if act(cx, window, |window, _| {
+            window.find(id).focused() == Some(true)
+        }) {
+            return;
+        }
+        press(cx, window, "tab");
+    }
+    panic!("Tab does not reach {id}");
+}
+
 /// What is in the text field for messages.
 fn written(cx: &mut TestAppContext, window: AnyWindowHandle) -> String {
     act(cx, window, |window, _| {
@@ -177,6 +189,14 @@ fn live_going_places(cx: &mut TestAppContext) {
     });
     assert!(line.ends_with('K'), "{line}");
     press(cx, window, "escape");
+
+    // a new window finds the accounts connected already
+    let _ = window.update(cx, |_, window, _| window.remove_window());
+    cx.run_until_parked();
+    let (window, _) = open_workspace(cx);
+    wait(cx, window, "sidebar again", has(("channel", QUIET)));
+    press(cx, window, "alt-down");
+    assert_open(cx, window, CHAT_ONLY);
 }
 
 #[gpui_kit::test]
@@ -192,9 +212,10 @@ fn live_marking_and_editing(cx: &mut TestAppContext) {
     );
     core.connect(alice.id).unwrap();
     let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos();
+    let text = format!("For Dave {now}");
     let send = |target| {
         let composer = core.composer(alice.id, target).unwrap();
-        composer.edit(&format!("For Dave {now}"));
+        composer.edit(&text);
         assert!(composer.send(false).unwrap());
         composer
     };
@@ -202,16 +223,14 @@ fn live_marking_and_editing(cx: &mut TestAppContext) {
         channel_id: QUIET,
         topic: format!("unread {now}"),
     };
+    let to_dave = TimelineTarget::Dm {
+        user_ids: vec![dave.user_id],
+    };
     let channel = || TimelineTarget::Topic {
         channel_id: QUIET,
         topic: String::new(),
     };
-    let _sent = [
-        send(thread),
-        send(TimelineTarget::Dm {
-            user_ids: vec![dave.user_id],
-        }),
-    ];
+    let _sent = [send(thread.clone()), send(to_dave.clone())];
 
     let (window, _) = open_workspace(cx);
     cx.simulate_window_resize(window, size(px(1280.), px(820.)));
@@ -261,6 +280,7 @@ fn live_marking_and_editing(cx: &mut TestAppContext) {
         window.within("composer").click("composer-emoji", cx)
     });
     wait(cx, window, "picker", has("emoji-picker"));
+    tab_to(cx, window, "tab-Flags");
     press(cx, window, "escape");
     assert!(!act(cx, window, has("emoji-picker")));
 
@@ -288,6 +308,8 @@ fn live_marking_and_editing(cx: &mut TestAppContext) {
     });
     press(cx, window, "up");
     wait(cx, window, "editor", has("save-edit"));
+    // also from its buttons
+    tab_to(cx, window, "save-edit");
     press(cx, window, "escape");
     assert!(!act(cx, window, has("save-edit")));
     input(cx, window, "back");
@@ -345,4 +367,21 @@ fn live_marking_and_editing(cx: &mut TestAppContext) {
         !rows.iter().filter_map(|row| row.label()).any(is_unread)
     });
     runtime.block_on(core.delete_message(alice.id, id)).unwrap();
+    for target in [thread, to_dave] {
+        let timeline = core.timeline(alice.id, target, TimelineStart::Newest);
+        let (timeline, mut rows) = (timeline.unwrap(), vec![]);
+        let mut id = None;
+        wait(cx, window, "message to delete", |_, _| {
+            while let Ok(update) = timeline.updates().try_recv() {
+                vm::apply(&mut rows, update.diffs);
+            }
+            id = rows.iter().find_map(|row| match row {
+                Row::Message(row) if plain_text(&row.content) == text => Some(row.id),
+                _ => None,
+            });
+            id.is_some()
+        });
+        let deleted = core.delete_message(alice.id, id.unwrap());
+        runtime.block_on(deleted).unwrap();
+    }
 }

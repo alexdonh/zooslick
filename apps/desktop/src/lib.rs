@@ -175,6 +175,7 @@ pub fn init(core: Arc<Core>, cx: &mut App) {
     timeline::init(cx);
     emoji_picker::init(cx);
     lightbox::init(cx);
+    message_row::init(cx);
     threads_view::init(cx);
     composer::init(cx);
     switcher::init(cx);

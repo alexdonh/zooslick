@@ -28,7 +28,7 @@ use crate::{
     emoji_picker::{completion_image, emoji_image},
     icons::IconName,
     image_loader::Picture,
-    theme,
+    key, theme,
     timeline::{Editing, TimelineEvent, TimelineView},
 };
 
@@ -455,12 +455,23 @@ impl TimelineView {
     }
 }
 
+actions!(message, [StopEdit]);
+
+const EDITOR: &str = "MessageEditor";
+
+pub(crate) fn init(cx: &mut App) {
+    cx.bind_keys([key("escape", StopEdit, Some(EDITOR), cx)]);
+}
+
 fn editor(editing: &Editing, cx: &Context<TimelineView>) -> Div {
     let is_empty = editing.input.read(cx).value().trim().is_empty();
     v_flex()
         .w_full()
         .gap_2()
+        .key_context(EDITOR)
+        // from the text field, and from the buttons
         .on_action(cx.listener(|this, _: &Escape, window, cx| this.stop_edit(window, cx)))
+        .on_action(cx.listener(|this, _: &StopEdit, window, cx| this.stop_edit(window, cx)))
         .child(Textarea::new(&editing.input).aria_label("Edit message"))
         .child(
             h_flex()

@@ -120,6 +120,12 @@ impl Workspace {
                 .update(cx, |accounts, _| accounts.adding = true);
             self.login = Some((None, cx.new(|cx| Login::new(None, window, cx))));
         }
+        // while the window is being made, it has no place for dialogs yet
+        cx.defer_in(window, Self::focus_shown);
+        cx.notify();
+    }
+
+    fn focus_shown(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let view = self.view(cx);
         let shown = view.as_ref().map(|(id, _)| *id);
         if shown != self.shown && !window.has_active_dialog(cx) {
@@ -128,7 +134,6 @@ impl Workspace {
                 view.read(cx).focus_handle(cx).focus(window, cx);
             }
         }
-        cx.notify();
     }
 
     /// Of the account in the window, unless the sign-in covers it.
