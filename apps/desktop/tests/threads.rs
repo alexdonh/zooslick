@@ -118,8 +118,11 @@ fn live_reply_in_thread(cx: &mut TestAppContext) {
         thread = row.and_then(|row| row.thread);
         window.try_find(("thread", parent)).is_some() && thread.is_some()
     });
-    let label = act(cx, window, |window, _| {
-        window.find(("thread", parent)).label().unwrap().to_string()
+    // it is there before the reply is
+    let mut label = String::new();
+    wait(cx, window, "count", |window, _| {
+        label = window.find(("thread", parent)).label().unwrap().to_string();
+        !label.ends_with(", Reply")
     });
     assert!(
         label.starts_with(&format!("{name}, 1 reply, Last reply today at ")),
