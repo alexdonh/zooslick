@@ -331,6 +331,23 @@ impl Timeline {
         })
     }
 
+    /// Where to answer a message in a thread. `None` where there are no threads.
+    pub fn thread(&self, message_id: u64) -> Option<TimelineTarget> {
+        let live = self.live.lock();
+        let (store, state) = (live.store.as_ref()?, live.timelines.get(&self.id)?);
+        let message = &state.items[state.find(message_id).ok()?].message;
+        if let Some(thread) = thread_of(message) {
+            return Some(thread);
+        }
+        let channel = store.channels.by_id.get(&message.stream_id?)?;
+        let has_threads = store.topics_policy(channel) != TopicsPolicy::EmptyTopicOnly;
+        (has_threads && store.can_send(channel)).then(|| TimelineTarget::NewThread {
+            channel_id: channel.stream_id,
+            message_id,
+            name: String::new(),
+        })
+    }
+
     pub fn load_older(&self) {
         self.request(|state| state.want(true));
     }
