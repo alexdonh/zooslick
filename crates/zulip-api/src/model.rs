@@ -404,6 +404,7 @@ pub struct UserSettings {
     pub automatically_follow_topics_policy: AutoFollowPolicy,
     pub display_emoji_reaction_users: bool,
     pub emojiset: String,
+    pub enable_drafts_synchronization: bool,
     pub enable_desktop_notifications: bool,
     pub enable_sounds: bool,
     pub enable_stream_audible_notifications: bool,

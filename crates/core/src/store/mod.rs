@@ -12,11 +12,11 @@ mod thread_roots;
 mod unreads;
 mod users;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
-use zoolip_api::{Changes, EventData, Snapshot, UserSettings};
+use zoolip_api::{Changes, Draft, EventData, Reminder, ScheduledMessage, Snapshot, UserSettings};
 
 pub(crate) use channels::{Channels, TopicKey};
 pub(crate) use emoji::EmojiNames;
@@ -45,6 +45,12 @@ pub(crate) struct Store {
     /// place when that message is deleted, unlike a new snapshot.
     pub recent_dms: HashMap<Vec<u64>, u64>,
     pub thread_roots: ThreadRoots,
+    pub starred: BTreeSet<u64>,
+    /// As the server has them. Always empty while the person has them not synchronized.
+    pub drafts: BTreeMap<u64, Draft>,
+    /// Not sent yet, or failed.
+    pub scheduled: BTreeMap<u64, ScheduledMessage>,
+    pub reminders: BTreeMap<u64, Reminder>,
 }
 
 impl Store {
@@ -80,7 +86,14 @@ impl Store {
             unreads: Unreads::new(s.unread_msgs, s.user_id),
             recent_dms: HashMap::new(),
             thread_roots: ThreadRoots::default(),
+            starred: s.starred_messages.into_iter().collect(),
+            drafts: BTreeMap::new(),
+            scheduled: BTreeMap::new(),
+            reminders: BTreeMap::new(),
         };
+        store.add_drafts(s.drafts);
+        store.add_scheduled(s.scheduled_messages);
+        store.add_reminders(s.reminders);
         for dm in s.recent_private_conversations {
             let place = Conversation::dm(dm.user_ids, s.user_id);
             store.see_dm(place, dm.max_message_id);
@@ -103,6 +116,39 @@ impl Store {
         }
     }
 
+    fn add_drafts(&mut self, drafts: Vec<Draft>) {
+        let drafts = drafts.into_iter();
+        self.drafts
+            .extend(drafts.filter_map(|draft| Some((draft.id?, draft))));
+    }
+
+    fn add_scheduled(&mut self, messages: Vec<ScheduledMessage>) {
+        let messages = messages.into_iter();
+        self.scheduled
+            .extend(messages.map(|message| (message.scheduled_message_id, message)));
+    }
+
+    fn add_reminders(&mut self, reminders: Vec<Reminder>) {
+        let reminders = reminders.into_iter();
+        self.reminders
+            .extend(reminders.map(|reminder| (reminder.reminder_id, reminder)));
+    }
+
+    fn star(&mut self, event: &EventData) {
+        match event {
+            EventData::FlagsAdded { flag, messages, .. } if flag == "starred" => {
+                self.starred.extend(messages);
+            }
+            EventData::FlagsRemoved { flag, messages, .. } if flag == "starred" => {
+                self.starred.retain(|id| !messages.contains(id));
+            }
+            EventData::DeleteMessage { message_ids, .. } => {
+                self.starred.retain(|id| !message_ids.contains(id));
+            }
+            _ => {}
+        }
+    }
+
     pub fn apply(&mut self, event: EventData) -> Applied {
         use EventData::*;
         match event {
@@ -115,6 +161,10 @@ impl Store {
             }
             UserSettingChanged { property, value } => {
                 patch(&mut self.settings, one(property, value))?;
+                // the server deletes them without an event
+                if !self.settings.enable_drafts_synchronization {
+                    self.drafts.clear();
+                }
             }
             AlertWords { alert_words } => self.alert_words = alert_words,
 
@@ -167,11 +217,23 @@ impl Store {
                 if let Message { message, .. } = &event {
                     self.see_dm(Conversation::of(message, self.user_id)?, message.id);
                 }
+                self.star(&event);
                 self.thread_roots.apply(&event);
                 self.unreads.apply(&event, &self.channels, self.user_id)?;
             }
 
-            // drafts and presence come with their own items
+            DraftsAdded { drafts } => self.add_drafts(drafts),
+            DraftChanged { draft } => self.add_drafts(vec![draft]),
+            DraftRemoved { draft_id } => drop(self.drafts.remove(&draft_id)),
+            ScheduledAdded { scheduled_messages } => self.add_scheduled(scheduled_messages),
+            ScheduledChanged { scheduled_message } => self.add_scheduled(vec![scheduled_message]),
+            ScheduledRemoved {
+                scheduled_message_id,
+            } => drop(self.scheduled.remove(&scheduled_message_id)),
+            RemindersAdded { reminders } => self.add_reminders(reminders),
+            ReminderRemoved { reminder_id } => drop(self.reminders.remove(&reminder_id)),
+
+            // presence comes with its own item
             _ => {}
         }
         Ok(())

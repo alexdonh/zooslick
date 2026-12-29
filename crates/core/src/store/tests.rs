@@ -220,6 +220,48 @@ fn topic_policies_ignore_case() {
 }
 
 #[test]
+fn stars_drafts_and_what_is_for_later() {
+    let mut s = store();
+    let flag = |op: &str, ids: Value| {
+        json!({"type": "update_message_flags", "op": op, "flag": "starred", "messages": ids,
+            "all": false})
+    };
+    let draft = |id: u64, content: &str| {
+        json!({"id": id, "type": "stream", "to": [GENERAL], "topic": "a", "content": content,
+            "timestamp": 1})
+    };
+    let mut scheduled = json!({"scheduled_message_id": 5, "type": "private", "to": [BOB],
+        "content": "a", "rendered_content": "<p>a</p>", "scheduled_delivery_timestamp": 9,
+        "failed": false});
+    let mut events = vec![
+        flag("add", json!([1001, 1002, 1003])),
+        flag("remove", json!([1001])),
+        json!({"type": "delete_message", "message_ids": [1002], "message_type": "private"}),
+        json!({"type": "drafts", "op": "add", "drafts": [draft(1, "a"), draft(2, "b")]}),
+        json!({"type": "drafts", "op": "update", "draft": draft(1, "new")}),
+        json!({"type": "drafts", "op": "remove", "draft_id": 2}),
+        json!({"type": "scheduled_messages", "op": "add", "scheduled_messages": [scheduled]}),
+    ];
+    scheduled["failed"] = true.into();
+    events.push(json!({"type": "scheduled_messages", "op": "update",
+        "scheduled_message": scheduled}));
+    let (stars, drafts, waiting) = (s.starred.clone(), s.drafts.len(), s.scheduled.len());
+    apply(&mut s, events);
+    assert!(s.starred.contains(&1003) && !s.starred.contains(&1001));
+    assert_eq!(s.starred.len(), stars.len() + 1);
+    assert_eq!(s.drafts.len(), drafts + 1);
+    assert_eq!(s.drafts[&1].content, "new");
+    assert!(s.scheduled[&5].failed);
+
+    let off = json!({"type": "user_settings", "op": "update",
+        "property": "enable_drafts_synchronization", "value": false});
+    let sent = json!({"type": "scheduled_messages", "op": "remove", "scheduled_message_id": 5});
+    apply(&mut s, [off, sent]);
+    assert!(s.drafts.is_empty());
+    assert_eq!(s.scheduled.len(), waiting);
+}
+
+#[test]
 fn applies_captured_events() {
     let json = include_str!("../../../zulip-api/tests/fixtures/events.json");
     let events: Vec<Value> = serde_json::from_str(json).unwrap();
@@ -400,6 +442,10 @@ impl<'a> Person<'a> {
         compare("groups", s.groups == fresh.groups);
         compare("settings", s.settings == fresh.settings);
         compare("alert words", s.alert_words == fresh.alert_words);
+        compare("stars", s.starred == fresh.starred);
+        compare("drafts", s.drafts == fresh.drafts);
+        compare("scheduled messages", s.scheduled == fresh.scheduled);
+        compare("reminders", s.reminders == fresh.reminders);
         compare("unreads", s.unreads == fresh.unreads);
         // conversations whose newest messages were deleted moved down or are gone
         let known = |(ids, last)| s.recent_dms.get(ids).is_some_and(|known| known >= last);
@@ -505,6 +551,40 @@ fn change([alice, bob, _]: &[Person<'_>; 3], old: &Old, on: bool, f: &mut Vec<St
     let status = json!({"status_text": if on { "testing" } else { "" },
         "emoji_name": if on { "car" } else { "" }});
     bob.send(f, "POST", "users/me/status", status);
+
+    let later = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs() + 86400;
+    let store = &bob.store;
+    if on {
+        let message = store.unreads.places().map(|(_, id)| id).min();
+        let message = message.expect("something unread");
+        let star = json!({"messages": [message], "op": "add", "flag": "starred"});
+        bob.send(f, "POST", "messages/flags", star);
+        let draft = json!([{"type": "stream", "to": [general.stream_id], "topic": "Store Test",
+            "content": "store test"}]);
+        bob.send(f, "POST", "drafts", json!({"drafts": draft}));
+        let scheduled = json!({"type": "direct", "to": [bob.store.user_id],
+            "content": "store test", "scheduled_delivery_timestamp": later});
+        bob.send(f, "POST", "scheduled_messages", scheduled);
+        let reminder = json!({"message_id": message, "note": "store test",
+            "scheduled_delivery_timestamp": later});
+        bob.send(f, "POST", "reminders", reminder);
+    } else {
+        let is_ours = |text: &str| text.contains("store test");
+        for (id, _) in store.drafts.iter().filter(|(_, d)| is_ours(&d.content)) {
+            bob.send(f, "DELETE", &format!("drafts/{id}"), json!({}));
+        }
+        for (id, _) in store.scheduled.iter().filter(|(_, m)| is_ours(&m.content)) {
+            bob.send(f, "DELETE", &format!("scheduled_messages/{id}"), json!({}));
+        }
+        for (id, reminder) in &store.reminders {
+            if is_ours(&reminder.content) {
+                let star = json!({"messages": [reminder.reminder_target_message_id],
+                    "op": "remove", "flag": "starred"});
+                bob.send(f, "POST", "messages/flags", star);
+                bob.send(f, "DELETE", &format!("reminders/{id}"), json!({}));
+            }
+        }
+    }
     // some events are sent just after the response
     std::thread::sleep(Duration::from_secs(1));
 }
@@ -553,6 +633,8 @@ fn talk(people: &mut [Person<'_>; 3], old: &Old, f: &mut Vec<String>) {
     let [alice, bob, _] = &*people;
     let mark = |op: &str, ids: &[u64]| json!({"messages": ids, "op": op, "flag": "read"});
     bob.send(f, "POST", "messages/flags", mark("add", &messages[..5]));
+    let star = json!({"messages": [messages[0]], "op": "add", "flag": "starred"});
+    bob.send(f, "POST", "messages/flags", star);
     let path = |i: usize| format!("messages/{}", messages[i]);
     alice.send(f, "PATCH", &path(5), json!({"content": "@**Bob** hello"}));
     step(people, f, "read and edited", &[5]);
