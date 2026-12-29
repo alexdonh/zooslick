@@ -253,6 +253,8 @@ pub struct RealmEmoji {
     /// Set for animated emoji.
     pub still_url: Option<String>,
     pub deactivated: bool,
+    /// Who added it.
+    pub author_id: Option<u64>,
 }
 
 /// A missing field did not change; an empty one was cleared.
@@ -441,6 +443,7 @@ pub struct Realm {
     pub realm_message_content_delete_limit_seconds: Option<u64>,
     pub realm_move_messages_within_stream_limit_seconds: Option<u64>,
     pub realm_move_messages_between_streams_limit_seconds: Option<u64>,
+    pub realm_can_add_custom_emoji_group: GroupSetting,
     pub realm_can_create_private_channel_group: GroupSetting,
     pub realm_can_create_public_channel_group: GroupSetting,
     pub realm_can_delete_any_message_group: GroupSetting,

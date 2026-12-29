@@ -1,5 +1,6 @@
 mod channels;
 mod drafts;
+mod emoji;
 mod events;
 mod messages;
 mod register;

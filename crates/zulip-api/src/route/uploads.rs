@@ -11,7 +11,7 @@ use crate::{
     client::{Params, check, decode},
 };
 
-const TRANSFER_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+pub(super) const TRANSFER_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 const CHUNK: usize = 64 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
