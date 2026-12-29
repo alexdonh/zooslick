@@ -10,6 +10,23 @@ pub enum ListDiff<T> {
     Update { index: u32, item: T },
 }
 
+/// Brings a list up to date.
+pub fn apply<T>(list: &mut Vec<T>, diffs: Vec<ListDiff<T>>) {
+    for diff in diffs {
+        match diff {
+            ListDiff::Reset(items) => *list = items,
+            ListDiff::Insert { index, items } => {
+                let index = index as usize;
+                list.splice(index..index, items);
+            }
+            ListDiff::Remove { index, count } => {
+                list.drain(index as usize..(index + count) as usize);
+            }
+            ListDiff::Update { index, item } => list[index as usize] = item,
+        }
+    }
+}
+
 /// `id` tells which entry it is, `==` whether it looks the same. `make` turns new entries into
 /// what the apps get, so only changed ones are made.
 // ponytail: an entry that moves counts as removed and inserted, and one that jumps to the
@@ -108,22 +125,7 @@ impl<T: Clone + PartialEq> Listener<T> {
 pub(crate) mod tests {
     use super::*;
 
-    /// What an app does.
-    pub fn apply<T>(list: &mut Vec<T>, diffs: Vec<ListDiff<T>>) {
-        for diff in diffs {
-            match diff {
-                ListDiff::Reset(items) => *list = items,
-                ListDiff::Insert { index, items } => {
-                    let index = index as usize;
-                    list.splice(index..index, items);
-                }
-                ListDiff::Remove { index, count } => {
-                    list.drain(index as usize..(index + count) as usize);
-                }
-                ListDiff::Update { index, item } => list[index as usize] = item,
-            }
-        }
-    }
+    pub use super::apply;
 
     pub fn random(mut seed: u64) -> impl FnMut(usize) -> usize {
         move |n| {

@@ -12,6 +12,8 @@ use crate::{Account, ConnectionState, Core, Result, session::Session};
 pub struct AccountRow {
     pub id: i64,
     pub name: String,
+    pub realm_url: String,
+    pub email: String,
     pub icon_url: String,
     /// `None` while not connected.
     pub state: Option<ConnectionState>,
@@ -100,6 +102,8 @@ fn rows(accounts: &[Account], statuses: &HashMap<i64, Status>) -> Vec<AccountRow
         AccountRow {
             id: account.id,
             name: account.realm_name.clone(),
+            realm_url: account.realm_url.clone(),
+            email: account.email.clone(),
             icon_url: realm.map_or_else(|_| icon.clone(), |realm| absolute(&realm, icon)),
             state: status.and_then(|s| s.state),
             has_unread: status.is_some_and(|s| s.has_unread),

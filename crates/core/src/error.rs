@@ -28,3 +28,46 @@ pub enum Error {
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
+
+impl Error {
+    /// For people. [`std::fmt::Display`] is for logs.
+    pub fn message(&self) -> String {
+        use zoolip_api::Error as Api;
+        let text = match self {
+            Self::Api(Api::Network(_)) => {
+                "Cannot reach the server. Check the address and your connection."
+            }
+            Self::Api(Api::Unauthorized { code, .. }) if code == "AUTHENTICATION_FAILED" => {
+                "Wrong email or password."
+            }
+            Self::Api(Api::Unauthorized { code, .. }) if code == "INVALID_API_KEY" => {
+                "You were signed out. Sign in again."
+            }
+            Self::Api(Api::Unauthorized { msg, .. } | Api::Api { msg, .. }) => msg,
+            Self::Api(Api::RateLimited { .. }) => "Too many tries. Wait a moment, then try again.",
+            Self::Api(Api::UnsupportedServer { .. }) => {
+                "This server is too old. Zoolip needs Zulip 12.0 or newer."
+            }
+            Self::Api(Api::InsecureRealm(_)) => {
+                "This server does not use https, so signing in is not safe."
+            }
+            Self::Api(Api::Malformed { status, .. }) if *status >= 500 => {
+                "The server has a problem. Try again later."
+            }
+            Self::Api(Api::Malformed { .. }) | Self::NoOrganization => {
+                "There is no Zulip organization at this address."
+            }
+            Self::Api(Api::InvalidUrl(_)) | Self::InvalidAddress => {
+                "This is not a server address. It looks like chat.example.com."
+            }
+            Self::Database(_) | Self::Migration(_) => "Zoolip cannot save its data.",
+            Self::Secret(_) => "The system's key storage refused to save the sign-in.",
+            Self::NoAccount => "This account was removed.",
+            Self::NotConnected => "Not connected.",
+            Self::NoPendingLogin => "This sign-in link was used already. Start again.",
+            Self::WrongRealm => "This sign-in link belongs to another organization.",
+            Self::InvalidLoginLink => "This is not a sign-in link. It starts with zulip://login.",
+        };
+        text.into()
+    }
+}

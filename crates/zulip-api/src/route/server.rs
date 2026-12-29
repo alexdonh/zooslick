@@ -46,6 +46,11 @@ impl fmt::Debug for ApiKey {
 }
 
 impl ServerSettings {
+    /// Whether `fetch_api_key` can work.
+    pub fn accepts_password(&self) -> bool {
+        self.authentication_methods.get("password") == Some(&true)
+    }
+
     pub fn check_supported(&self) -> Result<()> {
         check_feature_level(self.zulip_feature_level)
     }
