@@ -2,7 +2,7 @@
 //! app runs.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{Arc, Mutex, MutexGuard, PoisonError},
     time::Duration,
 };
@@ -102,6 +102,8 @@ pub(crate) struct LiveData {
     /// The open ones, by a number of our own.
     pub timelines: HashMap<u64, TimelineState>,
     pub sidebars: Vec<Listener<SidebarRow>>,
+    /// Keys of sections.
+    pub collapsed: HashSet<String>,
 }
 
 impl Live {
@@ -127,6 +129,7 @@ impl Live {
             emoji: Arc::default(),
             timelines: HashMap::new(),
             sidebars: vec![],
+            collapsed: HashSet::new(),
         }))
     }
 
@@ -192,7 +195,7 @@ impl LiveData {
         self.accounts.set(self.account_id, Some(status));
         if let Some(store) = &self.store {
             if !self.sidebars.is_empty() {
-                let rows = sidebar::rows(store, &counts, &self.realm);
+                let rows = sidebar::rows(store, &counts, &self.realm, &self.collapsed);
                 let sidebars = &mut self.sidebars;
                 sidebars.retain_mut(|sidebar| sidebar.publish(&rows, SidebarRow::key));
             }
@@ -302,6 +305,7 @@ impl Core {
         let (realm, accounts) = (client.realm().clone(), self.accounts.clone());
         let composers = self.composers.clone();
         let live = Arc::new(Live::new(account_id, realm, accounts, composers, outbox));
+        live.lock().collapsed = self.collapsed_sections(account_id)?;
         let (writer, session) = (live.clone(), self.session.clone());
         let accounts = self.accounts.clone();
         let poller = client.clone();

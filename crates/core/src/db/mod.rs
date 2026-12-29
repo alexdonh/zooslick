@@ -5,7 +5,7 @@ use std::{
     sync::{Mutex, MutexGuard},
 };
 
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 use rusqlite_migration::{M, Migrations};
 
 use crate::{Core, Result};
@@ -15,6 +15,7 @@ const MIGRATIONS: &[M<'_>] = &[
     M::up(include_str!("migrations/2_outbox.sql")),
     M::up(include_str!("migrations/3_drafts.sql")),
     M::up(include_str!("migrations/4_settings.sql")),
+    M::up(include_str!("migrations/5_ui_state.sql")),
 ];
 
 impl Core {
@@ -29,6 +30,22 @@ impl Core {
         let sql = "INSERT INTO settings (key, value) VALUES (?1, ?2)
             ON CONFLICT (key) DO UPDATE SET value = excluded.value";
         self.session.db.lock().execute(sql, [key, value])?;
+        Ok(())
+    }
+
+    /// Like [`Core::setting`], for one account. Goes away with it.
+    pub fn account_setting(&self, account_id: i64, key: &str) -> Result<Option<String>> {
+        let db = self.session.db.lock();
+        let sql = "SELECT value FROM ui_state WHERE account_id = ?1 AND key = ?2";
+        let value = db.query_row(sql, params![account_id, key], |row| row.get(0));
+        Ok(value.optional()?)
+    }
+
+    pub fn set_account_setting(&self, account_id: i64, key: &str, value: &str) -> Result<()> {
+        let sql = "INSERT INTO ui_state (account_id, key, value) VALUES (?1, ?2, ?3)
+            ON CONFLICT (account_id, key) DO UPDATE SET value = excluded.value";
+        let db = self.session.db.lock();
+        db.execute(sql, params![account_id, key, value])?;
         Ok(())
     }
 }

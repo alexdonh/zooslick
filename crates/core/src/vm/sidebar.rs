@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use url::Url;
 use zoolip_api::Channel;
@@ -12,7 +12,11 @@ use crate::{
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SidebarRow {
     /// The rows up to the next section belong to it. Empty sections are left out.
-    Section(Section),
+    Section {
+        section: Section,
+        /// Then only its rows with unread messages are here.
+        is_collapsed: bool,
+    },
     Channel(ChannelRow),
     Dm(DmRow),
 }
@@ -71,29 +75,70 @@ impl Core {
     }
 }
 
-#[derive(PartialEq, Eq, Hash)]
-pub(crate) enum Key {
-    /// Folders come after the fixed ones.
-    Section(u8, u64),
+const COLLAPSED: &str = "collapsed";
+
+impl Core {
+    pub(crate) fn collapsed_sections(&self, account_id: i64) -> Result<HashSet<String>> {
+        let saved = self.account_setting(account_id, COLLAPSED)?;
+        let saved = saved.and_then(|json| serde_json::from_str(&json).ok());
+        Ok(saved.unwrap_or_default())
+    }
+
+    /// Remembered on this device.
+    pub fn collapse_section(
+        &self,
+        account_id: i64,
+        section: &Section,
+        is_collapsed: bool,
+    ) -> Result<()> {
+        let collapsed = self.with_live(account_id, |live| {
+            if is_collapsed {
+                live.collapsed.insert(section.key());
+            } else {
+                live.collapsed.remove(&section.key());
+            }
+            Ok(serde_json::json!(live.collapsed).to_string())
+        })?;
+        self.set_account_setting(account_id, COLLAPSED, &collapsed)
+    }
+}
+
+/// Tells rows apart, whatever they show.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum SidebarKey {
+    Section(String),
     Channel(u64),
     Dm(Vec<u64>),
 }
 
-impl SidebarRow {
-    pub(crate) fn key(&self) -> Key {
+impl Section {
+    fn key(&self) -> String {
         match self {
-            Self::Section(Section::Starred) => Key::Section(0, 0),
-            Self::Section(Section::Channels) => Key::Section(1, 0),
-            Self::Section(Section::Dms) => Key::Section(2, 0),
-            Self::Section(Section::Folder { id, .. }) => Key::Section(3, *id),
-            Self::Channel(row) => Key::Channel(row.id),
-            Self::Dm(row) => Key::Dm(row.user_ids.clone()),
+            Self::Starred => "starred".into(),
+            Self::Channels => "channels".into(),
+            Self::Dms => "dms".into(),
+            Self::Folder { id, .. } => format!("folder/{id}"),
+        }
+    }
+}
+
+impl SidebarRow {
+    pub fn key(&self) -> SidebarKey {
+        match self {
+            Self::Section { section, .. } => SidebarKey::Section(section.key()),
+            Self::Channel(row) => SidebarKey::Channel(row.id),
+            Self::Dm(row) => SidebarKey::Dm(row.user_ids.clone()),
         }
     }
 }
 
 // ponytail: made anew after every event; look at what changed first if that shows in a profile
-pub(crate) fn rows(store: &Store, counts: &Counts, realm: &Url) -> Vec<SidebarRow> {
+pub(crate) fn rows(
+    store: &Store,
+    counts: &Counts,
+    realm: &Url,
+    collapsed: &HashSet<String>,
+) -> Vec<SidebarRow> {
     let mut folders: Vec<_> = store.channels.folders.values().collect();
     folders.retain(|folder| !folder.is_archived);
     folders.sort_by_key(|folder| (folder.order, folder.id));
@@ -115,10 +160,17 @@ pub(crate) fn rows(store: &Store, counts: &Counts, realm: &Url) -> Vec<SidebarRo
     }
 
     let mut out = vec![];
-    let mut add = |section, mut rows: Vec<ChannelRow>| {
+    let mut add = |section: Section, mut rows: Vec<ChannelRow>| {
         if !rows.is_empty() {
             rows.sort_by_cached_key(|row| (row.is_muted, row.name.to_lowercase(), row.id));
-            out.push(SidebarRow::Section(section));
+            let is_collapsed = collapsed.contains(&section.key());
+            if is_collapsed {
+                rows.retain(|row| row.unread > 0 || row.mentions > 0);
+            }
+            out.push(SidebarRow::Section {
+                section,
+                is_collapsed,
+            });
             out.extend(rows.into_iter().map(SidebarRow::Channel));
         }
     };
@@ -136,9 +188,16 @@ pub(crate) fn rows(store: &Store, counts: &Counts, realm: &Url) -> Vec<SidebarRo
     dms.retain(|(user_ids, _)| !store.is_dm_muted(user_ids));
     dms.sort_by_key(|(_, last_message)| std::cmp::Reverse(**last_message));
     if !dms.is_empty() {
-        out.push(SidebarRow::Section(Section::Dms));
+        let section = Section::Dms;
+        let is_collapsed = collapsed.contains(&section.key());
+        out.push(SidebarRow::Section {
+            section,
+            is_collapsed,
+        });
         let dms = dms.into_iter();
-        out.extend(dms.map(|(user_ids, _)| SidebarRow::Dm(dm_row(store, counts, realm, user_ids))));
+        let dms = dms.map(|(user_ids, _)| dm_row(store, counts, realm, user_ids));
+        let dms = dms.filter(|row| !is_collapsed || row.unread > 0);
+        out.extend(dms.map(SidebarRow::Dm));
     }
     out
 }
@@ -220,15 +279,21 @@ mod tests {
     }
 
     fn shown(store: &Store) -> Vec<String> {
-        let rows = rows(store, &store.counts(), &realm());
+        shown_with(store, &HashSet::new())
+    }
+
+    fn shown_with(store: &Store, collapsed: &HashSet<String>) -> Vec<String> {
+        let rows = rows(store, &store.counts(), &realm(), collapsed);
         let counts = |unread, mentions| match (unread, mentions) {
             (0, 0) => String::new(),
             _ => format!(" {unread}/{mentions}"),
         };
         rows.into_iter()
             .map(|row| match row {
-                SidebarRow::Section(Section::Folder { name, .. }) => format!("= {name}"),
-                SidebarRow::Section(section) => format!("= {section:?}"),
+                SidebarRow::Section { section, .. } => match section {
+                    Section::Folder { name, .. } => format!("= {name}"),
+                    section => format!("= {section:?}"),
+                },
                 SidebarRow::Channel(c) => {
                     let muted = if c.is_muted { " muted" } else { "" };
                     format!("{}{muted}{}", c.name, counts(c.unread, c.mentions))
@@ -350,6 +415,52 @@ mod tests {
     }
 
     #[test]
+    fn a_collapsed_section_shows_only_what_is_unread() {
+        let mut store = Store::new(quiet());
+        for json in [
+            message(1, To::Dm(&[BOB]), &[]),
+            message(2, To::Dm(&[CAROL]), &["read"]),
+            message(3, To::Topic(3, "a"), &[]),
+        ] {
+            store.apply(event(json)).unwrap();
+        }
+        let collapsed = [Section::Dms.key(), Section::Channels.key()];
+        let shown = shown_with(&store, &collapsed.into());
+        assert_eq!(shown, ["= Channels", "general 1/0", "= Dms", "Bob 1/0"]);
+    }
+
+    #[test]
+    fn collapsed_sections_stay_so_after_a_restart() {
+        let core = crate::tests::core_with(Default::default());
+        let account = 1;
+        let sql =
+            "INSERT INTO accounts VALUES (1, 'https://127.0.0.1:1/', '', '', 8, '', 498, '', 0)";
+        core.session.db.lock().execute(sql, []).unwrap();
+        let is_collapsed = |rows: &[SidebarRow]| {
+            rows.iter().any(|row| {
+                matches!(
+                    row,
+                    SidebarRow::Section {
+                        section: Section::Channels,
+                        is_collapsed: true
+                    }
+                )
+            })
+        };
+        let _live = core.pretend(account, quiet());
+        let updates = core.sidebar(account).unwrap();
+        let mut list = vec![];
+        core.collapse_section(account, &Section::Channels, true)
+            .unwrap();
+        while let Ok(diffs) = updates.try_recv() {
+            apply(&mut list, diffs);
+        }
+        assert!(is_collapsed(&list));
+        let saved = core.collapsed_sections(account).unwrap();
+        assert_eq!(saved, [Section::Channels.key()].into());
+    }
+
+    #[test]
     fn changes_add_up() {
         let mut below = random(0x1234_5678_9ABC_DEF1);
         let mut store = Store::new(quiet());
@@ -371,7 +482,7 @@ mod tests {
                 _ => message(id as u64, to, &[["mentioned", "x"][below(2)]]),
             };
             store.apply(event(json)).unwrap();
-            let rows = rows(&store, &store.counts(), &realm());
+            let rows = rows(&store, &store.counts(), &realm(), &HashSet::new());
             assert!(listener.publish(&rows, SidebarRow::key));
             while let Ok(diffs) = updates.try_recv() {
                 assert!(!diffs.is_empty());

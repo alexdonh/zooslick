@@ -15,7 +15,7 @@ pub use composer::{
     ComposerState, UploadError,
 };
 pub use diff::{ListDiff, apply};
-pub use sidebar::{ChannelRow, DmRow, Section, SidebarRow};
+pub use sidebar::{ChannelRow, DmRow, Section, SidebarKey, SidebarRow};
 pub use switcher::SwitcherRow;
 pub use timeline::{
     MessageRow, OutboxRow, OutboxState, ReactionRow, Row, Timeline, TimelineStart, TimelineTarget,
