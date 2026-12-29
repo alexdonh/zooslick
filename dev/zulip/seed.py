@@ -34,12 +34,13 @@ for name, role in [
     ("bob", UserProfile.ROLE_MEMBER),
     ("carol", UserProfile.ROLE_MODERATOR),
     ("dave", UserProfile.ROLE_GUEST),
+    ("erin", UserProfile.ROLE_MEMBER),
 ]:
     email = f"{name}@zoolip.test"
     users[name] = UserProfile.objects.filter(realm=realm, delivery_email=email).first() or do_create_user(
         email, PASSWORD, realm, name.title(), role=role, acting_user=None
     )
-alice, bob, carol, dave = users.values()
+alice, bob, carol, dave, erin = users.values()
 
 
 def api(user, method, path, files=None, **fields):
@@ -60,6 +61,11 @@ def api(user, method, path, files=None, **fields):
     return body
 
 
+# Tests share these people and run at the same time, so one would find the drafts of another.
+# Tests of drafts use Erin.
+for user in (alice, bob, carol, dave):
+    api(user, "PATCH", "settings", enable_drafts_synchronization=False)
+
 groups = {g["name"]: g["id"] for g in api(alice, "GET", "user_groups")["user_groups"]}
 everyone, admins, nobody = (groups[f"role:{n}"] for n in ("everyone", "administrators", "nobody"))
 
@@ -69,7 +75,7 @@ api(alice, "PATCH", "realm", can_move_messages_between_topics_group={"new": admi
 
 team = [alice, bob, carol, dave]
 channels = {
-    "general": (team, {"topics_policy": "allow_empty_topic"}),
+    "general": ([*team, erin], {"topics_policy": "allow_empty_topic"}),
     "inherit-policy": (team, {"topics_policy": "inherit"}),
     "topics-required": (team, {"topics_policy": "disable_empty_topic"}),
     "chat-only": (team, {"topics_policy": "empty_topic_only"}),

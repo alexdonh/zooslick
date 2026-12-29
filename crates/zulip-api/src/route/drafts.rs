@@ -46,11 +46,11 @@ mod tests {
 
     #[tokio::test]
     async fn live_drafts() {
-        let Some(alice) = live::user("alice").await else {
+        let Some(erin) = live::user("erin").await else {
             return;
         };
         let find = async |id| {
-            let drafts = alice.drafts().await.unwrap();
+            let drafts = erin.drafts().await.unwrap();
             drafts.into_iter().find(|d| d.id == Some(id))
         };
         let draft = Draft {
@@ -61,15 +61,15 @@ mod tests {
             content: "one".into(),
             timestamp: None,
         };
-        let id = alice.create_draft(&draft).await.unwrap();
+        let id = erin.create_draft(&draft).await.unwrap();
         let mut stored = find(id).await.unwrap();
         assert_eq!((stored.kind, &*stored.content), (DraftType::None, "one"));
 
         stored.content = "two".into();
-        alice.edit_draft(id, &stored).await.unwrap();
+        erin.edit_draft(id, &stored).await.unwrap();
         assert_eq!(find(id).await.unwrap().content, "two");
 
-        alice.delete_draft(id).await.unwrap();
+        erin.delete_draft(id).await.unwrap();
         assert!(find(id).await.is_none());
     }
 }

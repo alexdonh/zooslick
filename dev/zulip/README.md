@@ -26,6 +26,6 @@ Both versions use port 8443, so run one at a time.
 
 ## Test users
 
-`alice` (owner), `bob` (member), `carol` (moderator) and `dave` (guest), all `@zoolip.test` with password `zoolip-dev-password`.
+`alice` (owner), `bob` (member), `carol` (moderator), `dave` (guest) and `erin` (member), all `@zoolip.test` with password `zoolip-dev-password`. Only for `erin` does the server keep drafts, as tests share the others.
 
 Reset everything, deleting all test data: `docker compose down -v`.
