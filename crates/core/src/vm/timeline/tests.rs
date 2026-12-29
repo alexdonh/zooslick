@@ -256,6 +256,7 @@ impl Server {
             Anchor::Oldest => 0,
             Anchor::Newest => u64::MAX,
             Anchor::FirstUnread => unread.map_or(u64::MAX, |m| m.id),
+            Anchor::Date(_) => unreachable!("only for searching"),
         };
         let before: Vec<_> = all.iter().filter(|m| m.id < anchor).collect();
         let after: Vec<_> = all.iter().filter(|m| m.id > anchor).collect();

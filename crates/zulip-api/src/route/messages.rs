@@ -1,5 +1,6 @@
 use std::fmt;
 
+use chrono::{DateTime, Utc};
 use reqwest::Method;
 use serde::Deserialize;
 
@@ -18,6 +19,8 @@ pub enum Anchor {
     Oldest,
     FirstUnread,
     Id(u64),
+    /// The first message from then on. If there is none, the last one, which is older.
+    Date(DateTime<Utc>),
 }
 
 impl fmt::Display for Anchor {
@@ -27,6 +30,7 @@ impl fmt::Display for Anchor {
             Self::Oldest => f.write_str("oldest"),
             Self::FirstUnread => f.write_str("first_unread"),
             Self::Id(id) => id.fmt(f),
+            Self::Date(_) => f.write_str("date"),
         }
     }
 }
@@ -173,12 +177,16 @@ pub struct MessageVersion {
 
 impl Range {
     fn params(&self, narrow: &Narrow) -> Params {
-        Params::new()
+        let params = Params::new()
             .json("narrow", narrow)
             .raw("anchor", self.anchor)
             .raw("include_anchor", self.include_anchor)
             .raw("num_before", self.num_before)
-            .raw("num_after", self.num_after)
+            .raw("num_after", self.num_after);
+        match self.anchor {
+            Anchor::Date(time) => params.raw("anchor_date", time.format("%Y-%m-%dT%H:%M:%SZ")),
+            _ => params,
+        }
     }
 }
 
