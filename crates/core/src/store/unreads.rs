@@ -226,7 +226,6 @@ impl Unreads {
 
 impl Unreads {
     /// `None` when it may be one of the old unreads we do not know.
-    #[allow(dead_code)] // for thread rows (P5)
     pub fn is_unread(&self, message_id: u64) -> Option<bool> {
         let unread = self.places.contains_key(&message_id);
         (unread || !self.old_missing).then_some(unread)

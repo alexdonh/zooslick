@@ -5,7 +5,7 @@ pub(crate) mod composer;
 pub(crate) mod diff;
 pub(crate) mod drafts;
 pub(crate) mod emoji;
-mod message;
+pub(crate) mod message;
 pub(crate) mod message_list;
 pub(crate) mod planned;
 mod search;
@@ -24,6 +24,7 @@ pub use composer::{
 pub use diff::{ListDiff, apply};
 pub use drafts::{DraftId, DraftRow};
 pub use emoji::{EmojiCategory, EmojiSection};
+pub(crate) use message::title;
 pub use message::{Opening, Title};
 pub use message_list::{ListedMessage, MessageList, MessageListRow, MessageScope};
 pub use planned::{

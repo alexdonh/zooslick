@@ -6,7 +6,7 @@ use std::{
 use url::Url;
 
 use super::{ListDiff, absolute, diff::Listener};
-use crate::{Account, ConnectionState, Core, Result, session::Session};
+use crate::{Account, ConnectionState, Core, Notice, Result, session::Session};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AccountRow {
@@ -39,6 +39,7 @@ pub(crate) struct Accounts {
 struct Data {
     statuses: HashMap<i64, Status>,
     listeners: Vec<Listener<AccountRow>>,
+    notices: Option<async_channel::Sender<Notice>>,
 }
 
 impl Accounts {
@@ -60,6 +61,17 @@ impl Accounts {
         listener.publish(&rows, |row| row.id);
         data.listeners.push(listener);
         Ok(updates)
+    }
+
+    pub fn set_notices(&self, sender: async_channel::Sender<Notice>) {
+        self.lock().notices = Some(sender);
+    }
+
+    pub fn notice(&self, notice: Notice) {
+        if let Some(sender) = &self.lock().notices {
+            // fails only when nobody listens
+            let _ = sender.try_send(notice);
+        }
     }
 
     /// `None` when it is no longer connected.

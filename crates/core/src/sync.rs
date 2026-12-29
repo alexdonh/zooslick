@@ -102,13 +102,15 @@ pub(crate) struct LiveData {
     state: Option<ConnectionState>,
     account_id: i64,
     realm: Url,
-    accounts: Arc<Accounts>,
+    pub accounts: Arc<Accounts>,
     composers: Arc<Composers>,
     /// The event loop can run on for a moment after the connection is gone.
     is_closed: bool,
     pub outbox: Outbox,
     /// Threads that we answered in.
     pub to_follow: Vec<(u64, String)>,
+    /// Unread messages that the person was told about.
+    pub noticed: Vec<u64>,
     emoji_url: String,
     emoji_wanted: Arc<Notify>,
     /// Empty until it has come.
@@ -149,6 +151,7 @@ impl Live {
             is_closed: false,
             outbox,
             to_follow: vec![],
+            noticed: vec![],
             emoji_url: String::new(),
             emoji_wanted: Arc::default(),
             emoji: Arc::default(),
@@ -223,6 +226,7 @@ impl LiveData {
                 for list in message_lists.values_mut() {
                     list.apply(&event.data, store);
                 }
+                self.notify(&event.data);
                 self.look_for_ours(&event.data);
                 if emoji_depend_on(&event.data) {
                     self.emoji_changed();
@@ -244,6 +248,7 @@ impl LiveData {
         if concerns_drafts {
             self.reconcile_drafts();
         }
+        self.withdraw_notices();
         self.publish();
         Ok(())
     }

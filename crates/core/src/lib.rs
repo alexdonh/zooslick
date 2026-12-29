@@ -4,6 +4,7 @@ pub mod content;
 mod db;
 mod error;
 mod images;
+mod notify;
 mod secret;
 mod session;
 mod store;
@@ -16,6 +17,7 @@ use std::{path::Path, sync::Arc};
 use tokio::{runtime::Runtime, task::JoinHandle};
 
 pub use error::{Error, Result};
+pub use notify::Notice;
 pub use secret::SecretStore;
 pub use session::Account;
 pub use sync::ConnectionState;

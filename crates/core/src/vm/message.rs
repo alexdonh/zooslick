@@ -238,7 +238,7 @@ impl Core {
         })?
     }
 
-    pub(super) fn client(&self, account_id: i64) -> Result<Client> {
+    pub(crate) fn client(&self, account_id: i64) -> Result<Client> {
         let connections = self.connections.lock();
         let connection = connections.get(&account_id).ok_or(Error::NotConnected)?;
         Ok(connection.client.clone())
@@ -254,7 +254,7 @@ fn for_browser(url: &str) -> Result<String> {
     }
 }
 
-pub(super) fn title(store: &Store, realm: &Url, target: &TimelineTarget) -> Title {
+pub(crate) fn title(store: &Store, realm: &Url, target: &TimelineTarget) -> Title {
     let name = |id: &u64| person(store, realm, *id, "Unknown", None).0;
     match target {
         TimelineTarget::Topic { channel_id, topic } => {
