@@ -26,6 +26,8 @@ pub enum Error {
     ReservedName,
     #[error("no such channel")]
     NoSuchChannel,
+    #[error("no such person")]
+    NoSuchPerson,
     #[error("a channel needs a name")]
     NoChannelName,
     #[error("another channel has this name")]
@@ -111,6 +113,7 @@ impl Error {
             Self::WrongRealm => "This sign-in link belongs to another organization.",
             Self::NameTaken => "There is already a thread with this name.",
             Self::ReservedName => "Zulip uses this name for messages outside of threads.",
+            Self::NoSuchPerson => "This person is not known here.",
             Self::NoSuchChannel => "This channel is not there any more.",
             Self::NoChannelName => "A channel needs a name.",
             Self::ChannelNameTaken => "There is already a channel with this name.",

@@ -61,6 +61,8 @@ pub struct Snapshot {
     pub presences: HashMap<u64, Presence>,
     /// Send this with the next presence ping. -1 when there is no data.
     pub presence_last_update_id: i64,
+    /// Seconds since 1970.
+    pub server_timestamp: f64,
 
     pub unread_msgs: Unreads,
     pub starred_messages: Vec<u64>,

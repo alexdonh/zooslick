@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use reqwest::Method;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{Client, Destination, Emoji, Result, client::Params, model::Presence};
 
@@ -51,6 +51,12 @@ impl Client {
             None => params.raw("emoji_name", ""),
         };
         self.run(Method::POST, "users/me/status", params).await
+    }
+
+    /// One of our own settings on the server, by its name in the API.
+    pub async fn change_setting(&self, name: &'static str, value: impl Serialize) -> Result<()> {
+        let params = Params::new().json(name, &value);
+        self.run(Method::PATCH, "settings", params).await
     }
 
     pub async fn mute_user(&self, user_id: u64) -> Result<()> {

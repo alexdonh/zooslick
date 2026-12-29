@@ -3,7 +3,10 @@ use std::collections::{HashMap, HashSet};
 use url::Url;
 use zoolip_api::Channel;
 
-use super::{ListDiff, TimelineTarget, diff::Listener, person, threads::followed_with_unread};
+use super::{
+    Availability, ListDiff, StatusEmoji, TimelineTarget, diff::Listener, people::status_emoji,
+    person, threads::followed_with_unread,
+};
 use crate::{
     Core, Result,
     store::{Count, Counts, Store},
@@ -74,6 +77,9 @@ pub struct DmRow {
     /// Only for one person.
     pub avatar_url: Option<String>,
     pub is_bot: bool,
+    /// Only for one person.
+    pub availability: Option<Availability>,
+    pub status_emoji: Option<StatusEmoji>,
     pub unread: u32,
     pub mentions: u32,
 }
@@ -279,18 +285,16 @@ pub(crate) fn rows(
     let mut dms: Vec<_> = store.recent_dms.iter().collect();
     dms.retain(|(user_ids, _)| !store.is_dm_muted(user_ids));
     dms.sort_by_key(|(_, last_message)| std::cmp::Reverse(**last_message));
-    if !dms.is_empty() {
-        let section = Section::Dms;
-        let is_collapsed = collapsed.contains(&section.key());
-        out.push(SidebarRow::Section {
-            section,
-            is_collapsed,
-        });
-        let dms = dms.into_iter();
-        let dms = dms.map(|(user_ids, _)| dm_row(store, counts, realm, user_ids));
-        let dms = dms.filter(|row| !is_collapsed || row.unread > 0);
-        out.extend(dms.map(SidebarRow::Dm));
-    }
+    let section = Section::Dms;
+    let is_collapsed = collapsed.contains(&section.key());
+    out.push(SidebarRow::Section {
+        section,
+        is_collapsed,
+    });
+    let dms = dms.into_iter();
+    let dms = dms.map(|(user_ids, _)| dm_row(store, counts, realm, user_ids));
+    let dms = dms.filter(|row| !is_collapsed || row.unread > 0);
+    out.extend(dms.map(SidebarRow::Dm));
     out
 }
 
@@ -322,6 +326,8 @@ pub(crate) fn dm_row(store: &Store, counts: &Counts, realm: &Url, user_ids: &[u6
         name: dm_name(store, user_ids),
         avatar_url: single.map(|id| person(store, realm, id, "", None).1),
         is_bot: user.is_some_and(|u| u.is_bot),
+        availability: single.and_then(|id| store.availability(id)),
+        status_emoji: single.and_then(|id| status_emoji(store, realm, id)),
         unread,
         mentions,
     }
@@ -475,6 +481,8 @@ mod tests {
             // compared without case
             "Zulip",
             "no-moving muted",
+            // to start one
+            "= Dms",
         ];
         assert_eq!(shown(&store), expected);
     }
@@ -546,6 +554,8 @@ mod tests {
             name: String::new(),
             avatar_url: None,
             is_bot: false,
+            availability: None,
+            status_emoji: None,
             unread: 0,
             mentions: 0,
         });

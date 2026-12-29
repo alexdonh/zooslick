@@ -9849,6 +9849,7 @@ dependencies = [
  "html5ever 0.40.1",
  "icu_normalizer",
  "insta",
+ "jiff 1.1.1",
  "markup5ever_rcdom 0.40.1+unofficial",
  "nucleo-matcher",
  "rusqlite",

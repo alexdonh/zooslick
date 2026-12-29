@@ -1,10 +1,10 @@
 //! Channels as things to find, join and change. What is not allowed comes with the reason.
 
-use std::{collections::HashSet, sync::Arc};
+use std::sync::Arc;
 
 use zoolip_api::{Channel, ChannelChanges, NewChannel};
 
-use super::{fold, person};
+use super::fold;
 use crate::{
     Core, Error, Result,
     content::{Block, parse, plain_text},
@@ -60,15 +60,6 @@ pub struct ChannelDetails {
     pub cannot_remove: Refusal,
     /// After leaving, only someone else can bring us back.
     pub leaves_for_good: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PersonRow {
-    pub id: u64,
-    pub name: String,
-    pub avatar_url: String,
-    pub is_bot: bool,
-    pub is_me: bool,
 }
 
 const ARCHIVED: &str = "This channel is archived.";
@@ -388,58 +379,6 @@ impl Core {
         let client = self.client(account_id)?;
         self.run(async move { Ok(client.subscribers(channel_id).await?) })
             .await
-    }
-
-    /// Those of `user_ids` whose names have the query in them, by name.
-    pub fn people_among(
-        &self,
-        account_id: i64,
-        user_ids: &[u64],
-        query: &str,
-    ) -> Result<Vec<PersonRow>> {
-        let user_ids: HashSet<_> = user_ids.iter().collect();
-        self.people(account_id, query, |id| user_ids.contains(&id))
-    }
-
-    /// Everyone who could be added to `user_ids`.
-    pub fn people_beside(
-        &self,
-        account_id: i64,
-        user_ids: &[u64],
-        query: &str,
-    ) -> Result<Vec<PersonRow>> {
-        let user_ids: HashSet<_> = user_ids.iter().collect();
-        self.people(account_id, query, |id| !user_ids.contains(&id))
-    }
-
-    fn people(
-        &self,
-        account_id: i64,
-        query: &str,
-        is_wanted: impl Fn(u64) -> bool,
-    ) -> Result<Vec<PersonRow>> {
-        let query = fold(query.trim().trim_start_matches('@'));
-        self.read_live(account_id, |live| {
-            let store = live.store.as_ref().ok_or(Error::NotConnected)?;
-            let users = store.users.by_id.values();
-            let users = users.filter(|user| {
-                user.is_active
-                    && !user.is_system_bot
-                    && is_wanted(user.user_id)
-                    && fold(&user.full_name).contains(&query)
-            });
-            let mut rows: Vec<_> = users
-                .map(|user| PersonRow {
-                    id: user.user_id,
-                    name: user.full_name.clone(),
-                    avatar_url: person(store, live.realm(), user.user_id, "", None).1,
-                    is_bot: user.is_bot,
-                    is_me: user.user_id == store.user_id,
-                })
-                .collect();
-            rows.sort_by_cached_key(|row| (row.is_bot, fold(&row.name), row.id));
-            Ok(rows)
-        })?
     }
 }
 

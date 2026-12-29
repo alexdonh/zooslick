@@ -8,6 +8,7 @@ pub(crate) mod drafts;
 pub(crate) mod emoji;
 pub(crate) mod message;
 pub(crate) mod message_list;
+mod people;
 pub(crate) mod planned;
 mod search;
 pub(crate) mod sidebar;
@@ -18,7 +19,7 @@ mod timeline;
 use url::Url;
 
 pub use accounts::AccountRow;
-pub use channels::{ChannelDetails, ChannelItem, ChannelLevel, PersonRow};
+pub use channels::{ChannelDetails, ChannelItem, ChannelLevel};
 pub use composer::{
     Attachment, AttachmentState, Blocked, Completion, CompletionKind, Completions, Composer,
     ComposerState, Edit, Format, UploadError, toggle_format,
@@ -29,6 +30,9 @@ pub use emoji::{EmojiCategory, EmojiSection};
 pub(crate) use message::title;
 pub use message::{Opening, Title};
 pub use message_list::{ListedMessage, MessageList, MessageListRow, MessageScope};
+pub use people::{
+    Availability, GroupRow, MAX_STATUS, PersonRow, Profile, ProfileRow, STATUS_CHOICES, StatusEmoji,
+};
 pub use planned::{
     ReminderRow, ScheduledRow, TimeChoice, local_timestamp, next_morning, time_choices,
 };

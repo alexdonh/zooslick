@@ -3,7 +3,9 @@
 use url::Url;
 use zoolip_api::{Anchor, Client, Emoji, FlagOp, Narrow, ReactionType};
 
-use super::{Completion, ReactionRow, TimelineTarget, composer::find_emoji, person};
+use super::{
+    Completion, ReactionRow, TimelineTarget, composer::find_emoji, people::status_text, person,
+};
 use crate::{
     Core, Error, Result,
     content::{Destination, address, destination},
@@ -18,6 +20,10 @@ pub struct Title {
     /// `None` for main messages and direct messages.
     pub topic: Option<String>,
     pub is_direct: bool,
+    /// Whose conversation with us it is, if it is one person's.
+    pub person: Option<u64>,
+    /// What this person says in their status.
+    pub status: Option<String>,
     pub is_private: bool,
 }
 
@@ -263,18 +269,29 @@ pub(crate) fn title(store: &Store, realm: &Url, target: &TimelineTarget) -> Titl
                 name: channel.map_or("Unknown channel", |c| &c.name).to_owned(),
                 topic: Some(topic.clone()).filter(|topic| !topic.is_empty()),
                 is_direct: false,
+                person: None,
+                status: None,
                 is_private: channel.is_some_and(|c| c.invite_only),
             }
         }
-        TimelineTarget::Dm { user_ids } => Title {
-            name: match &user_ids[..] {
-                [] => name(&store.user_id),
-                ids => ids.iter().map(name).collect::<Vec<_>>().join(", "),
-            },
-            topic: None,
-            is_direct: true,
-            is_private: true,
-        },
+        TimelineTarget::Dm { user_ids } => {
+            let single = match user_ids[..] {
+                [] => Some(store.user_id),
+                [id] => Some(id),
+                _ => None,
+            };
+            Title {
+                name: match &user_ids[..] {
+                    [] => name(&store.user_id),
+                    ids => ids.iter().map(name).collect::<Vec<_>>().join(", "),
+                },
+                topic: None,
+                is_direct: true,
+                person: single,
+                status: single.and_then(|id| status_text(store, id)),
+                is_private: true,
+            }
+        }
         TimelineTarget::NewThread { channel_id, .. } => title(
             store,
             realm,

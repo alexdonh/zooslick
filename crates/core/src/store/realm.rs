@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
-use zoolip_api::{Changes, EventData, ProfileField, Realm, RealmEmoji};
+use zoolip_api::{Changes, EventData, ExternalAccount, ProfileField, Realm, RealmEmoji};
 
 use super::{Applied, one, patch};
 
@@ -12,6 +12,9 @@ pub(crate) struct RealmStore {
     /// By id, including deactivated ones, which old reactions still use.
     pub emoji: HashMap<String, RealmEmoji>,
     pub profile_fields: Vec<ProfileField>,
+    /// By the names that profile fields use.
+    pub external_accounts: HashMap<String, ExternalAccount>,
+    pub presence_ping_seconds: u64,
 }
 
 /// Named as in the API.

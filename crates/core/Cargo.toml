@@ -15,6 +15,7 @@ chrono.workspace = true
 getrandom.workspace = true
 html5ever.workspace = true
 icu_normalizer.workspace = true
+jiff.workspace = true
 markup5ever_rcdom.workspace = true
 nucleo-matcher.workspace = true
 rusqlite.workspace = true

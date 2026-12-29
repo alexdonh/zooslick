@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use zoolip_api::{EventData, GroupSetting, UserGroup};
 
@@ -30,6 +30,24 @@ impl Groups {
                 && !group.deactivated
                 && self.contains(&group.can_mention_group, user_id)
         })
+    }
+
+    /// Those that people made.
+    pub fn named(&self) -> impl Iterator<Item = &UserGroup> {
+        let groups = self.0.values();
+        groups.filter(|group| !group.is_system_group && !group.deactivated)
+    }
+
+    /// Also of the groups in it.
+    pub fn members(&self, id: u64) -> BTreeSet<u64> {
+        let (mut open, mut seen, mut members) = (vec![id], HashSet::new(), BTreeSet::new());
+        while let Some(id) = open.pop() {
+            if let Some(group) = self.0.get(&id).filter(|_| seen.insert(id)) {
+                members.extend(&group.members);
+                open.extend(&group.direct_subgroup_ids);
+            }
+        }
+        members
     }
 
     fn get_mut(&mut self, id: u64) -> Result<&mut UserGroup, String> {

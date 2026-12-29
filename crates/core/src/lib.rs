@@ -5,6 +5,7 @@ mod db;
 mod error;
 mod images;
 mod notify;
+mod presence;
 mod secret;
 mod session;
 mod store;
@@ -38,6 +39,7 @@ pub struct Core {
     composers: Arc<Composers>,
     connections: Arc<Connections>,
     images: Option<Arc<ImageCache>>,
+    last_input: presence::LastInput,
 }
 
 impl Core {
@@ -54,6 +56,7 @@ impl Core {
             session,
             connections: Arc::default(),
             images: None,
+            last_input: presence::LastInput::new(None),
         }
     }
 

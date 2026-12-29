@@ -29,8 +29,9 @@ use zoolip_api::{
 };
 
 use super::{
-    absolute,
+    StatusEmoji, absolute,
     diff::{ListDiff, diff},
+    people::status_emoji,
     person,
     threads::{self, ThreadLevel},
 };
@@ -170,6 +171,8 @@ pub struct MessageRow {
     pub sender_id: u64,
     pub sender_name: String,
     pub avatar_url: String,
+    /// Next to the name.
+    pub sender_status: Option<StatusEmoji>,
     /// Seconds since 1970.
     pub timestamp: i64,
     /// Show the sender: the message does not just continue the one above.
@@ -455,6 +458,28 @@ async fn load(client: Client, live: Arc<Live>, id: u64, wanted: Arc<Notify>) {
     }
 }
 
+/// The character, or else the address of the image.
+pub(super) fn emoji_look(
+    store: &Store,
+    realm: &Url,
+    kind: ReactionType,
+    code: &str,
+) -> (Option<String>, Option<String>) {
+    match kind {
+        ReactionType::RealmEmoji => {
+            let emoji = store.realm.emoji.get(code);
+            (None, emoji.map(|e| absolute(realm, &e.source_url)))
+        }
+        // the only one there is
+        ReactionType::ZulipExtraEmoji => {
+            let path = format!("/static/generated/emoji/images/emoji/unicode/{code}.png");
+            (None, Some(absolute(realm, &path)))
+        }
+        ReactionType::UnicodeEmoji => (emoji_from_code(code), None),
+        ReactionType::Unknown => (None, None),
+    }
+}
+
 pub(super) fn reactions(realm: &Url, reactions: &[Reaction], store: &Store) -> Vec<ReactionRow> {
     let name = |id| person(store, realm, id, "Someone", None).0;
     let mut groups: Vec<ReactionRow> = vec![];
@@ -469,28 +494,13 @@ pub(super) fn reactions(realm: &Url, reactions: &[Reaction], store: &Store) -> V
             group.mine |= mine;
             continue;
         }
-        let image = match r.reaction_type {
-            ReactionType::RealmEmoji => {
-                let emoji = store.realm.emoji.get(&r.emoji_code);
-                emoji.map(|e| absolute(realm, &e.source_url))
-            }
-            // the only one there is
-            ReactionType::ZulipExtraEmoji => Some(absolute(
-                realm,
-                &format!(
-                    "/static/generated/emoji/images/emoji/unicode/{}.png",
-                    r.emoji_code
-                ),
-            )),
-            ReactionType::UnicodeEmoji | ReactionType::Unknown => None,
-        };
-        let unicode = r.reaction_type == ReactionType::UnicodeEmoji;
+        let (emoji, image_url) = emoji_look(store, realm, r.reaction_type, &r.emoji_code);
         groups.push(ReactionRow {
             kind: r.reaction_type,
             name: r.emoji_name.clone(),
             code: r.emoji_code.clone(),
-            emoji: unicode.then(|| emoji_from_code(&r.emoji_code)).flatten(),
-            image_url: image,
+            emoji,
+            image_url,
             user_ids: vec![r.user_id],
             names: vec![name(r.user_id)],
             mine,
@@ -1577,6 +1587,7 @@ impl TimelineState {
                     sender_id: message.sender_id,
                     sender_name: name,
                     avatar_url: avatar,
+                    sender_status: status_emoji(store, &self.realm, message.sender_id),
                     timestamp: message.timestamp,
                     show_header,
                     content: item.content.clone(),

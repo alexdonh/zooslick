@@ -7,6 +7,7 @@ pub(crate) mod emoji;
 mod groups;
 pub(crate) mod outbox;
 mod permissions;
+mod presence;
 mod realm;
 mod thread_roots;
 mod unreads;
@@ -16,11 +17,15 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
-use zoolip_api::{Changes, Draft, EventData, Reminder, ScheduledMessage, Snapshot, UserSettings};
+use zoolip_api::{
+    Changes, Draft, EventData, PresenceUpdate, Reminder, ScheduledMessage, Snapshot, UserSettings,
+};
 
 pub(crate) use channels::{Channels, TopicKey};
 pub(crate) use emoji::EmojiNames;
 pub(crate) use groups::Groups;
+pub use presence::Availability;
+pub(crate) use presence::Presences;
 pub(crate) use realm::{Limits, RealmStore};
 pub(crate) use thread_roots::ThreadRoots;
 pub(crate) use unreads::{Conversation, Count, Counts, Unreads, has_mention, is_mention};
@@ -36,6 +41,7 @@ pub(crate) struct Store {
     pub feature_level: u32,
     pub realm: RealmStore,
     pub users: Users,
+    pub presences: Presences,
     pub channels: Channels,
     pub groups: Groups,
     pub settings: UserSettings,
@@ -75,7 +81,17 @@ impl Store {
                 },
                 emoji: s.realm_emoji,
                 profile_fields: s.custom_profile_fields,
+                external_accounts: s.realm_default_external_accounts,
+                presence_ping_seconds: s.server_presence_ping_interval_seconds,
             },
+            presences: Presences::new(
+                PresenceUpdate {
+                    presence_last_update_id: s.presence_last_update_id,
+                    server_timestamp: s.server_timestamp,
+                    presences: s.presences,
+                },
+                s.server_presence_offline_threshold_seconds,
+            ),
             users: Users::new(
                 [s.realm_users, s.realm_non_active_users, s.cross_realm_bots],
                 s.muted_users,
@@ -235,10 +251,26 @@ impl Store {
             RemindersAdded { reminders } => self.add_reminders(reminders),
             ReminderRemoved { reminder_id } => drop(self.reminders.remove(&reminder_id)),
 
-            // presence comes with its own item
+            Presence { presences } => self.presences.add(presences),
+
             _ => {}
         }
         Ok(())
+    }
+
+    /// `None` for those who have none.
+    pub fn availability(&self, user_id: u64) -> Option<Availability> {
+        let user = self.users.by_id.get(&user_id)?;
+        if user.is_bot || !user.is_active || self.realm.settings.realm_presence_disabled {
+            return None;
+        }
+        Some(
+            match (user_id == self.user_id, self.settings.presence_enabled) {
+                (true, true) => Availability::Active,
+                (true, false) => Availability::Offline,
+                _ => self.presences.of(user_id),
+            },
+        )
     }
 
     /// The server takes deactivated people out of groups and permissions without an event for

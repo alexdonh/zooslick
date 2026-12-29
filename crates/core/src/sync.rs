@@ -13,10 +13,10 @@ use tokio::{
     time::{Instant, sleep, sleep_until},
 };
 use url::Url;
-use zoolip_api::{Client, Effect, Error, Event, EventData, Result, Snapshot};
+use zoolip_api::{Client, Effect, Error, Event, EventData, PresenceUpdate, Result, Snapshot};
 
 use crate::{
-    AbortOnDrop, Core, content,
+    AbortOnDrop, Core, content, presence,
     session::Session,
     store::{
         Conversation, EmojiNames, Store, TopicKey, emoji,
@@ -59,7 +59,7 @@ pub enum ConnectionState {
 }
 
 pub(crate) struct Connection {
-    _tasks: [AbortOnDrop<()>; 5],
+    _tasks: [AbortOnDrop<()>; 6],
     wake: Arc<Notify>,
     pub client: Client,
     pub live: Arc<Live>,
@@ -119,6 +119,8 @@ pub(crate) struct LiveData {
     pub emoji_use: EmojiUse,
     /// Those who show emoji to choose from.
     pub emoji_watchers: Vec<async_channel::Sender<()>>,
+    /// For [`presence::keep`].
+    presence_wanted: Arc<Notify>,
     /// See [`Core::changes`].
     watchers: Vec<async_channel::Sender<()>>,
     /// The open ones, by a number of our own.
@@ -160,6 +162,7 @@ impl Live {
             emoji: Arc::default(),
             emoji_use: EmojiUse::default(),
             emoji_watchers: vec![],
+            presence_wanted: Arc::default(),
             watchers: vec![],
             timelines: HashMap::new(),
             thread_lists: HashMap::new(),
@@ -213,6 +216,7 @@ impl LiveData {
                 self.queue_id.clone_from(&snapshot.queue_id);
                 self.emoji_url.clone_from(&snapshot.server_emoji_data_url);
                 self.emoji_wanted.notify_one();
+                self.presence_wanted.notify_one();
                 outbox.new_queue();
                 timelines.values_mut().for_each(TimelineState::reload);
                 thread_lists.values_mut().for_each(ThreadListState::reload);
@@ -272,6 +276,14 @@ impl LiveData {
         }
         self.publish();
         Ok(())
+    }
+
+    pub fn set_presences(&mut self, update: PresenceUpdate) {
+        if let Some(store) = &mut self.store {
+            store.presences.update(update);
+            tell(&mut self.watchers);
+            self.publish();
+        }
     }
 
     fn reconcile_drafts(&mut self) {
@@ -588,8 +600,12 @@ impl Core {
         );
         let drafts = sync_drafts(client.clone(), live.clone(), changed, wake_drafts);
         let drafts = self.rt.spawn(drafts);
+        let connected = live.lock().presence_wanted.clone();
+        let input = self.last_input.subscribe();
+        let presence = presence::keep(client.clone(), live.clone(), connected, input);
+        let presence = self.rt.spawn(presence);
         let connection = Connection {
-            _tasks: [task, sender, emoji, follow, drafts].map(AbortOnDrop),
+            _tasks: [task, sender, emoji, follow, drafts, presence].map(AbortOnDrop),
             wake,
             client,
             live,
@@ -680,7 +696,7 @@ impl Core {
         data.update(&Update::State(ConnectionState::Live)).unwrap();
         drop(data);
         let connection = Connection {
-            _tasks: [(); 5].map(|()| AbortOnDrop(self.rt.spawn(async {}))),
+            _tasks: [(); 6].map(|()| AbortOnDrop(self.rt.spawn(async {}))),
             wake: Arc::default(),
             client: Client::new(realm, None).unwrap(),
             live: live.clone(),

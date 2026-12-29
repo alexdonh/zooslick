@@ -451,7 +451,11 @@ impl<'a> Person<'a> {
         let known = |(ids, last)| s.recent_dms.get(ids).is_some_and(|known| known >= last);
         compare("recent DMs", fresh.recent_dms.iter().all(known));
         fresh.recent_dms.clone_from(&s.recent_dms);
-        compare("the rest", *s == fresh);
+        // asked for by the clock, not kept current by events
+        for store in [&mut self.store, &mut fresh] {
+            store.presences = Default::default();
+        }
+        compare("the rest", self.store == fresh);
     }
 }
 
