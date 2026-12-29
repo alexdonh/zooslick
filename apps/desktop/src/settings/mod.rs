@@ -154,6 +154,10 @@ pub struct Settings {
     pub sounds: bool,
     /// Whether banners show what was written.
     pub previews: bool,
+    /// Without a window.
+    pub keep_running: bool,
+    /// An icon in the menu bar of macOS.
+    pub tray: bool,
 }
 
 impl Global for Settings {}
@@ -162,11 +166,19 @@ const ENTER_SENDS: &str = "enter_sends";
 const BANNERS: &str = "banners";
 const SOUNDS: &str = "sounds";
 const PREVIEWS: &str = "banner_previews";
+const KEEP_RUNNING: &str = "keep_running";
+const TRAY: &str = "tray";
+
+/// Elsewhere the tray icon is there whenever the app may run without a window.
+pub(crate) fn can_choose_tray() -> bool {
+    cfg!(target_os = "macos")
+}
 
 impl Settings {
     pub fn load(core: &Core) -> Self {
-        // all are on until someone turns them off
-        let is_on = |key| core.setting(key).ok().flatten().as_deref() != Some("false");
+        let saved = |key| core.setting(key).ok().flatten();
+        // all but the tray are on until someone turns them off
+        let is_on = |key| saved(key).as_deref() != Some("false");
         Self {
             appearance: Choice::load(core),
             sidebar: Choice::load(core),
@@ -175,6 +187,8 @@ impl Settings {
             banners: is_on(BANNERS),
             sounds: is_on(SOUNDS),
             previews: is_on(PREVIEWS),
+            keep_running: is_on(KEEP_RUNNING),
+            tray: saved(TRAY).as_deref() == Some("true"),
         }
     }
 
@@ -187,6 +201,8 @@ impl Settings {
             (BANNERS, self.banners),
             (SOUNDS, self.sounds),
             (PREVIEWS, self.previews),
+            (KEEP_RUNNING, self.keep_running),
+            (TRAY, self.tray),
         ] {
             log_error(core.set_setting(key, &is_on.to_string()));
         }

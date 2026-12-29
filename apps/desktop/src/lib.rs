@@ -25,6 +25,7 @@ mod messages_view;
 mod notify;
 mod outgoing;
 pub mod people;
+mod platform;
 mod rail;
 mod search;
 pub mod settings;
@@ -113,7 +114,7 @@ fn start() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let core = Arc::new(core.with_image_cache(image_dir(&dir)));
 
     let app = gpui_kit::application().with_assets(icons::Icons);
-    // macOS keeps an app running without windows; a click on its Dock icon brings one back
+    // the app may run without a window; a click on its Dock icon brings one back
     app.on_reopen(show_window);
     app.on_open_urls(move |links| {
         let _ = opened.try_send(links);
@@ -197,6 +198,7 @@ pub fn init(core: Arc<Core>, cx: &mut App) {
     switcher::init(cx);
     search::init(cx);
     init_menus(cx);
+    platform::init(cx);
 }
 
 /// `ZOOLIP_DATA_DIR` keeps test runs away from the real data.

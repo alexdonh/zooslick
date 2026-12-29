@@ -12,7 +12,7 @@ use gpui_kit::{
     *,
 };
 
-use super::{Appearance, Choice, Density, Settings, SidebarColor, change};
+use super::{Appearance, Choice, Density, Settings, SidebarColor, can_choose_tray, change};
 use crate::dialog::{DialogEvent, show};
 
 pub(crate) struct SettingsView {
@@ -164,6 +164,23 @@ impl Render for SettingsView {
                             .text_color(muted)
                             .child("Which messages notify you depends on your settings in Zulip."),
                     ),
+            )
+            .child(
+                part("App")
+                    .child(switch(
+                        "keep-running",
+                        "Keep running when the window is closed",
+                        settings.keep_running,
+                        |s, is_on| s.keep_running = is_on,
+                    ))
+                    .when(can_choose_tray(), |part| {
+                        part.child(switch(
+                            "tray",
+                            "Show Zoolip in the menu bar",
+                            settings.tray,
+                            |s, is_on| s.tray = is_on,
+                        ))
+                    }),
             )
     }
 }

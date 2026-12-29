@@ -34,8 +34,17 @@ fn changes_apply_at_once_and_stay(cx: &mut TestAppContext) {
     click(cx, "appearance-dark");
     assert_eq!(look(cx), (true, forest), "also in the other theme");
     click(cx, "density-compact");
-    for id in ["enter-sends", "banners", "previews", "sounds"] {
+    for id in [
+        "enter-sends",
+        "banners",
+        "previews",
+        "sounds",
+        "keep-running",
+    ] {
         click(cx, id);
+    }
+    if cfg!(target_os = "macos") {
+        click(cx, "tray");
     }
     let wanted = Settings {
         appearance: Appearance::Dark,
@@ -45,6 +54,8 @@ fn changes_apply_at_once_and_stay(cx: &mut TestAppContext) {
         banners: false,
         sounds: false,
         previews: false,
+        keep_running: false,
+        tray: cfg!(target_os = "macos"),
     };
     assert_eq!(cx.update(|cx| *cx.global::<Settings>()), wanted);
     // what the next start reads
