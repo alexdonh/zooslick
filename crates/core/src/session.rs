@@ -6,6 +6,7 @@ use std::{
 };
 
 use rusqlite::{OptionalExtension, Row, params};
+use tokio::sync::watch;
 use url::Url;
 use zoolip_api::{Client, Credentials, ServerSettings, Snapshot};
 
@@ -88,6 +89,8 @@ impl Core {
 
 pub(crate) struct Session {
     pub db: Db,
+    /// Tells of every change of drafts in the database, of any account.
+    pub drafts_changed: watch::Sender<()>,
     secrets: Arc<dyn SecretStore>,
     pending: Mutex<Option<PendingLogin>>,
 }
@@ -106,6 +109,7 @@ impl Session {
     pub fn new(db: Db, secrets: Arc<dyn SecretStore>) -> Self {
         Self {
             db,
+            drafts_changed: watch::Sender::new(()),
             secrets,
             pending: Mutex::new(None),
         }
@@ -590,7 +594,8 @@ pub(crate) mod tests {
         // a request that sends the key
         let key = core.session.api_key(account.id);
         let client = core.session.client(account.id).unwrap().unwrap();
-        futures_executor::block_on(core.run(async move { Ok(client.drafts().await?) })).unwrap();
+        futures_executor::block_on(core.run(async move { Ok(client.scheduled_messages().await?) }))
+            .unwrap();
 
         let log = String::from_utf8_lossy(&log.0.lock().unwrap()).into_owned();
         assert!(log.contains("zulip.localhost"), "nothing was logged");

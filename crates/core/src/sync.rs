@@ -17,6 +17,7 @@ use zoolip_api::{Client, Effect, Error, Event, EventData, Result, Snapshot};
 
 use crate::{
     AbortOnDrop, Core, content,
+    session::Session,
     store::{
         Conversation, EmojiNames, Store, TopicKey, emoji,
         outbox::{self, Outbox, Unsent},
@@ -27,8 +28,10 @@ use crate::{
         accounts::{Accounts, Status},
         composer::Composers,
         diff::Listener,
+        drafts::{DraftSync, sync_drafts},
         emoji::{EmojiUse, emoji_depend_on},
         message_list::MessageListState,
+        planned::Planned,
         renames, sidebar,
         threads::{ThreadListState, follow_ours},
     },
@@ -56,7 +59,7 @@ pub enum ConnectionState {
 }
 
 pub(crate) struct Connection {
-    _tasks: [AbortOnDrop<()>; 4],
+    _tasks: [AbortOnDrop<()>; 5],
     wake: Arc<Notify>,
     pub client: Client,
     pub live: Arc<Live>,
@@ -78,6 +81,8 @@ impl Drop for Connection {
         // ends their channels
         live.timelines.clear();
         live.sidebars.clear();
+        live.planned.close();
+        live.drafts.close();
         live.thread_lists.clear();
         live.message_lists.clear();
         live.is_closed = true;
@@ -119,6 +124,8 @@ pub(crate) struct LiveData {
     pub started: Vec<(u64, String, Vec<u64>)>,
     started_some: Arc<Notify>,
     pub sidebars: Vec<Listener<SidebarRow>>,
+    pub planned: Planned,
+    pub drafts: DraftSync,
     /// Keys of sections.
     pub collapsed: HashSet<String>,
 }
@@ -153,6 +160,8 @@ impl Live {
             started: vec![],
             started_some: Arc::default(),
             sidebars: vec![],
+            planned: Planned::default(),
+            drafts: DraftSync::default(),
             collapsed: HashSet::new(),
         }))
     }
@@ -221,8 +230,48 @@ impl LiveData {
                 self.after_sending();
             }
         }
+        let concerns_drafts = match update {
+            Update::State(_) => false,
+            Update::Snapshot(_) => true,
+            Update::Event(event) => matches!(
+                event.data,
+                EventData::DraftsAdded { .. }
+                    | EventData::DraftChanged { .. }
+                    | EventData::DraftRemoved { .. }
+                    | EventData::UserSettingChanged { .. }
+            ),
+        };
+        if concerns_drafts {
+            self.reconcile_drafts();
+        }
         self.publish();
         Ok(())
+    }
+
+    fn reconcile_drafts(&mut self) {
+        let Some(store) = &self.store else {
+            return;
+        };
+        let (drafts, account_id) = (&mut self.drafts, self.account_id);
+        let result = self
+            .composers
+            .change_drafts(account_id, |db| drafts.reconcile(db, account_id, store));
+        if let Err(e) = result {
+            tracing::error!("cannot keep drafts in step with the server: {e}");
+        }
+        self.read_drafts();
+    }
+
+    pub fn account_id(&self) -> i64 {
+        self.account_id
+    }
+
+    pub fn session(&self) -> &Arc<Session> {
+        self.composers.session()
+    }
+
+    pub fn is_live(&self) -> bool {
+        !self.is_closed && self.state == Some(ConnectionState::Live)
     }
 
     pub fn realm(&self) -> &Url {
@@ -242,7 +291,7 @@ impl LiveData {
         self.accounts.set(self.account_id, Some(status));
         if let Some(store) = &self.store {
             if !self.sidebars.is_empty() {
-                let rows = sidebar::rows(store, &counts, &self.realm, &self.collapsed);
+                let rows = { sidebar::rows(store, &counts, &self.realm, &self.collapsed) };
                 let sidebars = &mut self.sidebars;
                 sidebars.retain_mut(|sidebar| sidebar.publish(&rows, SidebarRow::key));
             }
@@ -255,6 +304,10 @@ impl LiveData {
             for list in self.message_lists.values_mut() {
                 list.publish(store);
             }
+        }
+        if let Some(store) = &self.store {
+            self.planned.publish(store, &self.realm);
+            self.drafts.publish(store, &self.realm);
         }
         self.composers.publish(self.account_id, Some(self));
     }
@@ -317,10 +370,7 @@ impl LiveData {
 
     /// With the event queue, the feature level and our user id.
     pub fn next_message(&mut self) -> Option<(Unsent, String, u32, u64)> {
-        let store = self
-            .store
-            .as_ref()
-            .filter(|_| !self.is_closed && self.state == Some(ConnectionState::Live));
+        let store = self.store.as_ref().filter(|_| self.is_live());
         let store = store?;
         let (level, self_id) = (store.feature_level, store.user_id);
         let has_keys = level >= zoolip_api::IDEMPOTENCY_KEYS;
@@ -505,8 +555,14 @@ impl Core {
         let started = live.lock().started_some.clone();
         let follow = follow_ours(client.clone(), live.clone(), started);
         let follow = self.rt.spawn(follow);
+        let (changed, wake_drafts) = (
+            self.session.drafts_changed.subscribe(),
+            live.lock().drafts.wake.clone(),
+        );
+        let drafts = sync_drafts(client.clone(), live.clone(), changed, wake_drafts);
+        let drafts = self.rt.spawn(drafts);
         let connection = Connection {
-            _tasks: [task, sender, emoji, follow].map(AbortOnDrop),
+            _tasks: [task, sender, emoji, follow, drafts].map(AbortOnDrop),
             wake,
             client,
             live,
@@ -587,7 +643,7 @@ impl Core {
         data.update(&Update::State(ConnectionState::Live)).unwrap();
         drop(data);
         let connection = Connection {
-            _tasks: [(); 4].map(|()| AbortOnDrop(self.rt.spawn(async {}))),
+            _tasks: [(); 5].map(|()| AbortOnDrop(self.rt.spawn(async {}))),
             wake: Arc::default(),
             client: Client::new(realm, None).unwrap(),
             live: live.clone(),

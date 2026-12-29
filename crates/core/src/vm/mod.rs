@@ -3,9 +3,11 @@
 pub(crate) mod accounts;
 pub(crate) mod composer;
 pub(crate) mod diff;
+pub(crate) mod drafts;
 pub(crate) mod emoji;
 mod message;
 pub(crate) mod message_list;
+pub(crate) mod planned;
 mod search;
 pub(crate) mod sidebar;
 mod switcher;
@@ -20,9 +22,13 @@ pub use composer::{
     ComposerState, Edit, Format, UploadError, toggle_format,
 };
 pub use diff::{ListDiff, apply};
+pub use drafts::{DraftId, DraftRow};
 pub use emoji::{EmojiCategory, EmojiSection};
 pub use message::{Opening, Title};
 pub use message_list::{ListedMessage, MessageList, MessageListRow, MessageScope};
+pub use planned::{
+    ReminderRow, ScheduledRow, TimeChoice, local_timestamp, next_morning, time_choices,
+};
 pub use search::{SearchHit, SearchPage, SearchQuery};
 pub use sidebar::{ChannelRow, DmRow, Section, SidebarKey, SidebarRow, next_place};
 pub use switcher::SwitcherRow;

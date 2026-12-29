@@ -402,14 +402,7 @@ pub(super) fn hit_with(
     message: &Message,
     content: Arc<Vec<Block>>,
 ) -> Option<SearchHit> {
-    let target = match Conversation::of(message, store.user_id).ok()? {
-        Conversation::Topic(channel_id, topic) => TimelineTarget::Topic {
-            channel_id,
-            topic: topic.name,
-        },
-        Conversation::Dm(user_ids) => TimelineTarget::Dm { user_ids },
-        Conversation::NewThread(_) => return None,
-    };
+    let target = TimelineTarget::of(Conversation::of(message, store.user_id).ok()?)?;
     let (sender_name, avatar_url) = person(
         store,
         realm,

@@ -24,6 +24,11 @@ pub enum Error {
     NameTaken,
     #[error("this name means no topic")]
     ReservedName,
+    #[error("no such message")]
+    NoSuchMessage,
+    /// The answer was lost.
+    #[error("the server may have done it")]
+    MaybeDone,
     #[error("no such emoji")]
     UnknownEmoji,
     #[error("not a name for an emoji")]
@@ -97,6 +102,10 @@ impl Error {
             Self::WrongRealm => "This sign-in link belongs to another organization.",
             Self::NameTaken => "There is already a thread with this name.",
             Self::ReservedName => "Zulip uses this name for messages outside of threads.",
+            Self::NoSuchMessage => "This message is not there any more.",
+            Self::MaybeDone => {
+                "The connection was lost. Look whether it is in the list before you try again."
+            }
             Self::EmptyThread => "This thread has no messages any more.",
             Self::InvalidLoginLink => "This is not a sign-in link. It starts with zulip://login.",
         };

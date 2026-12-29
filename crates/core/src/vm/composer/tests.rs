@@ -393,6 +393,39 @@ fn unknown_settings_do_not_block() {
     assert_eq!(blocked(&composer), None);
 }
 
+#[test]
+fn a_scheduled_message_is_no_draft() {
+    let core = core();
+    let target = topic("Lunch");
+    let place = target.place(8);
+    let done = |body: &str| core.composers.done(1, 8, &target, &place, body);
+    let composer = core.composer(1, target.clone()).unwrap();
+    composer.edit("later");
+    attach_done(&composer, "a.png", "/a.png");
+    let body = "later\n[a.png](/a.png)";
+    let before = state_now(&composer);
+    assert!(before.can_schedule);
+    done("later");
+    assert_eq!(composer.text(), "later");
+    done(body);
+    composer.link.with(|_, _| ());
+    let after = state_now(&composer);
+    assert_eq!(
+        (composer.text(), after.attachments.len()),
+        (String::new(), 0)
+    );
+    assert_ne!(after.revision, before.revision);
+    drop(composer);
+    assert_eq!(draft(&core, target.clone()), "");
+
+    // the composer was closed meanwhile
+    core.composer(1, target.clone()).unwrap().edit("later");
+    done("other");
+    assert_eq!(draft(&core, target.clone()), "later");
+    done("later");
+    assert_eq!(draft(&core, target.clone()), "");
+}
+
 /// Bob sees what Alice does.
 #[test]
 fn live_composer() {

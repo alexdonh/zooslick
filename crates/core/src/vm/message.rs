@@ -210,7 +210,7 @@ impl Core {
                     let url = format!("/user_uploads/{path}");
                     Opening::Browser(client.temporary_url(&url).await?.into())
                 }
-                // no views for them yet
+                // the browser has them too, and a list is no conversation
                 Some(Destination::Mentions | Destination::Starred | Destination::Threads)
                 | None => Opening::Browser(for_browser(&url)?),
             })

@@ -15,6 +15,7 @@ use std::{
     time::Duration,
 };
 
+use rusqlite::Connection;
 use tokio::{
     runtime::Handle,
     sync::{Notify, watch},
@@ -28,7 +29,7 @@ pub use self::{
     complete::{Completion, CompletionKind, Completions},
     format::{Edit, Format, toggle_format},
 };
-use super::{TimelineTarget, renames};
+use super::{TimelineTarget, planned::maybe_done, renames};
 use crate::{
     AbortOnDrop, Core, Result,
     session::Session,
@@ -56,6 +57,11 @@ pub struct ComposerState {
     /// How many people, channels and emoji are known. Call [`Composer::complete`] again when
     /// it changes: they can come after the text.
     pub names: usize,
+    /// Changes when the text did without [`Composer::edit`]. Then the text field has to take
+    /// [`Composer::text`].
+    pub revision: u64,
+    /// A thread that does not exist yet cannot be sent later.
+    pub can_schedule: bool,
     /// Why the message cannot be sent now.
     pub blocked: Option<Blocked>,
 }
@@ -164,6 +170,7 @@ struct Open {
     also: Draft,
     /// Not in the database yet.
     changed: bool,
+    revision: u64,
     save: Arc<Notify>,
     typing: watch::Sender<Option<Typed<TimelineTarget>>>,
     sent: Option<ComposerState>,
@@ -200,6 +207,7 @@ impl Core {
             files: draft.files.into_iter().map(Attached::from).collect(),
             also: Draft::default(),
             changed: false,
+            revision: 0,
             save: save.clone(),
             typing,
             sent: None,
@@ -268,6 +276,11 @@ impl Composer {
         });
     }
 
+    /// Keeps the draft at once, not a moment after the last change.
+    pub fn save(&self) {
+        self.link.composers.save_all();
+    }
+
     /// What could replace the text before the cursor, such as a name for `@al`. The cursor is
     /// in bytes. Ask again after every change of either.
     pub fn complete(&self, text: &str, cursor: usize) -> Option<Completions> {
@@ -316,19 +329,51 @@ impl Composer {
             let (account_id, self_id) = (open.account_id, open.self_id);
             let (target, left, now) = (&open.target, &open.also, now());
             // together, so that a crash neither loses the message nor leaves a sent draft
-            live.outbox
-                .add(target.clone(), open.body(), also_in_channel, now, |db| {
-                    drafts::save(db, account_id, self_id, target, left, now)
-                })?;
+            live.outbox.add(
+                target.clone(),
+                open.draft().body(),
+                also_in_channel,
+                now,
+                |db| drafts::save(db, account_id, self_id, target, left, now),
+            )?;
             open.text.clear();
             open.files.clear();
             open.changed = false;
             open.typing.send_replace(None);
             drop(composers);
+            self.link.composers.session.drafts_changed.send_replace(());
             live.publish();
             Ok(true)
         });
         sent.unwrap_or(Ok(false))
+    }
+
+    /// Lets the server send the message at that time, in seconds since 1970, and starts an
+    /// empty one. Returns false and does nothing if it is blocked.
+    pub fn schedule(&self, deliver_at: i64) -> impl Future<Output = Result<bool>> + use<> {
+        let link = self.link.clone();
+        let task = self.rt.spawn(async move {
+            let ready = link.connected(|client, live| {
+                let composers = link.composers.lock();
+                let open = composers.get(&link.id)?;
+                let is_new = matches!(open.target, TimelineTarget::NewThread { .. });
+                let is_ready = !is_new && open.blocked(Some(live)).is_none();
+                let (target, body) = (open.target.clone(), open.draft().body());
+                is_ready.then(|| (client.clone(), target, body, open.self_id))
+            });
+            let Some((client, target, body, self_id)) = ready.flatten() else {
+                return Ok(false);
+            };
+            let to = destination(&target, &self_id);
+            let result = client.schedule_message(to, &body, deliver_at).await;
+            result.map_err(maybe_done)?;
+            let place = target.place(self_id);
+            link.composers
+                .done(link.account_id, self_id, &target, &place, &body);
+            link.with(|_, _| ());
+            Ok(true)
+        });
+        async move { task.await.unwrap_or(Ok(false)) }
     }
 
     /// Uploads a file and adds it to the message.
@@ -505,10 +550,90 @@ impl Composers {
         self.open.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    pub fn session(&self) -> &Arc<Session> {
+        &self.session
+    }
+
     fn save_all(&self) {
         for open in self.lock().values_mut() {
             open.save(&self.session);
         }
+    }
+
+    /// The server has this message, so it is no draft any more; unless it changed meanwhile.
+    fn done(
+        &self,
+        account_id: i64,
+        self_id: u64,
+        target: &TimelineTarget,
+        place: &Conversation,
+        body: &str,
+    ) {
+        let mut composers = self.lock();
+        let mut open = composers.values_mut();
+        let open =
+            open.find(|open| open.account_id == account_id && open.target.place(self_id) == *place);
+        let db = self.session.db.lock();
+        let result = match open {
+            Some(open) if open.draft().body() == body => {
+                open.text.clear();
+                open.files.clear();
+                open.changed = false;
+                open.revision += 1;
+                drafts::save(&db, account_id, self_id, target, &open.also, now())
+            }
+            Some(_) => Ok(()),
+            None => {
+                drafts::load(&db, account_id, place).and_then(|draft| match draft.body() == body {
+                    true => drafts::delete(&db, account_id, &drafts::key(place)),
+                    false => Ok(()),
+                })
+            }
+        };
+        if let Err(e) = result {
+            tracing::error!("cannot remove a draft: {e}");
+        }
+        self.session.drafts_changed.send_replace(());
+    }
+
+    /// Also from the text field.
+    pub fn delete_draft(&self, account_id: i64, key: &str) -> Result<()> {
+        self.change_drafts(account_id, |db| drafts::delete(db, account_id, key))?;
+        self.session.drafts_changed.send_replace(());
+        Ok(())
+    }
+
+    /// Open composers take over what `change` does to their drafts.
+    pub fn change_drafts(
+        &self,
+        account_id: i64,
+        change: impl FnOnce(&Connection) -> rusqlite::Result<()>,
+    ) -> rusqlite::Result<()> {
+        let mut composers = self.lock();
+        let ours = composers.values_mut();
+        let mut ours: Vec<_> = ours.filter(|o| o.account_id == account_id).collect();
+        for open in &mut ours {
+            open.save(&self.session);
+        }
+        let mut db = self.session.db.lock();
+        let db = db.transaction()?;
+        change(&db)?;
+        for open in ours {
+            let draft = drafts::load(&db, account_id, &open.target.place(open.self_id))?;
+            let shown = open.draft().and(open.also.clone());
+            if draft.body() != shown.body() {
+                open.text = draft.text;
+                // others are still on their way
+                let is_done =
+                    |f: &Attached| matches!(f.attachment.state, AttachmentState::Done { .. });
+                open.files.retain(|file| !is_done(file));
+                open.files
+                    .extend(draft.files.into_iter().map(Attached::from));
+                open.also = Draft::default();
+                open.revision += 1;
+            }
+        }
+        db.commit()
     }
 
     /// `None`: the account is not connected any more.
@@ -551,9 +676,14 @@ impl Composers {
                 let db = db.transaction()?;
                 let draft = drafts::load(&db, account_id, from)?;
                 let waiting = drafts::load(&db, account_id, &to)?;
-                drafts::delete(&db, account_id, from)?;
-                let both = draft.clone().and(waiting.clone());
-                drafts::save(&db, account_id, 0, target, &both, now())?;
+                let key = drafts::key(from);
+                if waiting.is_empty() {
+                    drafts::rename(&db, account_id, &key, target)?;
+                } else {
+                    drafts::delete(&db, account_id, &key)?;
+                    let both = draft.clone().and(waiting.clone());
+                    drafts::save(&db, account_id, 0, target, &both, now())?;
+                }
                 db.commit()?;
                 Ok::<_, rusqlite::Error>((draft, waiting))
             })();
@@ -568,6 +698,7 @@ impl Composers {
                 }
                 Err(e) => tracing::error!("cannot move a draft: {e}"),
             }
+            self.session.drafts_changed.send_replace(());
         }
         for open in here {
             open.target = target.clone();
@@ -585,11 +716,7 @@ impl Open {
         if !std::mem::take(&mut self.changed) {
             return;
         }
-        let draft = Draft {
-            text: self.text.clone(),
-            files: self.done().collect(),
-        };
-        let draft = draft.and(self.also.clone());
+        let draft = self.draft().and(self.also.clone());
         let db = session.db.lock();
         let result = drafts::save(
             &db,
@@ -603,6 +730,7 @@ impl Open {
             // the next change tries again
             tracing::error!("cannot save a draft: {e}");
         }
+        session.drafts_changed.send_replace(());
     }
 
     fn done(&self) -> impl Iterator<Item = File> {
@@ -625,17 +753,12 @@ impl Open {
         }
     }
 
-    /// The text, then a link for each file.
-    fn body(&self) -> String {
-        let text = self.text.trim_end().trim_start_matches('\n');
-        let links = self.done().map(|File { name, url }| {
-            // these would end the link early
-            let name = name.replace(['[', ']', '\n', '\r'], "");
-            format!("[{name}]({url})")
-        });
-        let lines = [text.to_owned()].into_iter().chain(links);
-        let lines: Vec<_> = lines.filter(|line| !line.is_empty()).collect();
-        lines.join("\n")
+    /// Without files that the server does not have.
+    fn draft(&self) -> Draft {
+        Draft {
+            text: self.text.clone(),
+            files: self.done().collect(),
+        }
     }
 
     fn blocked(&self, live: Option<&LiveData>) -> Option<Blocked> {
@@ -656,7 +779,7 @@ impl Open {
         if has(|state| matches!(state, AttachmentState::Failed(_))) {
             return Some(Blocked::UploadFailed);
         }
-        let body = self.body();
+        let body = self.draft().body();
         if body.is_empty() {
             return Some(Blocked::Empty);
         }
@@ -746,6 +869,8 @@ impl Open {
             attachments: files.collect(),
             can_copy_to_channel,
             names,
+            revision: self.revision,
+            can_schedule: !matches!(self.target, TimelineTarget::NewThread { .. }),
             blocked,
         };
         if self.sent.as_ref() != Some(&state) {

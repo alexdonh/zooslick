@@ -559,9 +559,6 @@ fn change([alice, bob, _]: &[Person<'_>; 3], old: &Old, on: bool, f: &mut Vec<St
         let message = message.expect("something unread");
         let star = json!({"messages": [message], "op": "add", "flag": "starred"});
         bob.send(f, "POST", "messages/flags", star);
-        let draft = json!([{"type": "stream", "to": [general.stream_id], "topic": "Store Test",
-            "content": "store test"}]);
-        bob.send(f, "POST", "drafts", json!({"drafts": draft}));
         let scheduled = json!({"type": "direct", "to": [bob.store.user_id],
             "content": "store test", "scheduled_delivery_timestamp": later});
         bob.send(f, "POST", "scheduled_messages", scheduled);
@@ -570,9 +567,6 @@ fn change([alice, bob, _]: &[Person<'_>; 3], old: &Old, on: bool, f: &mut Vec<St
         bob.send(f, "POST", "reminders", reminder);
     } else {
         let is_ours = |text: &str| text.contains("store test");
-        for (id, _) in store.drafts.iter().filter(|(_, d)| is_ours(&d.content)) {
-            bob.send(f, "DELETE", &format!("drafts/{id}"), json!({}));
-        }
         for (id, _) in store.scheduled.iter().filter(|(_, m)| is_ours(&m.content)) {
             bob.send(f, "DELETE", &format!("scheduled_messages/{id}"), json!({}));
         }

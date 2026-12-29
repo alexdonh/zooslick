@@ -75,6 +75,18 @@ pub enum TimelineTarget {
 }
 
 impl TimelineTarget {
+    /// `None` for a new thread, which a message alone does not describe.
+    pub(crate) fn of(place: Conversation) -> Option<Self> {
+        match place {
+            Conversation::Topic(channel_id, topic) => Some(Self::Topic {
+                channel_id,
+                topic: topic.name,
+            }),
+            Conversation::Dm(user_ids) => Some(Self::Dm { user_ids }),
+            Conversation::NewThread(_) => None,
+        }
+    }
+
     pub(crate) fn place(&self, self_id: u64) -> Conversation {
         match self {
             Self::Topic { channel_id, topic } => Conversation::topic(*channel_id, &**topic),
