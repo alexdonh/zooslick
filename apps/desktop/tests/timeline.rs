@@ -378,6 +378,31 @@ fn live_actions_from_the_window(cx: &mut TestAppContext) {
     assert_eq!(row.reactions[0].name, "octopus");
     assert!(!is_there(cx, window, "emoji-picker"));
 
+    // only an active window means that someone looks
+    let reply = core.composer(bob.id, to(alice.user_id)).unwrap();
+    reply.edit("an answer");
+    assert!(reply.send().unwrap());
+    let answer = last(cx, "answer", &|row| row.id > id).id;
+    wait(cx, window, "answer here", has(("message", answer)));
+    let is_unread = move |window: &mut Window| {
+        let message = window.find(("message", answer));
+        message.label().unwrap().ends_with(", unread")
+    };
+    std::thread::sleep(std::time::Duration::from_millis(800));
+    cx.run_until_parked();
+    assert!(act(cx, window, |window, _| is_unread(window)));
+    act(cx, window, |window, _| window.activate_window());
+    wait(cx, window, "end of unread", move |window, _| {
+        !is_unread(window)
+    });
+    runtime
+        .block_on(core.delete_message(bob.id, answer))
+        .unwrap();
+    // or the message moves away from under the mouse
+    wait(cx, window, "end of the answer", move |window, _| {
+        window.try_find(("message", answer)).is_none()
+    });
+
     let menu = |cx: &mut TestAppContext, entry: &str| {
         act(cx, window, |window, cx| window.hover(("message", id), cx));
         act(cx, window, |window, cx| window.click(("more", id), cx));
