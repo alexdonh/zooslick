@@ -6,6 +6,7 @@ use gpui_kit::{
     component::{Theme, ThemeRegistry},
     *,
 };
+use zoolip_core::content::CodeStyle;
 
 const THEMES: &str = include_str!("../assets/themes.json");
 const FONTS: [&[u8]; 5] = [
@@ -43,4 +44,90 @@ pub fn badge() -> Hsla {
 pub fn mention(cx: &App) -> Hsla {
     let dark = Theme::global(cx).mode.is_dark();
     rgb(if dark { 0x4A3F1A } else { 0xFCF4DA }).into()
+}
+
+/// Colours in the content of messages: of the text, and behind it where there are two.
+pub(crate) struct ContentColors {
+    is_dark: bool,
+    pub link: Hsla,
+    pub mention: (Hsla, Hsla),
+    pub search_hit: (Hsla, Hsla),
+    pub alert_word: (Hsla, Hsla),
+    pub code_background: Hsla,
+}
+
+impl ContentColors {
+    pub(crate) fn new(is_dark: bool) -> Self {
+        let color = |light, dark| rgb(if is_dark { dark } else { light }).into();
+        Self {
+            is_dark,
+            link: color(0x1264A3, 0x1D9BD1),
+            mention: (color(0x0B4C8C, 0x7CC8F0), color(0xE3F0F9, 0x1B3A4B)),
+            search_hit: (color(0x1D1C1D, 0x1D1C1D), color(0xFFE27A, 0xE8C547)),
+            alert_word: (color(0x1D1C1D, 0xF3E3B0), color(0xFCE9B0, 0x4A3F1A)),
+            code_background: color(0xF4F4F4, 0x222529),
+        }
+    }
+
+    /// On `code_background`.
+    pub(crate) fn code(&self, style: CodeStyle) -> Hsla {
+        let (light, dark) = match style {
+            CodeStyle::Plain | CodeStyle::Name => (0x1D1C1D, 0xD1D2D3),
+            CodeStyle::Operator => (0x4A494A, 0xB8B9BA),
+            CodeStyle::Keyword => (0x7A3E9D, 0xC99BEA),
+            CodeStyle::Function => (0x0B5CAD, 0x79B8F2),
+            CodeStyle::Type => (0x8A4B00, 0xE0B169),
+            CodeStyle::String | CodeStyle::Inserted => (0x176B3A, 0x8CC98F),
+            CodeStyle::Number => (0xA3340B, 0xF0A37A),
+            CodeStyle::Comment => (0x5F6368, 0x9A9DA1),
+            CodeStyle::Deleted | CodeStyle::Error => (0xB3123C, 0xF08A9B),
+        };
+        rgb(if self.is_dark { dark } else { light }).into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::prelude::v1::test; // not the one of gpui_kit
+
+    use super::*;
+
+    /// As WCAG 2 defines it.
+    fn contrast(a: Hsla, b: Hsla) -> f32 {
+        let luminance = |color: Hsla| {
+            let color = color.to_rgb();
+            let part = |c: f32| match c <= 0.04045 {
+                true => c / 12.92,
+                false => ((c + 0.055) / 1.055).powf(2.4),
+            };
+            0.2126 * part(color.r) + 0.7152 * part(color.g) + 0.0722 * part(color.b)
+        };
+        let (a, b) = (luminance(a) + 0.05, luminance(b) + 0.05);
+        a.max(b) / a.min(b)
+    }
+
+    #[test]
+    fn content_is_readable() {
+        use CodeStyle::*;
+        let styles = [
+            Plain, Keyword, Name, Function, Type, String, Number, Comment, Operator, Inserted,
+            Deleted, Error,
+        ];
+        for is_dark in [false, true] {
+            let colors = ContentColors::new(is_dark);
+            let page = rgb(if is_dark { 0x1A1D21 } else { 0xFFFFFF }).into();
+            let code = styles.map(|style| (colors.code(style), colors.code_background));
+            let others = [
+                (colors.link, page),
+                (colors.link, colors.code_background),
+                colors.mention,
+                colors.search_hit,
+                colors.alert_word,
+            ];
+            for (text, behind) in code.into_iter().chain(others) {
+                let contrast = contrast(text, behind);
+                assert!(contrast >= 4.5, "{contrast} for {text:?} on {behind:?}");
+            }
+        }
+    }
 }

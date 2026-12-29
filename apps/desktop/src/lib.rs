@@ -2,6 +2,8 @@
 
 mod account_view;
 pub mod accounts;
+pub mod content;
+pub mod gallery;
 mod icons;
 mod keys;
 pub mod login;
@@ -59,6 +61,10 @@ pub fn run() {
 }
 
 fn start() -> std::result::Result<(), Box<dyn std::error::Error>> {
+    if std::env::args().any(|arg| arg == "--gallery") {
+        gallery::run();
+        return Ok(());
+    }
     let dir = data_dir()?;
     let links: Vec<_> = std::env::args()
         .filter(|arg| arg.starts_with("zulip:"))

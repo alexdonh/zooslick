@@ -6,7 +6,7 @@ use gpui_kit::{assets::Assets, *};
 
 pub use gpui_kit::assets::IconName;
 
-gpui_kit::assets::icon_assets!(Extra, [Hash, Lock]);
+gpui_kit::assets::icon_assets!(Extra, [Hash, Lock, Play]);
 
 pub struct Icons;
 
