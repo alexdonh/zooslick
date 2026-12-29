@@ -9865,9 +9865,12 @@ dependencies = [
 name = "zoolip-desktop"
 version = "0.1.0"
 dependencies = [
+ "async-channel",
  "dirs 6.0.0",
+ "getrandom 0.4.4",
  "gpui-kit",
  "serde_json",
+ "tokio",
  "tracing",
  "tracing-subscriber",
  "zoolip-core",

@@ -12,7 +12,9 @@ name=${1:?usage: shot.sh name < commands}
 shots=$PWD/target/shots
 export ZOOLIP_DATA_DIR=${ZOOLIP_DATA_DIR:-$shots/data}
 export GPUI_KIT_DRIVER_SIZE=${GPUI_KIT_DRIVER_SIZE:-1280x820}
-mkdir -p "$shots"
+export ZOOLIP_DEV_KEYS=${ZOOLIP_DEV_KEYS:-$ZOOLIP_DATA_DIR}
+export ZOOLIP_DEV_CA=${ZOOLIP_DEV_CA:-$PWD/dev/zulip/certs/ca.crt}
+mkdir -p "$shots" "$ZOOLIP_DATA_DIR"
 
 cargo build -q -p zoolip-desktop --features driver
 {

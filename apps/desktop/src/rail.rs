@@ -1,0 +1,160 @@
+//! One icon for each organization.
+
+use gpui_kit::{
+    component::{
+        ActiveTheme, Icon, IconName,
+        menu::{ContextMenuExt, PopupMenuItem},
+        tooltip::Tooltip,
+        v_flex,
+    },
+    prelude::*,
+    *,
+};
+use zoolip_core::vm::AccountRow;
+
+use crate::{accounts::Accounts, theme};
+
+pub struct Rail {
+    accounts: Entity<Accounts>,
+    _changes: Subscription,
+}
+
+impl Rail {
+    pub fn new(cx: &mut Context<Self>) -> Self {
+        let accounts = Accounts::global(cx);
+        let changes = cx.observe(&accounts, |_, _, cx| cx.notify());
+        Self {
+            accounts,
+            _changes: changes,
+        }
+    }
+
+    fn organization(&self, row: &AccountRow, active: bool, cx: &App) -> impl IntoElement {
+        let id = row.id;
+        let theme = cx.theme();
+        let name = SharedString::from(row.name.clone());
+        let label = match row.badge {
+            0 => name.clone(),
+            n => format!("{name}, {n} unread").into(),
+        };
+        let (show, menu) = (self.accounts.clone(), self.accounts.clone());
+        button(("account", id as u64).into(), label, name, cx)
+            .when(active, |b| b.border_color(theme.sidebar_accent_foreground))
+            .bg(theme.sidebar_accent)
+            .text_color(theme.sidebar_accent_foreground)
+            .font_weight(FontWeight::BOLD)
+            .child(initial(&row.name))
+            .when(row.badge > 0, |b| {
+                b.child(badge(row.badge).absolute().top(px(-6.)).right(px(-8.)))
+            })
+            .when(row.badge == 0 && row.has_unread, |b| {
+                let dot = div().absolute().top(px(-3.)).right(px(-3.)).size(px(9.));
+                b.child(dot.rounded_full().bg(theme.sidebar_accent_foreground))
+            })
+            .on_click(move |_, _, cx| show.update(cx, |accounts, cx| accounts.activate(id, cx)))
+            .context_menu(move |popup, _, _| {
+                let accounts = menu.clone();
+                popup.item(PopupMenuItem::new("Sign out").on_click(move |_, _, cx| {
+                    accounts.update(cx, |accounts, cx| accounts.sign_out(id, cx));
+                }))
+            })
+    }
+}
+
+fn initial(name: &str) -> String {
+    let first = name.trim().chars().next();
+    first.unwrap_or('?').to_uppercase().collect()
+}
+
+/// The number of messages that ask for attention.
+pub fn badge(count: u32) -> Div {
+    let text = if count > 99 {
+        "99+".into()
+    } else {
+        count.to_string()
+    };
+    div()
+        .flex_none()
+        .min_w(px(18.))
+        .h(px(18.))
+        .px(px(5.))
+        .rounded_full()
+        .bg(theme::badge())
+        .text_color(white())
+        .text_size(px(12.))
+        .line_height(px(18.))
+        .text_center()
+        .font_weight(FontWeight::BOLD)
+        .child(text)
+}
+
+fn button(
+    id: ElementId,
+    label: SharedString,
+    tooltip: SharedString,
+    cx: &App,
+) -> impl StatefulInteractiveElement + ParentElement + Styled + IntoElement + use<> {
+    let theme = cx.theme();
+    let ring = theme.ring;
+    div()
+        .id(id)
+        .test_support()
+        .role(Role::Button)
+        .aria_label(label)
+        .tab_index(0)
+        .relative()
+        .size(px(36.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(8.))
+        .border_2()
+        .border_color(transparent_black())
+        .cursor_pointer()
+        .focus_visible(|style| style.border_color(ring))
+        .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+}
+
+impl Render for Rail {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let accounts = self.accounts.read(cx);
+        let active = accounts
+            .active()
+            .filter(|_| !accounts.adding)
+            .map(|row| row.id);
+        let rows: Vec<_> = accounts
+            .rows
+            .iter()
+            .map(|row| self.organization(row, Some(row.id) == active, cx))
+            .collect();
+        let theme = cx.theme();
+        v_flex()
+            .id("rail")
+            .w(px(64.))
+            .h_full()
+            .flex_none()
+            .overflow_y_scroll()
+            .items_center()
+            .gap_3()
+            .py_3()
+            .bg(theme.sidebar)
+            .children(rows)
+            .child(
+                button(
+                    "add-account".into(),
+                    "Add organization".into(),
+                    "Add organization".into(),
+                    cx,
+                )
+                .text_color(theme.sidebar_foreground)
+                .hover(|style| style.bg(theme.sidebar_accent))
+                .child(Icon::new(IconName::Plus))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.accounts.update(cx, |accounts, cx| {
+                        accounts.adding = true;
+                        cx.notify();
+                    });
+                })),
+            )
+    }
+}

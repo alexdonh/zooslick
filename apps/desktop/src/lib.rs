@@ -1,18 +1,28 @@
 //! Zoolip for macOS, Windows and Linux. Draws what `zoolip-core` prepares.
 
+pub mod accounts;
+mod keys;
+pub mod login;
+mod rail;
+mod single_instance;
 pub mod theme;
 mod window_bounds;
 pub mod workspace;
 
 use std::{path::PathBuf, sync::Arc};
 
+use async_channel::Receiver;
 use gpui_kit::{
-    component::TitleBar,
-    component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo},
+    component::{
+        TitleBar,
+        input::{Copy, Cut, Paste, Redo, SelectAll, Undo},
+    },
     *,
 };
-use zoolip_core::{Core, Result, SecretStore};
+use zoolip_core::Core;
 
+use accounts::{Accounts, GlobalAccounts};
+use keys::Keys;
 use workspace::Workspace;
 
 actions!(
@@ -20,41 +30,118 @@ actions!(
     [Quit, Hide, HideOthers, ShowAll, CloseWindow, Minimize, Zoom]
 );
 
-/// The core, for every view.
-pub struct AppCore(pub Arc<Core>);
+struct GlobalCore(Arc<Core>);
 
-impl Global for AppCore {}
+impl Global for GlobalCore {}
+
+fn core(cx: &App) -> Arc<Core> {
+    cx.global::<GlobalCore>().0.clone()
+}
+
+/// For what the person did not ask for and cannot help with.
+fn log_error<T>(result: zoolip_core::Result<T>) {
+    if let Err(e) = result {
+        tracing::error!("{e}");
+    }
+}
 
 pub fn run() {
     tracing_subscriber::fmt()
         .with_max_level(tracing::Level::WARN)
         .init();
-    let core = match open_core() {
-        Ok(core) => Arc::new(core),
-        Err(e) => {
-            eprintln!("Zoolip cannot open its data: {e}");
-            std::process::exit(1);
-        }
-    };
+    if let Err(e) = start() {
+        eprintln!("Zoolip cannot start: {e}");
+        std::process::exit(1);
+    }
+}
+
+fn start() -> std::result::Result<(), Box<dyn std::error::Error>> {
+    let dir = data_dir()?;
+    let links: Vec<_> = std::env::args()
+        .filter(|arg| arg.starts_with("zulip:"))
+        .collect();
+    let (opened, openings) = async_channel::unbounded();
+    if !single_instance::claim(&dir, &links, opened.clone())? {
+        return Ok(());
+    }
+    if !links.is_empty() {
+        opened.try_send(links)?;
+    }
+    let (keys, changes) = Keys::new();
+    let keys = Arc::new(keys);
+    let core = Arc::new(Core::new(&dir.join("zoolip.db"), keys.clone())?);
+
     let app = gpui_kit::application().with_assets(gpui_kit::assets::Assets);
     // macOS keeps an app running without windows; a click on its Dock icon brings one back
-    app.on_reopen(|cx| {
-        if cx.windows().is_empty() {
-            open_window(cx);
-        }
+    app.on_reopen(show_window);
+    app.on_open_urls(move |links| {
+        let _ = opened.try_send(links);
     });
     app.run(move |cx| {
-        init(core, cx);
-        open_window(cx);
-        cx.activate(true);
+        init(core.clone(), cx);
+        show_window(cx);
+        cx.spawn(async move |cx| {
+            // before links, or a new sign-in could be connected twice
+            connect_all(&keys, &core, cx).await;
+            follow_openings(openings, cx).await;
+        })
+        .detach();
+        cx.spawn(async move |cx| save_keys(changes, cx).await)
+            .detach();
     });
+    Ok(())
+}
+
+async fn connect_all(keys: &Keys, core: &Core, cx: &mut AsyncApp) {
+    if let Err(e) = keys::load(keys, core, cx).await {
+        tracing::error!("cannot read the keys: {e}");
+    }
+    cx.update(|cx| {
+        Accounts::global(cx).update(cx, |accounts, cx| match core.accounts() {
+            Ok(saved) => saved.iter().for_each(|a| accounts.connect(a.id, cx)),
+            Err(e) => tracing::error!("cannot read the accounts: {e}"),
+        });
+    });
+}
+
+async fn save_keys(changes: Receiver<keys::Change>, cx: &mut AsyncApp) {
+    while let Ok(change) = changes.recv().await {
+        let Err(e) = keys::save(change, cx).await else {
+            continue;
+        };
+        tracing::error!("cannot change the key storage: {e}");
+        cx.update(|cx| {
+            Accounts::global(cx).update(cx, |accounts, cx| {
+                let text = "The system's key storage refused a change. \
+                    You may have to sign in again after a restart.";
+                accounts.notice = Some(text.into());
+                cx.notify();
+            });
+        });
+    }
+}
+
+/// Links for us, or just another start of the app.
+async fn follow_openings(openings: Receiver<Vec<String>>, cx: &mut AsyncApp) {
+    while let Ok(links) = openings.recv().await {
+        cx.update(|cx| {
+            show_window(cx);
+            cx.activate(true);
+            let accounts = Accounts::global(cx);
+            for link in links {
+                accounts.update(cx, |accounts, cx| accounts.open_link(&link, cx));
+            }
+        });
+    }
 }
 
 /// Everything the views need before the first window opens.
 pub fn init(core: Arc<Core>, cx: &mut App) {
     gpui_kit::init(cx);
     theme::init(cx);
-    cx.set_global(AppCore(core));
+    cx.set_global(GlobalCore(core));
+    let accounts = cx.new(Accounts::new);
+    cx.set_global(GlobalAccounts(accounts));
     init_menus(cx);
 }
 
@@ -68,29 +155,13 @@ fn data_dir() -> std::io::Result<PathBuf> {
     Ok(dir)
 }
 
-fn open_core() -> std::result::Result<Core, Box<dyn std::error::Error>> {
-    let database = data_dir()?.join("zoolip.db");
-    Ok(Core::new(&database, Arc::new(NoSecrets))?)
-}
-
-// replaced by the system's key storage in P4.3
-struct NoSecrets;
-
-impl SecretStore for NoSecrets {
-    fn get(&self, _: String) -> Result<Option<Vec<u8>>> {
-        Ok(None)
+/// Opens the window, or brings it to the front.
+fn show_window(cx: &mut App) {
+    if let Some(window) = cx.windows().first() {
+        let _ = window.update(cx, |_, window, _| window.activate_window());
+        return;
     }
-    fn set(&self, _: String, _: Vec<u8>) -> Result<()> {
-        Err(zoolip_core::Error::Secret("not supported yet".into()))
-    }
-    fn delete(&self, _: String) -> Result<()> {
-        Ok(())
-    }
-}
-
-fn open_window(cx: &mut App) {
-    let core = cx.global::<AppCore>().0.clone();
-    let (window_bounds, display_id) = window_bounds::restore(&core, cx);
+    let (window_bounds, display_id) = window_bounds::restore(&core(cx), cx);
     let options = WindowOptions {
         window_bounds: Some(window_bounds),
         display_id,
@@ -103,6 +174,7 @@ fn open_window(cx: &mut App) {
         cx.new(|cx| Workspace::new(window, cx))
     })
     .detach_and_log_err(cx);
+    cx.activate(true);
 }
 
 fn init_menus(cx: &mut App) {
