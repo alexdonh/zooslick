@@ -3,14 +3,14 @@ mod common;
 use std::prelude::v1::test; // not the one of gpui_kit
 use std::{sync::Arc, time::Duration};
 
-use common::{act, has, is_live, open, start, wait};
+use common::{act, has, is_live, open, open_workspace, start, wait};
 use gpui_kit::{test::TestWindowExt, *};
 use zoolip_core::{
     Core,
     content::plain_text,
     vm::{self, MessageRow, Row, TimelineStart, TimelineTarget},
 };
-use zoolip_desktop::composer::Composer;
+use zoolip_desktop::{accounts::Accounts, composer::Composer};
 
 /// One pixel.
 const PNG: &[u8] = &[
@@ -143,7 +143,13 @@ fn live_writing(cx: &mut TestAppContext) {
             window.dispatch_event(PlatformInput::FileDrop(event), cx);
         });
     }
-    // one more, pasted
+    // one more with the button, and a pasted one
+    act(cx, window, |window, cx| {
+        window.within("composer").click("attach", cx)
+    });
+    let picked = file.clone();
+    cx.simulate_path_prompt_response(move |_| Some(vec![picked]));
+    cx.run_until_parked();
     act(cx, window, |window, cx| {
         let image = Image::from_bytes(ImageFormat::Png, PNG.to_vec());
         cx.write_to_clipboard(ClipboardItem::new_image(&image));
@@ -155,7 +161,7 @@ fn live_writing(cx: &mut TestAppContext) {
         let labels = all.iter().filter_map(|e| e.label().map(str::to_owned));
         let labels = labels.collect::<Vec<_>>();
         attachments = labels.iter().filter(|l| l.starts_with("Remove ")).count();
-        attachments == 2 && !labels.iter().any(|l| l.ends_with('%'))
+        attachments == 3 && !labels.iter().any(|l| l.ends_with('%'))
     });
     press(cx, window, "enter");
     assert_eq!(value(cx, &view), "", "sent");
@@ -253,4 +259,32 @@ fn live_drafts_and_keys(cx: &mut TestAppContext) {
     press(cx, window, "backspace");
     press(cx, window, "secondary-enter");
     assert_eq!(value(cx, &view), "", "nothing to send, and no new line");
+}
+
+#[gpui_kit::test]
+fn live_a_refused_message_can_be_edited(cx: &mut TestAppContext) {
+    if !is_live() {
+        return;
+    }
+    let core = start(cx);
+    let [alice, _] = sign_in(&core);
+    let (window, _) = open_workspace(cx);
+    cx.update(|cx| Accounts::global(cx).update(cx, |all, cx| all.signed_in(&alice, cx)));
+    // Alice's notes to herself
+    let row = ElementId::Name("dm-[]".into());
+    wait(cx, window, "sidebar", has(row.clone()));
+    act(cx, window, |window, cx| window.click(row, cx));
+    wait(cx, window, "composer", has("composer"));
+    // the server takes no zero bytes
+    let to_self = TimelineTarget::Dm { user_ids: vec![] };
+    let id = core.send_message(alice.id, to_self, "refused\0".into());
+    let discard = ("discard", id.unwrap() as u64);
+    wait(cx, window, "refusal", has(discard));
+    act(cx, window, |window, cx| window.click(discard, cx));
+    wait(cx, window, "text", |window, _| {
+        let all = window.within("composer").elements();
+        all.iter()
+            .any(|e| e.value().is_some_and(|text| text.starts_with("refused")))
+    });
+    assert!(!act(cx, window, has(discard)));
 }

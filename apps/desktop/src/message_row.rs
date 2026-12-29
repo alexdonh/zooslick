@@ -364,7 +364,9 @@ impl TimelineView {
             };
             let discard = cx.listener(move |_, _: &ClickEvent, _, cx| {
                 match core(cx).discard_message(account, id) {
-                    Ok(text) => cx.emit(TimelineEvent::Discarded(text.unwrap_or_default())),
+                    Ok(Some(text)) => cx.emit(TimelineEvent::Discarded(text)),
+                    // sent or gone meanwhile
+                    Ok(None) => {}
                     Err(e) => Accounts::notify(&e, cx),
                 }
             });
