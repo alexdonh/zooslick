@@ -8,6 +8,7 @@ mod secret;
 mod session;
 mod store;
 mod sync;
+mod thread;
 pub mod vm;
 
 use std::{path::Path, sync::Arc};

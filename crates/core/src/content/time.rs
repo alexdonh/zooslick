@@ -10,6 +10,11 @@ pub fn local_clock(seconds: i64) -> String {
     format(seconds, &Local, "%-I:%M %p")
 }
 
+/// Such as `Dec 28 17:33`, for names.
+pub(crate) fn local_short(seconds: i64) -> String {
+    format(seconds, &Local, "%b %-d %H:%M")
+}
+
 /// `Today`, `Yesterday`, or a date with the year if it is another one.
 pub fn local_day(seconds: i64) -> String {
     day(seconds, Local::now().timestamp(), &Local)

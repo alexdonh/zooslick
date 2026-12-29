@@ -24,6 +24,7 @@ serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
+unicode-segmentation.workspace = true
 url.workspace = true
 zoolip-api.workspace = true
 
