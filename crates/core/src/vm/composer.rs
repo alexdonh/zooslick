@@ -52,6 +52,9 @@ pub struct ComposerState {
     pub attachments: Vec<Attachment>,
     /// This is a thread, and its channel takes replies too.
     pub can_copy_to_channel: bool,
+    /// How many people, channels and emoji are known. Call [`Composer::complete`] again when
+    /// it changes: they can come after the text.
+    pub names: usize,
     /// Why the message cannot be sent now.
     pub blocked: Option<Blocked>,
 }
@@ -728,11 +731,20 @@ impl Open {
             (Some(store), _) => self.can_copy_to_channel(store),
             (None, sent) => sent.as_ref().is_some_and(|sent| sent.can_copy_to_channel),
         };
+        let names = match (store, &self.sent) {
+            (Some(store), _) => {
+                let emoji = live.map_or(0, |live| live.emoji.code_to_names.len());
+                let custom = store.realm.emoji.len();
+                store.users.by_id.len() + store.channels.by_id.len() + emoji + custom
+            }
+            (None, sent) => sent.as_ref().map_or(0, |sent| sent.names),
+        };
         let files = self.files.iter().map(|file| file.attachment.clone());
         let state = ComposerState {
             target: self.target.clone(),
             attachments: files.collect(),
             can_copy_to_channel,
+            names,
             blocked,
         };
         if self.sent.as_ref() != Some(&state) {

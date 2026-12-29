@@ -128,7 +128,12 @@ impl Composer {
                 _updates: cx.spawn(async move |this, cx| {
                     while let Ok(state) = updates.recv().await {
                         let update = |this: &mut Self, cx: &mut Context<Self>| {
+                            let old = this.state.as_ref();
+                            let has_new_names = old.is_some_and(|old| old.names != state.names);
                             this.state = Some(state);
+                            if has_new_names && this.completions.is_none() {
+                                this.look_up(cx);
+                            }
                             cx.notify();
                         };
                         if this.update(cx, update).is_err() {
@@ -211,9 +216,14 @@ impl Composer {
     fn complete(&mut self, cx: &mut Context<Self>) {
         let now = self.cursor(cx);
         let has_selection = !self.input.read(cx).selected_range().is_empty();
-        if now == self.completed && !has_selection {
-            return;
+        if now != self.completed || has_selection {
+            self.look_up(cx);
         }
+    }
+
+    fn look_up(&mut self, cx: &mut Context<Self>) {
+        let now = self.cursor(cx);
+        let has_selection = !self.input.read(cx).selected_range().is_empty();
         let found = match has_selection {
             true => None,
             false => self.composer.complete(&now.0, now.1),

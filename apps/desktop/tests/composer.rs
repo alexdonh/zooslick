@@ -194,6 +194,24 @@ fn live_writing(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn live_completions_wait_for_names(cx: &mut TestAppContext) {
+    if !is_live() {
+        return;
+    }
+    let core = start(cx);
+    let [alice, bob] = sign_in(&core);
+    core.disconnect(alice.id);
+    let to_bob = TimelineTarget::Dm {
+        user_ids: vec![bob.user_id],
+    };
+    let (window, _) = open_composer(cx, alice.id, to_bob);
+    input(cx, window, "hi @car");
+    assert!(!act(cx, window, has("completions")));
+    core.connect(alice.id).unwrap();
+    wait(cx, window, "completions", has("completions"));
+}
+
+#[gpui_kit::test]
 fn live_drafts_and_keys(cx: &mut TestAppContext) {
     if !is_live() {
         return;
