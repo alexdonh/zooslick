@@ -22,6 +22,7 @@ use tokio::{
 };
 use zoolip_api::{Client, Error, EventData, TopicsPolicy};
 
+pub(crate) use self::complete::quality;
 use self::{complete::Context, typing::Typed};
 pub use self::{
     complete::{Completion, CompletionKind, Completions},

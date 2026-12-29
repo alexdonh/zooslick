@@ -254,7 +254,7 @@ fn for_browser(url: &str) -> Result<String> {
     }
 }
 
-fn title(store: &Store, realm: &Url, target: &TimelineTarget) -> Title {
+pub(super) fn title(store: &Store, realm: &Url, target: &TimelineTarget) -> Title {
     let name = |id: &u64| person(store, realm, *id, "Unknown", None).0;
     match target {
         TimelineTarget::Topic { channel_id, topic } => {

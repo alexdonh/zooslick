@@ -32,6 +32,9 @@ pub enum Error {
     EmojiNameTaken,
     #[error("only administrators may replace this emoji")]
     BuiltInEmoji,
+    /// A filter in a search that cannot be used, in words for the person.
+    #[error("{0}")]
+    Search(String),
     #[error("not a link for the browser")]
     UnsafeLink,
     /// A login link arrived although nobody is signing in, or it was used already.
@@ -78,6 +81,7 @@ impl Error {
             }
             Self::Database(_) | Self::Migration(_) => "Zoolip cannot save its data.",
             Self::Secret(_) => "The system's key storage refused to save the sign-in.",
+            Self::Search(text) => text,
             Self::NoAccount => "This account was removed.",
             Self::NotConnected => "Not connected.",
             Self::UnknownEmoji => "This emoji is not available here.",

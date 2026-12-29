@@ -136,7 +136,7 @@ fn query(before: &str) -> Option<(usize, Query<'_>)> {
 }
 
 /// 0 is best. Both have to be folded. `None` if it does not match.
-fn quality(name: &str, query: &str) -> Option<u8> {
+pub(crate) fn quality(name: &str, query: &str) -> Option<u8> {
     if name == query.trim_end() {
         return Some(0);
     }

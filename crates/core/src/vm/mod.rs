@@ -5,6 +5,7 @@ pub(crate) mod composer;
 pub(crate) mod diff;
 pub(crate) mod emoji;
 mod message;
+mod search;
 pub(crate) mod sidebar;
 mod switcher;
 pub(crate) mod threads;
@@ -20,6 +21,7 @@ pub use composer::{
 pub use diff::{ListDiff, apply};
 pub use emoji::{EmojiCategory, EmojiSection};
 pub use message::{Opening, Title};
+pub use search::{SearchHit, SearchPage, SearchQuery};
 pub use sidebar::{ChannelRow, DmRow, Section, SidebarKey, SidebarRow, next_place};
 pub use switcher::SwitcherRow;
 pub use threads::{
