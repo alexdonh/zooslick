@@ -18,6 +18,7 @@ use crate::{
     accounts::Accounts,
     composer::{Composer, ComposerEvent},
     core, log_error,
+    search::{SearchEvent, SearchView},
     sidebar::{Sidebar, SidebarEvent},
     thread_pane::{ThreadEvent, ThreadPane},
     threads_view::{OpenThread, ThreadsView},
@@ -35,8 +36,8 @@ pub struct AccountView {
     sidebar_width: Pixels,
     thread: Option<(Entity<ThreadPane>, Subscription)>,
     thread_width: Pixels,
-    /// In place of a conversation.
-    threads: Option<(Entity<ThreadsView>, Subscription)>,
+    /// In place of a conversation, which stays behind it.
+    instead: Option<Instead>,
     /// Of what is open.
     parts: Option<Parts>,
     /// What was open, for the way back and forward again.
@@ -50,6 +51,13 @@ pub struct AccountView {
 enum Place {
     Conversation(TimelineTarget),
     Threads,
+    /// With what it found.
+    Search(Entity<SearchView>),
+}
+
+enum Instead {
+    Threads(Entity<ThreadsView>, #[expect(dead_code)] Subscription),
+    Search(Entity<SearchView>, #[expect(dead_code)] Subscription),
 }
 
 struct Parts {
@@ -73,7 +81,7 @@ impl AccountView {
                 sidebar_width,
                 thread: None,
                 thread_width: px(0.),
-                threads: None,
+                instead: None,
                 parts: None,
                 history: vec![],
                 at: 0,
@@ -112,7 +120,7 @@ impl AccountView {
         let current = self.parts.as_ref().map(|parts| parts.timeline.read(cx));
         let is_open = current.is_some_and(|view| *view.target() == target);
         if is_open && start == TimelineStart::FirstUnread {
-            match self.threads.take() {
+            match self.instead.take() {
                 Some(_) => self.close_thread(window, cx),
                 None => self.focus_main(window, cx),
             }
@@ -135,7 +143,7 @@ impl AccountView {
             Ok(parts) => {
                 self.parts = Some(parts);
                 self.thread = None;
-                self.threads = None;
+                self.instead = None;
             }
             Err(e) => Accounts::notify(&e, cx),
         }
@@ -146,7 +154,7 @@ impl AccountView {
         self.remember(Place::Threads);
         self.sidebar
             .update(cx, |sidebar, cx| sidebar.show_threads(cx));
-        if self.threads.is_some() {
+        if let Some(Instead::Threads(..)) = self.instead {
             return;
         }
         match ThreadsView::open(self.id, ThreadScope::Followed, cx) {
@@ -156,11 +164,49 @@ impl AccountView {
                     let OpenThread(target) = event;
                     this.open_thread(target.clone(), window, cx);
                 });
-                self.threads = Some((view, events));
+                self.instead = Some(Instead::Threads(view, events));
                 self.thread = None;
             }
             Err(e) => Accounts::notify(&e, cx),
         }
+        cx.notify();
+    }
+
+    /// In the open conversation, or everywhere.
+    pub fn search(&mut self, here: bool, window: &mut Window, cx: &mut Context<Self>) {
+        // a list of threads has many places
+        let open = self.parts.as_ref().filter(|_| {
+            let is_threads = matches!(self.instead, Some(Instead::Threads(..)));
+            here && !is_threads
+        });
+        let scope = open.map(|parts| parts.timeline.read(cx).target().clone());
+        if let Some(Instead::Search(view, _)) = &self.instead {
+            return view.update(cx, |view, cx| view.search_in(scope, window, cx));
+        }
+        let view = cx.new(|cx| SearchView::new(self.id, scope, window, cx));
+        self.show_search(view, window, cx);
+    }
+
+    fn show_search(
+        &mut self,
+        view: Entity<SearchView>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.remember(Place::Search(view.clone()));
+        self.sidebar.update(cx, |sidebar, cx| sidebar.show_none(cx));
+        view.focus_handle(cx).focus(window, cx);
+        let events = cx.subscribe_in(&view, window, |this, _, event, window, cx| match event {
+            SearchEvent::Open(target, start) => this.open(target.clone(), *start, window, cx),
+            SearchEvent::Close => {
+                this.instead = None;
+                this.focus_main(window, cx);
+                this.travel(true, window, cx);
+                cx.notify();
+            }
+        });
+        self.instead = Some(Instead::Search(view, events));
+        self.thread = None;
         cx.notify();
     }
 
@@ -172,8 +218,8 @@ impl AccountView {
         cx: &mut Context<Self>,
     ) {
         match event {
-            // it can be behind the threads
-            TimelineEvent::Moved(target) if self.threads.is_none() => {
+            // it can be behind something else
+            TimelineEvent::Moved(target) if self.instead.is_none() => {
                 if let Some(place) = self.history.get_mut(self.at) {
                     *place = Place::Conversation(target.clone());
                 }
@@ -233,13 +279,13 @@ impl AccountView {
             let threads = parts.timeline.read(cx).threads.as_ref();
             (parts, threads.map(|(view, _)| view))
         });
-        let threads = self.threads.as_ref().map(|(view, _)| view);
-        if let Some(threads) = threads.or(parts.and_then(|(_, threads)| threads)) {
-            threads.focus_handle(cx)
-        } else if let Some((parts, _)) = parts {
-            parts.composer.focus_handle(cx)
-        } else {
-            self.sidebar.focus_handle(cx)
+        match (&self.instead, parts) {
+            (Some(Instead::Search(view, _)), _) => view.focus_handle(cx),
+            (Some(Instead::Threads(view, _)), _) | (None, Some((_, Some(view)))) => {
+                view.focus_handle(cx)
+            }
+            (None, Some((parts, None))) => parts.composer.focus_handle(cx),
+            (None, None) => self.sidebar.focus_handle(cx),
         }
     }
 
@@ -266,6 +312,7 @@ impl AccountView {
                 self.open(target, TimelineStart::FirstUnread, window, cx);
             }
             Place::Threads => self.open_threads(window, cx),
+            Place::Search(view) => self.show_search(view, window, cx),
         }
     }
 
@@ -282,9 +329,9 @@ impl AccountView {
         }
     }
 
-    /// What is open, but not a list of threads, which has many conversations.
+    /// What is open, but not a list, which has many conversations.
     pub fn mark_read(&self, cx: &mut Context<Self>) {
-        let parts = self.parts.as_ref().filter(|_| self.threads.is_none());
+        let parts = self.parts.as_ref().filter(|_| self.instead.is_none());
         let Some(parts) = parts else {
             return;
         };
@@ -360,12 +407,13 @@ impl Render for AccountView {
             true => (thread, None),
             false => (None, thread),
         };
+        let list = self.instead.as_ref().map(|instead| match instead {
+            Instead::Threads(view, _) => view.clone().into_any_element(),
+            Instead::Search(view, _) => view.clone().into_any_element(),
+        });
+        let instead = instead.map(IntoElement::into_any_element).or(list);
         let content = match &self.parts {
             _ if instead.is_some() => div().size_full().children(instead).into_any_element(),
-            _ if self.threads.is_some() => div()
-                .size_full()
-                .children(self.threads.as_ref().map(|(view, _)| view.clone()))
-                .into_any_element(),
             Some(parts) => v_flex()
                 .size_full()
                 .child(div().flex_1().min_h_0().child(parts.timeline.clone()))

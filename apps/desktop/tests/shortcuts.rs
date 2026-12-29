@@ -9,7 +9,7 @@ use tokio::runtime::Runtime;
 use zoolip_core::{
     Account, Core,
     content::plain_text,
-    vm::{self, Row, TimelineStart, TimelineTarget},
+    vm::{self, Row, SearchQuery, TimelineStart, TimelineTarget},
 };
 use zoolip_desktop::accounts::Accounts;
 
@@ -383,5 +383,160 @@ fn live_marking_and_editing(cx: &mut TestAppContext) {
         });
         let deleted = core.delete_message(alice.id, id.unwrap());
         runtime.block_on(deleted).unwrap();
+    }
+}
+
+#[gpui_kit::test]
+fn live_searching(cx: &mut TestAppContext) {
+    if !is_live() {
+        return;
+    }
+    let core: Arc<Core> = start(cx);
+    let runtime = Runtime::new().unwrap();
+    let (alice, dave) = (
+        sign_in(&core, &runtime, "alice"),
+        sign_in(&core, &runtime, "dave"),
+    );
+    core.connect(alice.id).unwrap();
+    let find = |account: i64, text: &str| {
+        let query = SearchQuery {
+            text: text.into(),
+            scope: None,
+        };
+        let page = runtime.block_on(core.search(account, &query, None));
+        page.map(|page| page.hits).unwrap_or_default()
+    };
+    // unread in a thread, which opening the channel does not change
+    let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos();
+    let topic = format!("unread {now}");
+    let composer = core.composer(
+        alice.id,
+        TimelineTarget::Topic {
+            channel_id: QUIET,
+            topic: topic.clone(),
+        },
+    );
+    let composer = composer.unwrap();
+    composer.edit("For Dave");
+    assert!(composer.send(false).unwrap());
+
+    let (window, _) = open_workspace(cx);
+    cx.simulate_window_resize(window, size(px(1280.), px(820.)));
+    show(cx, window, &dave);
+    let quiet = "inherit-policy";
+    let is_quiet_unread = |cx: &mut TestAppContext| {
+        let (labels, _) = sidebar(cx, window);
+        labels.iter().any(|l| name(l) == quiet && is_unread(l))
+    };
+    wait(cx, window, "message", |_, _| {
+        find(dave.id, "in:inherit-policy from:alice")
+            .iter()
+            .any(|hit| hit.place.topic.as_ref() == Some(&topic))
+    });
+    act(cx, window, |window, cx| {
+        window.click(("channel", QUIET), cx)
+    });
+    wait(cx, window, "composer", has("composer"));
+
+    // this channel, from the text field
+    let scope = |cx: &mut TestAppContext| {
+        act(cx, window, |window, _| {
+            let scope = window.try_find("search-scope")?;
+            Some(scope.label()?.to_string())
+        })
+    };
+    press(cx, window, "secondary-f");
+    assert!(act(cx, window, has("search")));
+    assert_eq!(scope(cx).unwrap(), "Only in #inherit-policy");
+    assert_eq!(sidebar(cx, window).1, None);
+    input(cx, window, "meeting");
+    press(cx, window, "enter");
+    let expected = find(dave.id, "meeting in:#inherit-policy");
+    let (first, second) = (expected[0].message_id, expected[1].message_id);
+    wait(cx, window, "hits", has(("hit", second)));
+    let label = act(cx, window, |window, _| {
+        window.find(("hit", first)).label().unwrap().to_string()
+    });
+    assert!(label.contains(" in inherit-policy, "), "{label}");
+
+    // the keyboard opens the message in its place, and Back leads to the same list
+    press(cx, window, "down");
+    press(cx, window, "down");
+    press(cx, window, "enter");
+    assert!(!act(cx, window, has("search")));
+    wait(cx, window, "message in place", has(("message", second)));
+    assert_open(cx, window, quiet);
+    press(cx, window, "secondary-[");
+    assert!(act(cx, window, has(("hit", second))));
+
+    // Escape closes the search and does nothing else
+    press(cx, window, "escape");
+    assert!(!act(cx, window, has("search")));
+    assert_open(cx, window, quiet);
+    assert!(is_quiet_unread(cx));
+    input(cx, window, "typed");
+    assert_eq!(written(cx, window), "typed", "the focus is back");
+    press(cx, window, "secondary-a");
+    press(cx, window, "backspace");
+
+    // everywhere, and a mistake is told
+    press(cx, window, "secondary-g");
+    assert_eq!(scope(cx), None);
+    input(cx, window, "from:zoe");
+    press(cx, window, "enter");
+    wait(cx, window, "problem", |window, _| {
+        let problem = window.try_find("search-problem");
+        let text = problem.and_then(|problem| Some(problem.label()?.to_string()));
+        text.is_some_and(|text| text.contains("nobody called “zoe”"))
+    });
+    // each search starts at the top of its list
+    let with_links = "italic gone has:link";
+    for text in ["deploy", with_links] {
+        press(cx, window, "secondary-a");
+        input(cx, window, text);
+        press(cx, window, "enter");
+        let hits = find(dave.id, text);
+        assert!(hits.len() >= 15, "{text}");
+        wait(cx, window, "top", has(("hit", hits[0].message_id)));
+        press(cx, window, "down");
+    }
+    // a link in a message does not open the message
+    let with_link = find(dave.id, with_links)[0].message_id;
+    act(cx, window, |window, cx| {
+        window.within(("hit", with_link)).click("spot-0-0", cx)
+    });
+    for _ in 0..500 {
+        if cx.opened_url().is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        cx.run_until_parked();
+    }
+    assert_eq!(cx.opened_url().unwrap(), "https://zulip.com/");
+    assert!(act(cx, window, has("search")));
+    press(cx, window, "secondary-g"); // back in the text field
+    press(cx, window, "secondary-a");
+    input(cx, window, "from:bob has:image has:reaction in:general");
+    press(cx, window, "enter");
+    let picture = find(dave.id, "from:bob has:image has:reaction in:general")[0].message_id;
+    wait(cx, window, "picture", has(("hit", picture)));
+    act(cx, window, |window, cx| window.click(("hit", picture), cx));
+    assert!(!act(cx, window, has("search")));
+    wait(cx, window, "picture in place", has(("message", picture)));
+    assert_open(cx, window, "general");
+
+    // both keys also work inside the search
+    press(cx, window, "secondary-g");
+    assert_eq!(scope(cx), None);
+    press(cx, window, "secondary-f");
+    assert_eq!(scope(cx).unwrap(), "Only in #general");
+    press(cx, window, "secondary-g");
+    assert_eq!(scope(cx), None);
+
+    for hit in find(alice.id, "in:inherit-policy from:me after:yesterday") {
+        if hit.place.topic.as_ref() == Some(&topic) {
+            let delete = core.delete_message(alice.id, hit.message_id);
+            runtime.block_on(delete).unwrap();
+        }
     }
 }

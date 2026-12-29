@@ -494,7 +494,7 @@ fn editor(editing: &Editing, cx: &Context<TimelineView>) -> Div {
         )
 }
 
-fn avatar(account: i64, name: &str, url: &str, cx: &App) -> Div {
+pub(crate) fn avatar(account: i64, name: &str, url: &str, cx: &App) -> Div {
     let initial = name.chars().take(1).collect::<String>().to_uppercase();
     let initial = div()
         .size_full()
@@ -551,7 +551,7 @@ fn header(name: &str, timestamp: i64, id: u64, cx: &App) -> Div {
 }
 
 /// `/me waves` reads as "Bob waves".
-fn with_name(name: &str, content: &[Block]) -> Vec<Block> {
+pub(crate) fn with_name(name: &str, content: &[Block]) -> Vec<Block> {
     let name = Inline::Bold(vec![Inline::Text {
         text: format!("{name} "),
         mark: None,

@@ -9,6 +9,8 @@ actions!(
     zoolip,
     [
         QuickSwitcher,
+        SearchHere,
+        SearchEverywhere,
         PreviousPlace,
         NextPlace,
         PreviousUnread,
@@ -56,6 +58,18 @@ pub(crate) const SHORTCUTS: &[(&str, &[Shortcut])] = &[
         "Go to",
         &[
             shortcut!("Quick switcher", ["secondary-k"], EVERYWHERE, QuickSwitcher),
+            shortcut!(
+                "Search this conversation",
+                ["secondary-f"],
+                EVERYWHERE,
+                SearchHere
+            ),
+            shortcut!(
+                "Search everywhere",
+                ["secondary-g"],
+                EVERYWHERE,
+                SearchEverywhere
+            ),
             shortcut!(
                 "Previous conversation",
                 ["alt-up"],

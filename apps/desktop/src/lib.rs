@@ -16,6 +16,7 @@ pub mod lightbox;
 pub mod login;
 mod message_row;
 mod rail;
+mod search;
 mod shortcuts_window;
 pub mod sidebar;
 mod single_instance;
@@ -179,6 +180,7 @@ pub fn init(core: Arc<Core>, cx: &mut App) {
     threads_view::init(cx);
     composer::init(cx);
     switcher::init(cx);
+    search::init(cx);
     init_menus(cx);
 }
 
@@ -260,6 +262,8 @@ fn init_menus(cx: &mut App) {
         ]),
         Menu::new("Go").items([
             MenuItem::action("Quick Switcher", keymap::QuickSwitcher),
+            MenuItem::action("Search This Conversation", keymap::SearchHere),
+            MenuItem::action("Search Everywhere", keymap::SearchEverywhere),
             MenuItem::separator(),
             MenuItem::action("Back", keymap::Back),
             MenuItem::action("Forward", keymap::Forward),

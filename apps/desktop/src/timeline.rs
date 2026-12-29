@@ -6,7 +6,7 @@ use async_channel::Receiver;
 use gpui_kit::{
     component::{
         ActiveTheme, Icon, Sizable, WindowExt,
-        button::{Button, ButtonVariant},
+        button::{Button, ButtonVariant, ButtonVariants},
         h_flex,
         input::{InputEvent, TextareaState},
         scroll::ScrollableElement,
@@ -32,6 +32,7 @@ use crate::{
     emoji_picker::{EmojiPicker, PickerEvent, watch_emoji},
     icons::IconName,
     key,
+    keymap::SearchHere,
     lightbox::{Lightbox, LightboxEvent},
     threads_view::ThreadsView,
 };
@@ -686,13 +687,13 @@ impl TimelineView {
         cx: &mut Context<Self>,
     ) {
         match event {
-            ContentEvent::OpenLink(url) => self.open_link(url, cx),
+            ContentEvent::OpenLink(url) => self.follow(url, cx),
             ContentEvent::OpenImage(image) => {
                 let account = Some(self.account);
                 let lightbox = cx.new(|cx| Lightbox::new(account, image, window, cx));
                 let events = cx.subscribe(&lightbox, |this, _, event, cx| {
                     match event {
-                        LightboxEvent::OpenLink(url) => this.open_link(url.clone(), cx),
+                        LightboxEvent::OpenLink(url) => this.follow(url.clone(), cx),
                         LightboxEvent::Close => this.lightbox = None,
                     }
                     cx.notify();
@@ -708,20 +709,8 @@ impl TimelineView {
         cx.notify();
     }
 
-    fn open_link(&self, url: String, cx: &mut Context<Self>) {
-        let (core, account) = (core(cx), self.account);
-        cx.spawn(async move |this, cx| {
-            let opening = core.open_link(account, url).await;
-            let _ = this.update(cx, |_, cx| match opening {
-                Ok(Opening::Browser(url)) => cx.open_url(&url),
-                Ok(Opening::Timeline { target, near }) => {
-                    let start = near.map_or(TimelineStart::FirstUnread, TimelineStart::Message);
-                    cx.emit(TimelineEvent::Open(target, start));
-                }
-                Err(e) => Accounts::notify(&e, cx),
-            });
-        })
-        .detach();
+    fn follow(&self, url: String, cx: &mut Context<Self>) {
+        open_link(self.account, url, TimelineEvent::Open, cx);
     }
 
     fn row(&self, index: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -826,14 +815,23 @@ impl TimelineView {
                     .truncate()
                     .child(name),
             )
-            .children(topic.map(|topic| {
+            .child(
                 div()
                     .flex_1()
                     .min_w_0()
                     .truncate()
                     .text_color(theme.muted_foreground)
-                    .child(topic)
-            }))
+                    .children(topic),
+            )
+            .child(
+                Button::new("search-here")
+                    .ghost()
+                    .small()
+                    .icon(IconName::Search)
+                    .accessibility_label("Search this conversation")
+                    .tooltip("Search this conversation")
+                    .on_click(|_, window, cx| window.dispatch_action(Box::new(SearchHere), cx)),
+            )
     }
 
     /// Always there, so that the messages do not move when someone types.
@@ -857,6 +855,28 @@ impl TimelineView {
             .text_color(cx.theme().muted_foreground)
             .child(text)
     }
+}
+
+/// In the browser, or with an event for the conversation it leads to.
+pub(crate) fn open_link<V: EventEmitter<E>, E: 'static>(
+    account: i64,
+    url: String,
+    event: fn(TimelineTarget, TimelineStart) -> E,
+    cx: &mut Context<V>,
+) {
+    let core = core(cx);
+    cx.spawn(async move |this, cx| {
+        let opening = core.open_link(account, url).await;
+        let _ = this.update(cx, |_, cx| match opening {
+            Ok(Opening::Browser(url)) => cx.open_url(&url),
+            Ok(Opening::Timeline { target, near }) => {
+                let start = near.map_or(TimelineStart::FirstUnread, TimelineStart::Message);
+                cx.emit(event(target, start));
+            }
+            Err(e) => Accounts::notify(&e, cx),
+        });
+    })
+    .detach();
 }
 
 /// Loads only when the person asks.

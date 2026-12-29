@@ -89,6 +89,12 @@ impl Sidebar {
         cx.notify();
     }
 
+    /// What is open has no row.
+    pub fn show_none(&mut self, cx: &mut Context<Self>) {
+        self.open = None;
+        cx.notify();
+    }
+
     pub fn show_threads(&mut self, cx: &mut Context<Self>) {
         self.cursor = Some(SidebarKey::Threads);
         self.open = Some(SidebarKey::Threads);

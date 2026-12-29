@@ -207,6 +207,12 @@ impl Render for Workspace {
             .key_context("Workspace")
             .on_action(cx.listener(Self::show_switcher))
             .on_action(cx.listener(Self::show_account))
+            .on_action(cx.listener(|this, _: &SearchHere, window, cx| {
+                this.with_view(cx, |view, cx| view.search(true, window, cx));
+            }))
+            .on_action(cx.listener(|this, _: &SearchEverywhere, window, cx| {
+                this.with_view(cx, |view, cx| view.search(false, window, cx));
+            }))
             .on_action(cx.listener(|this, _: &PreviousPlace, window, cx| {
                 this.with_view(cx, |view, cx| view.step(false, false, window, cx));
             }))
