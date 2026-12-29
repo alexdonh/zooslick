@@ -258,6 +258,14 @@ fn shows_and_hides(cx: &mut TestAppContext) {
     assert!(is_there(cx, window, ("more", 2u64)));
     assert!(!is_there(cx, window, ("more", 1u64)));
 
+    // which stay while something is open from them, wherever the mouse goes
+    act(cx, window, |window, cx| window.click(("react", 2u64), cx));
+    assert!(is_there(cx, window, "emoji-picker"));
+    act(cx, window, |window, cx| window.hover(("message", 0u64), cx));
+    assert!(is_there(cx, window, "emoji-picker"));
+    act(cx, window, |window, cx| window.press("escape", cx));
+    assert!(!is_there(cx, window, "emoji-picker"));
+
     let typing = |cx: &mut TestAppContext, names: &[&str]| {
         let names = names.iter().map(|name| name.to_string()).collect();
         s.typing.try_send(names).unwrap();
@@ -360,6 +368,15 @@ fn live_actions_from_the_window(cx: &mut TestAppContext) {
     last(cx, "end of the reaction", &|row| {
         row.id == id && row.reactions.is_empty()
     });
+
+    act(cx, window, |window, cx| window.click(("react", id), cx));
+    act(cx, window, |window, cx| window.input("octopus", cx));
+    act(cx, window, |window, cx| window.press("enter", cx));
+    let row = last(cx, "reaction from the picker", &|row| {
+        row.id == id && !row.reactions.is_empty()
+    });
+    assert_eq!(row.reactions[0].name, "octopus");
+    assert!(!is_there(cx, window, "emoji-picker"));
 
     let menu = |cx: &mut TestAppContext, entry: &str| {
         act(cx, window, |window, cx| window.hover(("message", id), cx));

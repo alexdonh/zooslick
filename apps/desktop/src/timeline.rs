@@ -20,7 +20,7 @@ use zoolip_core::{
     Core, Result,
     content::local_day,
     vm::{
-        self, Allowed, ListDiff, Opening, Row, Timeline, TimelineStart, TimelineTarget,
+        self, Allowed, Completion, ListDiff, Opening, Row, Timeline, TimelineStart, TimelineTarget,
         TimelineUpdate,
     },
 };
@@ -38,6 +38,7 @@ use crate::{
 actions!(timeline, [Previous, Next, PageUp, PageDown, Newest]);
 
 const CONTEXT: &str = "Timeline";
+const QUICK_REACTIONS: u32 = 3;
 /// Drawn ahead, so that older messages are asked for before the end is in view.
 const OVERDRAW: Pixels = px(800.);
 /// What stays in view above a message that the timeline opens at.
@@ -82,6 +83,8 @@ pub struct TimelineView {
     /// The message with an open menu.
     pub(crate) menu: Option<u64>,
     pub(crate) picker: Option<Picker>,
+    /// Emoji to react with in one click.
+    pub(crate) quick: Vec<Completion>,
     pub(crate) editing: Option<Editing>,
     pub(crate) open_spoilers: HashSet<SharedString>,
     /// Messages of muted people that are shown anyway.
@@ -156,12 +159,21 @@ impl TimelineView {
                 }
             }
         });
+        let list = ListState::new(0, ListAlignment::Bottom, OVERDRAW);
+        // a popup goes with its message, which may no longer be drawn
+        let this = cx.weak_entity();
+        list.set_scroll_handler(move |_, _, cx| {
+            let this = this.clone();
+            cx.defer(move |cx| {
+                let _ = this.update(cx, |this, _| this.close_popups());
+            });
+        });
         Self {
             account,
             target,
             timeline: None,
             rows: vec![],
-            list: ListState::new(0, ListAlignment::Bottom, OVERDRAW),
+            list,
             start: Some(start),
             to_newest: false,
             has_moved: false,
@@ -170,6 +182,7 @@ impl TimelineView {
             active: None,
             menu: None,
             picker: None,
+            quick: vec![],
             editing: None,
             open_spoilers: HashSet::new(),
             revealed: HashSet::new(),
@@ -211,6 +224,12 @@ impl TimelineView {
             }
         }
         vm::apply(&mut self.rows, update.diffs);
+        if self
+            .with_buttons()
+            .is_some_and(|id| self.index(id).is_none())
+        {
+            self.close_popups();
+        }
         if update.target != self.target {
             self.target = update.target.clone();
             cx.emit(TimelineEvent::Moved(update.target));
@@ -232,6 +251,17 @@ impl TimelineView {
         }
         self.has_moved = true;
         cx.notify();
+    }
+
+    /// The message that shows its buttons. An open menu keeps the mouse away from it.
+    pub(crate) fn with_buttons(&self) -> Option<u64> {
+        let picker = self.picker.as_ref().map(|picker| picker.message_id);
+        self.menu.or(picker).or(self.active)
+    }
+
+    fn close_popups(&mut self) {
+        self.menu = None;
+        self.picker = None;
     }
 
     /// The first message in view, and how far it is above the top edge; `None` at the end, where
@@ -407,6 +437,11 @@ impl TimelineView {
             this.picker = None;
             window.focus(&this.focus, cx);
             cx.notify();
+        });
+        // after the popover took the focus for itself
+        let focus = view.focus_handle(cx);
+        cx.defer_in(window, move |_, window, cx| {
+            window.defer(cx, move |window, cx| window.focus(&focus, cx));
         });
         self.picker = Some(Picker {
             message_id,
@@ -761,6 +796,11 @@ impl Render for TimelineView {
         if std::mem::take(&mut self.has_moved) {
             // runs after this frame
             cx.defer_in(window, |this, _, cx| this.drawn(cx));
+        }
+        // the names of the emoji come a little after the messages
+        if self.quick.is_empty() && self.with_buttons().is_some() {
+            let popular = core(cx).find_emoji(self.account, "", QUICK_REACTIONS);
+            self.quick = popular.unwrap_or_default();
         }
         let is_at_end =
             self.is_at_end() && !matches!(self.rows.last(), Some(Row::LoadNewer { .. }));

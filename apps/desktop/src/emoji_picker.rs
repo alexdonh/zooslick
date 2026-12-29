@@ -55,7 +55,7 @@ impl EmojiPicker {
     fn search(&mut self, cx: &mut Context<Self>) {
         let query = self.input.read(cx).value();
         self.found = core(cx)
-            .find_emoji(self.account, query.trim())
+            .find_emoji(self.account, query.trim(), u32::MAX)
             .unwrap_or_default();
         self.selected = 0;
         self.scroll.scroll_to_item(0, ScrollStrategy::Nearest);

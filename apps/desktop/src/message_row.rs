@@ -33,7 +33,6 @@ use crate::{
 };
 
 const AVATAR: Pixels = px(36.);
-const QUICK_REACTIONS: usize = 3;
 
 impl TimelineView {
     pub(crate) fn message(
@@ -44,7 +43,7 @@ impl TimelineView {
     ) -> AnyElement {
         let id = row.id;
         let theme = cx.theme();
-        let is_active = self.menu.or(self.active) == Some(id);
+        let is_active = self.with_buttons() == Some(id);
         let is_hidden = row.sender_muted && !self.revealed.contains(&id);
         let editing = self.editing.as_ref().filter(|e| e.message_id == id);
 
@@ -90,8 +89,6 @@ impl TimelineView {
             .aria_label(label(row, is_hidden))
             .on_hover(cx.listener(move |this, hovered, _, cx| {
                 if *hovered {
-                    // a menu that is still open would keep the mouse away
-                    this.menu = None;
                     this.active = Some(id);
                 } else if this.active == Some(id) {
                     this.active = None;
@@ -230,8 +227,7 @@ impl TimelineView {
     fn toolbar(&self, row: &MessageRow, cx: &Context<Self>) -> Div {
         let (id, starred) = (row.id, row.starred);
         let theme = cx.theme();
-        let popular = core(cx).find_emoji(self.account, "").unwrap_or_default();
-        let quick = popular.into_iter().take(QUICK_REACTIONS).enumerate();
+        let quick = self.quick.iter().cloned().enumerate();
         let quick = quick.filter_map(|(i, found)| {
             let CompletionKind::Emoji { name, emoji, .. } = found.kind else {
                 return None;
@@ -289,15 +285,12 @@ impl TimelineView {
                 true => this.show_picker(id, window, cx),
                 false => {
                     this.picker = None;
-                    this.menu = None;
                     cx.notify();
                 }
             }))
             .trigger(trigger);
         match view {
-            Some(view) => popover
-                .track_focus(&view.focus_handle(cx))
-                .content(move |_, _, _| view.clone()),
+            Some(view) => popover.content(move |_, _, _| view.clone()),
             None => popover,
         }
     }
@@ -317,7 +310,11 @@ impl TimelineView {
                 let item = |label: &'static str, act: Act| {
                     let this = this.clone();
                     PopupMenuItem::new(label).on_click(move |_, window, cx| {
-                        this.update(cx, |this, cx| act(this, id, window, cx));
+                        this.update(cx, |this, cx| {
+                            // the button may go before it can say that its menu is closed
+                            this.menu = None;
+                            act(this, id, window, cx);
+                        });
                     })
                 };
                 menu.when(allowed.edit, |menu| {
