@@ -21,7 +21,20 @@ pub(crate) struct StyledRuns {
     pub styles: Vec<(Range<usize>, HighlightStyle)>,
     pub monospace: Vec<Range<usize>>,
     pub spots: Vec<Spot>,
+    pub emoji: Vec<Emoji>,
 }
+
+/// A picture in the text, over a character of about its width that is not visible.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Emoji {
+    pub range: Range<usize>,
+    pub url: String,
+    /// What it is when copied, such as `:zulip:`.
+    pub text: String,
+}
+
+/// Not a space, which could hang over the end of a line.
+const EMOJI: &str = "—";
 
 /// Text that does something under the pointer.
 #[derive(Clone, Debug, PartialEq)]
@@ -31,9 +44,15 @@ pub(crate) struct Spot {
     pub url: Option<String>,
 }
 
-pub(crate) fn flatten(content: &[Inline], colors: &ContentColors) -> Vec<Piece> {
+/// Without pictures, emoji are their names.
+pub(crate) fn flatten(
+    content: &[Inline],
+    colors: &ContentColors,
+    has_pictures: bool,
+) -> Vec<Piece> {
     let mut flattener = Flattener {
         colors,
+        has_pictures,
         pieces: vec![],
         runs: StyledRuns::default(),
     };
@@ -108,6 +127,7 @@ struct Look {
 
 struct Flattener<'a> {
     colors: &'a ContentColors,
+    has_pictures: bool,
     pieces: Vec<Piece>,
     runs: StyledRuns,
 }
@@ -159,7 +179,17 @@ impl Flattener<'_> {
                 self.push(text, look);
             }
             Inline::UnicodeEmoji { emoji, .. } => self.push(emoji, look),
-            // the picture comes with the image loader (P4.6)
+            Inline::CustomEmoji { url, text } if self.has_pictures => {
+                let start = self.runs.text.len();
+                look.style.color = Some(transparent_black());
+                look.style.strikethrough = None;
+                self.push(EMOJI, look);
+                self.runs.emoji.push(Emoji {
+                    range: start..self.runs.text.len(),
+                    url: url.clone(),
+                    text: text.clone(),
+                });
+            }
             Inline::CustomEmoji { text, .. } => self.push(text, look),
             Inline::InlineImage(image) => {
                 self.finish_text();
@@ -219,7 +249,7 @@ mod tests {
     }
 
     fn only(content: &[Inline]) -> StyledRuns {
-        let mut pieces = flatten(content, &ContentColors::new(false));
+        let mut pieces = flatten(content, &ContentColors::new(false), true);
         assert_eq!(pieces.len(), 1);
         match pieces.remove(0) {
             Piece::Text(runs) => runs,
@@ -284,7 +314,7 @@ mod tests {
             url: "https://a.example/".into(),
             content: vec![text("one"), image, text("two")],
         };
-        let pieces = flatten(&[text("see "), link], &ContentColors::new(true));
+        let pieces = flatten(&[text("see "), link], &ContentColors::new(true), true);
         let [Piece::Text(before), Piece::Image(_), Piece::Text(after)] = &pieces[..] else {
             panic!("{pieces:?}")
         };

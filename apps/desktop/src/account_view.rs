@@ -33,7 +33,7 @@ impl AccountView {
         let updates = core.sidebar(id)?;
         let width = core.setting(SIDEBAR_WIDTH)?.and_then(|w| w.parse().ok());
         Ok(cx.new(|cx| {
-            let sidebar = cx.new(|cx| Sidebar::new(updates, cx));
+            let sidebar = cx.new(|cx| Sidebar::new(id, updates, cx));
             Self {
                 id,
                 _subscriptions: vec![cx.subscribe(&sidebar, Self::sidebar_event)],

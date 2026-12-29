@@ -12,7 +12,7 @@ use gpui_kit::{
 };
 use zoolip_core::vm::AccountRow;
 
-use crate::{accounts::Accounts, theme};
+use crate::{accounts::Accounts, image_loader::Picture, theme};
 
 pub struct Rail {
     accounts: Entity<Accounts>,
@@ -43,7 +43,11 @@ impl Rail {
             .bg(theme.sidebar_accent)
             .text_color(theme.sidebar_accent_foreground)
             .font_weight(FontWeight::BOLD)
-            .child(initial(&row.name))
+            .child(
+                Picture::new(id, row.icon_url.clone())
+                    .round(px(6.))
+                    .fallback(div().child(initial(&row.name))),
+            )
             .on_click(move |_, _, cx| show.update(cx, |accounts, cx| accounts.activate(id, cx)))
             .context_menu(move |popup, _, _| {
                 let accounts = menu.clone();

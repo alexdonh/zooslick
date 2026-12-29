@@ -5,7 +5,9 @@ pub mod accounts;
 pub mod content;
 pub mod gallery;
 mod icons;
+pub mod image_loader;
 mod keys;
+pub mod lightbox;
 pub mod login;
 mod rail;
 pub mod sidebar;
@@ -14,7 +16,10 @@ pub mod theme;
 mod window_bounds;
 pub mod workspace;
 
-use std::{path::PathBuf, sync::Arc};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use async_channel::Receiver;
 use gpui_kit::{
@@ -78,7 +83,8 @@ fn start() -> std::result::Result<(), Box<dyn std::error::Error>> {
     }
     let (keys, changes) = Keys::new();
     let keys = Arc::new(keys);
-    let core = Arc::new(Core::new(&dir.join("zoolip.db"), keys.clone())?);
+    let core = Core::new(&dir.join("zoolip.db"), keys.clone())?;
+    let core = Arc::new(core.with_image_cache(image_dir(&dir)));
 
     let app = gpui_kit::application().with_assets(icons::Icons);
     // macOS keeps an app running without windows; a click on its Dock icon brings one back
@@ -163,6 +169,14 @@ fn data_dir() -> std::io::Result<PathBuf> {
         .ok_or_else(|| std::io::Error::other("no folder for app data"))?;
     std::fs::create_dir_all(&dir)?;
     Ok(dir)
+}
+
+/// Where the system may delete, and no backup looks.
+fn image_dir(data: &Path) -> PathBuf {
+    match dirs::cache_dir() {
+        Some(dir) if std::env::var_os("ZOOLIP_DATA_DIR").is_none() => dir.join("Zoolip/images"),
+        _ => data.join("images"),
+    }
 }
 
 /// Opens the window, or brings it to the front.

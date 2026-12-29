@@ -2,7 +2,7 @@ mod common;
 
 use std::prelude::v1::test; // not the one of gpui_kit
 
-use common::{act, open, start};
+use common::{act, has, open, start};
 use gpui_kit::{
     base::TextSelection,
     test::{TestEventExt, TestWindowExt},
@@ -99,4 +99,24 @@ fn scroll_to(cx: &mut TestAppContext, window: AnyWindowHandle, id: &'static str)
         let delta = ScrollDelta::Pixels(point(px(0.), -distance));
         window.scroll("gallery", delta, cx);
     });
+}
+
+#[gpui_kit::test]
+fn images_open_and_close(cx: &mut TestAppContext) {
+    start(cx);
+    let (window, _) = open(cx, Gallery::new);
+    let is_open = |cx: &mut TestAppContext| act(cx, window, has("lightbox"));
+    scroll_to(cx, window, "images/0/1");
+    act(cx, window, |window, cx| window.click("images/0/1", cx));
+    let label = act(cx, window, |window, _| {
+        window.find("lightbox").label().unwrap().to_string()
+    });
+    assert_eq!(label, "a tall one");
+    act(cx, window, |window, cx| window.press("escape", cx));
+    assert!(!is_open(cx));
+    // the focus went back to the image
+    act(cx, window, |window, cx| window.press("enter", cx));
+    assert!(is_open(cx));
+    act(cx, window, |window, cx| window.click("close-image", cx));
+    assert!(!is_open(cx));
 }

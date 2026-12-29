@@ -12,12 +12,13 @@ use gpui_kit::{
 };
 use zoolip_core::content::{Align, Block, CodeSpan, Image, Inline, TableRow};
 
-use crate::{icons::IconName, theme::ContentColors};
+use crate::{icons::IconName, image_loader::Picture, theme::ContentColors};
 use flatten::{Piece, StyledRuns, flatten};
 use text::RichText;
 
 pub enum ContentEvent {
     OpenLink(String),
+    OpenImage(Image),
     /// Pass its key in `open_spoilers` from now on, or no longer.
     ToggleSpoiler(SharedString),
 }
@@ -27,16 +28,18 @@ pub type Handler = Rc<dyn Fn(ContentEvent, &mut Window, &mut App)>;
 /// The largest size of a picture in a message.
 const PICTURE: Size<f32> = size(360., 270.);
 
-/// `id` has to be unique in the window. Opened spoilers are kept by the caller, because a list
+/// `id` has to be unique in the window. Pictures come from the server of `account`. Opened spoilers are kept by the caller, because a list
 /// forgets what is in its rows while they are out of view.
 pub fn message_content(
     id: impl Into<SharedString>,
     blocks: &[Block],
+    account: Option<i64>,
     open_spoilers: &HashSet<SharedString>,
     handler: Handler,
     cx: &App,
 ) -> Div {
     let drawing = Drawing {
+        account,
         open_spoilers,
         handler,
         colors: ContentColors::new(cx.theme().mode.is_dark()),
@@ -49,6 +52,7 @@ pub fn message_content(
 }
 
 struct Drawing<'a> {
+    account: Option<i64>,
     open_spoilers: &'a HashSet<SharedString>,
     handler: Handler,
     colors: ContentColors,
@@ -124,24 +128,64 @@ impl Drawing<'_> {
                 .flex_wrap()
                 .items_start()
                 .gap_2()
-                .children(images.iter().map(|image| self.picture(image)))
+                .children(
+                    images
+                        .iter()
+                        .enumerate()
+                        .map(|(i, image)| self.picture(format!("{path}/{i}"), image)),
+                )
                 .into_any_element(),
             Block::Video { url } => {
                 let name = url.rsplit('/').next().unwrap_or(url);
                 self.link_card(path, url, self.video_box().child(name.to_owned()))
             }
-            Block::VideoLink { url, .. } => {
-                self.link_card(path, url, self.video_box().child(url.clone()))
+            Block::VideoLink { url, preview } => {
+                let play = Icon::new(IconName::Play).large().text_color(white());
+                let picture = self.account.map(|id| Picture::new(id, preview.clone()));
+                let card = v_flex()
+                    .w(px(PICTURE.width))
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(theme.border)
+                    .bg(theme.muted)
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .relative()
+                            .w_full()
+                            .h(px(PICTURE.width * 9. / 16.))
+                            .children(picture)
+                            .child(
+                                h_flex().absolute().inset_0().justify_center().child(
+                                    div()
+                                        .p_3()
+                                        .rounded_full()
+                                        .bg(black().opacity(0.6))
+                                        .child(play),
+                                ),
+                            ),
+                    )
+                    .child(div().px_2().py_1().truncate().child(url.clone()));
+                self.link_card(path, url, card)
             }
             Block::LinkPreview {
                 url,
+                image,
                 title,
                 description,
-                ..
             } => {
                 let runs = self.link_runs(title.as_deref().unwrap_or(url), url);
+                let picture = self.account.zip(image.clone()).map(|(id, image)| {
+                    let picture = Picture::new(id, image);
+                    div()
+                        .size(px(80.))
+                        .rounded(px(4.))
+                        .overflow_hidden()
+                        .child(picture)
+                });
                 v_flex()
                     .max_w(px(480.))
+                    .gap_1()
                     .pl_3()
                     .border_l_4()
                     .border_color(theme.border)
@@ -154,6 +198,7 @@ impl Drawing<'_> {
                     .children(description.as_deref().map(|text| {
                         self.text(format!("{path}/description"), StyledRuns::plain(text))
                     }))
+                    .children(picture)
                     .into_any_element()
             }
             Block::MathBlock(tex) => self.code_box(path, StyledRuns::plain(tex)),
@@ -165,18 +210,20 @@ impl Drawing<'_> {
 
     fn text(&self, id: String, runs: StyledRuns) -> RichText {
         let id = ElementId::Name(id.into());
-        RichText::new(id, runs, self.handler.clone(), self.cx)
+        RichText::new(id, runs, self.account, self.handler.clone(), self.cx)
     }
 
     fn inlines(&self, path: &str, content: &[Inline]) -> Div {
-        let pieces = flatten(content, &self.colors).into_iter().enumerate();
+        let pieces = flatten(content, &self.colors, self.account.is_some())
+            .into_iter()
+            .enumerate();
         v_flex()
             .w_full()
             .min_w_0()
             .gap_2()
             .children(pieces.map(|(i, piece)| match piece {
                 Piece::Text(runs) => self.text(format!("{path}:{i}"), runs).into_any_element(),
-                Piece::Image(image) => self.picture(&image).into_any_element(),
+                Piece::Image(image) => self.picture(format!("{path}:{i}"), &image),
             }))
     }
 
@@ -333,29 +380,49 @@ impl Drawing<'_> {
             .into_any_element()
     }
 
-    /// A place of the right size. The picture itself comes with the image loader (P4.6).
-    fn picture(&self, image: &Image) -> Div {
+    /// Has its size from the start, so that nothing moves when the picture comes.
+    fn picture(&self, path: String, image: &Image) -> AnyElement {
         let theme = self.cx.theme();
-        let alt = match (&image.alt, image.loading) {
-            (_, true) => "Loading…",
-            (Some(alt), _) => alt,
-            (None, _) => "Image",
-        };
-        let size = fit(image.width, image.height);
-        v_flex()
-            .flex_none()
-            .w(px(size.width))
-            .h(px(size.height))
+        let alt = image.alt.clone().unwrap_or_else(|| "Image".into());
+        let text = if image.loading { "Loading…" } else { &alt };
+        let place = v_flex()
+            .size_full()
             .items_center()
             .justify_center()
+            .text_color(theme.muted_foreground)
+            .text_size(px(13.))
+            .child(text.to_owned());
+        let picture = match self.account {
+            Some(account) if !image.loading => Picture::new(account, image.url.clone())
+                .fit(ObjectFit::Contain)
+                .fallback(place)
+                .into_any_element(),
+            _ => place.into_any_element(),
+        };
+        let size = fit(image.width, image.height);
+        let (handler, ring, image) = (self.handler.clone(), theme.ring, image.clone());
+        div()
+            .id(ElementId::Name(path.into()))
+            .test_support()
+            .role(Role::Button)
+            .aria_label(alt)
+            .tab_index(0)
+            .flex_none()
+            .max_w_full()
+            .w(px(size.width))
+            .h(px(size.height))
             .overflow_hidden()
             .rounded(px(6.))
             .border_1()
             .border_color(theme.border)
             .bg(theme.muted)
-            .text_color(theme.muted_foreground)
-            .text_size(px(13.))
-            .child(alt.to_owned())
+            .cursor_pointer()
+            .focus_visible(move |style| style.border_color(ring))
+            .on_click(move |_, window, cx| {
+                handler(ContentEvent::OpenImage(image.clone()), window, cx);
+            })
+            .child(picture)
+            .into_any_element()
     }
 
     fn video_box(&self) -> Div {

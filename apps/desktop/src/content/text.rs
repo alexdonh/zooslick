@@ -12,14 +12,18 @@ use gpui_kit::{
 
 use super::{
     ContentEvent, Handler,
-    flatten::{Spot, StyledRuns},
+    flatten::{Emoji, Spot, StyledRuns},
 };
+use crate::image_loader::Picture;
 
 pub(crate) struct RichText {
     id: ElementId,
     text: SharedString,
     styled: StyledText,
     spots: Vec<Spot>,
+    emoji: Vec<Emoji>,
+    /// To load the emoji.
+    account: Option<i64>,
     handler: Handler,
 }
 
@@ -27,6 +31,7 @@ impl RichText {
     pub(crate) fn new(
         id: impl Into<ElementId>,
         runs: StyledRuns,
+        account: Option<i64>,
         handler: Handler,
         cx: &App,
     ) -> Self {
@@ -40,7 +45,26 @@ impl RichText {
                 .with_font_family_overrides(fonts),
             text,
             spots: runs.spots,
+            emoji: runs.emoji,
+            account,
             handler,
+        }
+    }
+
+    /// For copying, which without this would find the characters under the emoji.
+    fn keep_source(&self, selection: &Selection, cx: &mut App) {
+        let is_known = selection.source.borrow().is_some();
+        if !is_known && self.emoji.is_empty() {
+            return;
+        }
+        *selection.source.borrow_mut() = Some((self.text.clone(), self.emoji.clone()));
+        if !is_known {
+            let (drawn, source) = (selection.drawn.clone(), selection.source.clone());
+            let copy = move |_: &mut App| match &*source.borrow() {
+                Some((text, emoji)) => copied(text, emoji, drawn.borrow().clone()),
+                None => String::new(),
+            };
+            selection.handle.copy_with(copy, cx);
         }
     }
 
@@ -77,6 +101,37 @@ impl RichText {
     }
 }
 
+/// The picture of an emoji, centered on its character and a bit larger.
+fn emoji(account: i64, emoji: &Emoji, area: Bounds<Pixels>) -> (AnyElement, Bounds<Pixels>) {
+    let side = (area.size.width * 1.35).min(area.size.height);
+    let area = Bounds::centered_at(area.center(), size(side, side));
+    let name = SharedString::from(emoji.text.clone());
+    let picture = Picture::new(account, emoji.url.clone()).fit(ObjectFit::Contain);
+    let element = div()
+        .id(ElementId::Name(
+            format!("emoji-{}", emoji.range.start).into(),
+        ))
+        .size_full()
+        .tooltip(move |window, cx| Tooltip::new(name.clone()).build(window, cx))
+        .child(picture);
+    (element.into_any_element(), area)
+}
+
+/// The selected part of `text`, with the names of emoji in place of their characters.
+fn copied(text: &str, emoji: &[Emoji], selected: Option<Range<usize>>) -> String {
+    let Some(Range { mut start, end }) = selected else {
+        return String::new();
+    };
+    let mut copy = String::new();
+    let inside = |e: &&Emoji| start <= e.range.start && e.range.end <= end;
+    for emoji in emoji.iter().filter(inside).collect::<Vec<_>>() {
+        copy += &text[start..emoji.range.start];
+        copy += &emoji.text;
+        start = emoji.range.end;
+    }
+    copy + &text[start..end]
+}
+
 /// The areas of `range`, one for each line it is on.
 fn areas(layout: &TextLayout, range: Range<usize>) -> Vec<Bounds<Pixels>> {
     let ends = (
@@ -100,11 +155,15 @@ fn areas(layout: &TextLayout, range: Range<usize>) -> Vec<Bounds<Pixels>> {
         .collect()
 }
 
+type Source = Rc<RefCell<Option<(SharedString, Vec<Emoji>)>>>;
+
 /// Kept between frames.
 #[derive(Clone)]
 pub(crate) struct Selection {
     handle: TextSelectionHandle,
     drawn: Rc<RefCell<Option<Range<usize>>>>,
+    /// The text and its emoji, once it has had some.
+    source: Source,
     // a drag changes the selection without a frame of its own
     _refresh: Rc<Subscription>,
 }
@@ -136,11 +195,13 @@ impl Element for RichText {
                 Selection {
                     handle,
                     drawn: Rc::default(),
+                    source: Rc::default(),
                     _refresh: Rc::new(refresh),
                 }
             });
             (selection.clone(), selection)
         });
+        self.keep_source(&selection, cx);
         let (layout, ()) = self
             .styled
             .request_layout(Some(id), inspector_id, window, cx);
@@ -164,6 +225,16 @@ impl Element for RichText {
             let areas = areas(self.styled.layout(), spot.range.clone());
             for (row, area) in areas.into_iter().enumerate() {
                 let mut overlay = self.spot(index, row, cx);
+                overlay.prepaint_as_root(area.origin, area.size.into(), window, cx);
+                overlays.push(overlay);
+            }
+        }
+        if let Some(account) = self.account {
+            for one in &self.emoji {
+                let areas = areas(self.styled.layout(), one.range.clone());
+                // at the start of a line, there is an empty area at the end of the line above
+                let Some(area) = areas.last() else { continue };
+                let (mut overlay, area) = emoji(account, one, *area);
                 overlay.prepaint_as_root(area.origin, area.size.into(), window, cx);
                 overlays.push(overlay);
             }
@@ -208,5 +279,27 @@ impl Element for RichText {
             tracing::warn!("cannot draw text: {e}");
         }
         overlays.iter_mut().for_each(|o| o.paint(window, cx));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::prelude::v1::test; // not the one of gpui_kit
+
+    use super::*;
+
+    #[test]
+    fn copies_the_names_of_emoji() {
+        let text = "a — b —";
+        let one = |start, text: &str| Emoji {
+            range: start..start + "—".len(),
+            url: String::new(),
+            text: text.into(),
+        };
+        let emoji = [one(2, ":x:"), one(8, ":y:")];
+        assert_eq!(copied(text, &emoji, Some(0..text.len())), "a :x: b :y:");
+        assert_eq!(copied(text, &emoji, Some(2..7)), ":x: b");
+        assert_eq!(copied(text, &emoji, Some(5..8)), " b ");
+        assert_eq!(copied(text, &emoji, None), "");
     }
 }

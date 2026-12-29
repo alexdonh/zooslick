@@ -13,7 +13,9 @@ use zoolip_core::content::{
 
 use crate::{
     content::{ContentEvent, message_content},
-    icons, theme,
+    icons,
+    lightbox::{Lightbox, LightboxEvent},
+    theme,
 };
 
 pub(crate) fn run() {
@@ -36,6 +38,7 @@ pub struct Gallery {
     open_spoilers: HashSet<SharedString>,
     /// The last link that was clicked.
     pub opened: Option<String>,
+    lightbox: Option<(Entity<Lightbox>, Subscription)>,
     _appearance: Subscription,
 }
 
@@ -45,15 +48,27 @@ impl Gallery {
             messages: messages(),
             open_spoilers: HashSet::new(),
             opened: None,
+            lightbox: None,
             _appearance: cx.observe_window_appearance(window, |_, window, cx| {
                 component::Theme::sync_system_appearance(Some(window), cx);
             }),
         }
     }
 
-    fn handle(&mut self, event: ContentEvent, cx: &mut Context<Self>) {
+    fn handle(&mut self, event: ContentEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event {
             ContentEvent::OpenLink(url) => self.opened = Some(url),
+            ContentEvent::OpenImage(image) => {
+                let lightbox = cx.new(|cx| Lightbox::new(None, image, window, cx));
+                let events = cx.subscribe(&lightbox, |this, _, event, cx| {
+                    match event {
+                        LightboxEvent::OpenLink(url) => this.opened = Some(url.clone()),
+                        LightboxEvent::Close => this.lightbox = None,
+                    }
+                    cx.notify();
+                });
+                self.lightbox = Some((lightbox, events));
+            }
             ContentEvent::ToggleSpoiler(key) => {
                 if !self.open_spoilers.remove(&key) {
                     self.open_spoilers.insert(key);
@@ -67,8 +82,8 @@ impl Gallery {
 impl Render for Gallery {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let this = cx.entity();
-        let handler = std::rc::Rc::new(move |event, _: &mut Window, cx: &mut App| {
-            this.update(cx, |this, cx| this.handle(event, cx));
+        let handler = std::rc::Rc::new(move |event, window: &mut Window, cx: &mut App| {
+            this.update(cx, |this, cx| this.handle(event, window, cx));
         });
         let messages = self.messages.iter().map(|(name, blocks)| {
             v_flex()
@@ -82,6 +97,7 @@ impl Render for Gallery {
                 .child(message_content(
                     *name,
                     blocks,
+                    None,
                     &self.open_spoilers,
                     handler.clone(),
                     cx,
@@ -91,6 +107,7 @@ impl Render for Gallery {
             .size_full()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
+            .children(self.lightbox.as_ref().map(|(lightbox, _)| lightbox.clone()))
             .child(TitleBar::new())
             .child(
                 div()

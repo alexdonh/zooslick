@@ -46,7 +46,7 @@ fn rows() -> Vec<SidebarRow> {
 fn follows_updates_and_the_keyboard(cx: &mut TestAppContext) {
     start(cx);
     let (updates, receiver) = async_channel::unbounded();
-    let (window, sidebar) = open(cx, |_, cx| Sidebar::new(receiver, cx));
+    let (window, sidebar) = open(cx, |_, cx| Sidebar::new(1, receiver, cx));
     let events = Rc::new(RefCell::new(vec![]));
     let log = events.clone();
     let _events = cx.update(|cx| {

@@ -11,7 +11,7 @@ use gpui_kit::{
 use zoolip_core::vm::TimelineTarget;
 use zoolip_core::vm::{self, ChannelRow, DmRow, ListDiff, Section, SidebarKey, SidebarRow};
 
-use crate::{icons::IconName, key, rail::badge};
+use crate::{icons::IconName, image_loader::Picture, key, rail::badge};
 
 actions!(sidebar, [Previous, Next, Open, Collapse, Expand]);
 
@@ -35,6 +35,7 @@ pub enum SidebarEvent {
 }
 
 pub struct Sidebar {
+    account: i64,
     rows: Vec<SidebarRow>,
     /// What the window shows.
     open: Option<SidebarKey>,
@@ -48,7 +49,11 @@ pub struct Sidebar {
 impl EventEmitter<SidebarEvent> for Sidebar {}
 
 impl Sidebar {
-    pub fn new(updates: Receiver<Vec<ListDiff<SidebarRow>>>, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        account: i64,
+        updates: Receiver<Vec<ListDiff<SidebarRow>>>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let follow = cx.spawn(async move |this, cx| {
             while let Ok(diffs) = updates.recv().await {
                 let update = |this: &mut Self, cx: &mut Context<Self>| {
@@ -61,6 +66,7 @@ impl Sidebar {
             }
         });
         Self {
+            account,
             rows: vec![],
             open: None,
             cursor: None,
@@ -158,7 +164,7 @@ impl Sidebar {
                 SidebarRow::Dm(row) => (
                     ElementId::Name(format!("dm-{:?}", row.user_ids).into()),
                     label(&row.name, row.unread, row.unread, false),
-                    dm_content(row, theme.sidebar_accent),
+                    dm_content(self.account, row, theme.sidebar_accent),
                     row.unread > 0,
                     false,
                 ),
@@ -256,10 +262,18 @@ fn channel_content(row: &ChannelRow) -> Div {
         .when(row.mentions > 0, |div| div.child(badge(row.mentions)))
 }
 
-fn dm_content(row: &DmRow, background: Hsla) -> Div {
-    let picture = match row.user_ids.len() {
+fn dm_content(account: i64, row: &DmRow, background: Hsla) -> Div {
+    let initial = match row.user_ids.len() {
         0 | 1 => row.name.chars().take(1).collect::<String>().to_uppercase(),
         n => n.to_string(),
+    };
+    let initial = div().child(initial);
+    let picture = match row.avatar_url.clone() {
+        Some(url) => Picture::new(account, url)
+            .round(px(4.))
+            .fallback(initial)
+            .into_any_element(),
+        None => initial.into_any_element(),
     };
     h_flex()
         .size_full()
