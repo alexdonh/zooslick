@@ -500,6 +500,43 @@ fn live_searching(cx: &mut TestAppContext) {
         wait(cx, window, "top", has(("hit", hits[0].message_id)));
         press(cx, window, "down");
     }
+    // more of them, with the keyboard alone
+    press(cx, window, "secondary-a");
+    input(cx, window, "from:me");
+    press(cx, window, "enter");
+    let query = SearchQuery {
+        text: "from:me".into(),
+        scope: None,
+    };
+    let page = |before| runtime.block_on(core.search(dave.id, &query, before));
+    let first = page(None).unwrap();
+    let next = page(first.next).unwrap().hits;
+    let (next, after) = (next[0].message_id, next[1].message_id);
+    wait(cx, window, "own", has(("hit", first.hits[0].message_id)));
+    for _ in &first.hits {
+        press(cx, window, "down");
+    }
+    wait(cx, window, "next page", |window, cx| {
+        window.press("down", cx);
+        window.render_frame(cx);
+        window.try_find(("hit", next)).is_some()
+    });
+    // the button, after which the keys still work
+    wait(cx, window, "button", |window, cx| {
+        window.scroll("search", ScrollDelta::Pixels(point(px(0.), px(-9000.))), cx);
+        window.render_frame(cx);
+        window.try_find("more-hits").is_some()
+    });
+    act(cx, window, |window, cx| window.click("more-hits", cx));
+    press(cx, window, "down");
+    press(cx, window, "enter");
+    wait(cx, window, "one of the next page", has(("message", after)));
+    press(cx, window, "secondary-[");
+    press(cx, window, "secondary-a");
+    input(cx, window, with_links);
+    press(cx, window, "enter");
+    let first = find(dave.id, with_links)[0].message_id;
+    wait(cx, window, "links again", has(("hit", first)));
     // a link in a message does not open the message
     let with_link = find(dave.id, with_links)[0].message_id;
     act(cx, window, |window, cx| {

@@ -182,6 +182,12 @@ impl SearchView {
         cx.notify();
     }
 
+    /// The button goes away, so the text field gets the focus.
+    fn more(&mut self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.input.focus_handle(cx).focus(window, cx);
+        self.load(cx);
+    }
+
     fn has_end_row(&self) -> bool {
         !self.hits.is_empty() && (self.next.is_some() || !matches!(self.state, State::Done))
     }
@@ -200,6 +206,10 @@ impl SearchView {
 
     fn choose(&mut self, down: bool, cx: &mut Context<Self>) {
         let last = self.hits.len().checked_sub(1);
+        let is_at_end = down && self.chosen.is_some() && self.chosen == last;
+        if is_at_end && self.next.is_some() && !matches!(self.state, State::Loading) {
+            return self.load(cx);
+        }
         self.chosen = match (self.chosen, down) {
             (None, true) => last.map(|_| 0),
             (Some(i), true) => last.map(|last| (i + 1).min(last)),
@@ -252,7 +262,7 @@ impl SearchView {
         let more = Button::new("more-hits").small().label(label);
         place
             .children(text)
-            .child(more.on_click(cx.listener(|this, _, _, cx| this.load(cx))))
+            .child(more.on_click(cx.listener(Self::more)))
     }
 
     fn hit(&self, index: usize, hit: &SearchHit, cx: &Context<Self>) -> impl IntoElement + use<> {
@@ -413,7 +423,7 @@ impl SearchView {
                 )
                 .when(*can_retry, |place| {
                     let again = Button::new("more-hits").small().label("Try again");
-                    place.child(again.on_click(cx.listener(|this, _, _, cx| this.load(cx))))
+                    place.child(again.on_click(cx.listener(Self::more)))
                 }),
             State::Done => place.child("Nothing found."),
             State::New => {
