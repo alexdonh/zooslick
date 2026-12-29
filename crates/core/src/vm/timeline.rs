@@ -6,7 +6,7 @@
 // request are applied again to its result.
 
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     sync::{
         Arc,
         atomic::{AtomicU64, Ordering},
@@ -19,12 +19,13 @@ use serde::{Deserialize, Serialize};
 use tokio::{
     runtime::Runtime,
     sync::{Notify, mpsc},
+    task::JoinSet,
     time::{Instant, sleep},
 };
 use url::Url;
 use zoolip_api::{
     Anchor, Client, Error, EventData, FlagOp, Message, MessagePage, Narrow, Range, Reaction,
-    ReactionType,
+    ReactionType, VisibilityPolicy,
 };
 
 use super::{
@@ -36,7 +37,7 @@ use crate::{
     AbortOnDrop,
     content::{Block, emoji_from_code, mark_alert_words, parse},
     store::{
-        Conversation, Store,
+        Conversation, Store, TopicKey,
         outbox::{self, Outbox, Step, Unsent},
     },
     sync::Live,
@@ -46,11 +47,18 @@ use crate::{
 const PAGE: u32 = if cfg!(test) { 5 } else { 100 };
 /// Messages by one person within this many seconds share a header.
 const GROUP: i64 = 5 * 60;
+/// Requests at a time for the first messages of threads.
+const LOOKUPS: usize = 4;
+/// After so many pages with hardly any rows, only the person can ask for more.
+const THIN_PAGES: u32 = 5;
+/// How many of those who answered to show.
+const PEOPLE: usize = 5;
 const SEEN_DELAY: Duration = Duration::from_millis(500);
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TimelineTarget {
-    /// An empty topic means the channel's main messages.
+    /// An empty topic means the channel: its main messages, and the first message of each
+    /// thread.
     Topic { channel_id: u64, topic: String },
     /// Everyone but us; empty for messages to self.
     Dm { user_ids: Vec<u64> },
@@ -64,6 +72,15 @@ impl TimelineTarget {
         }
     }
 
+    /// If it is a whole channel.
+    pub(crate) fn channel(&self) -> Option<u64> {
+        match self {
+            Self::Topic { channel_id, topic } if topic.is_empty() => Some(*channel_id),
+            _ => None,
+        }
+    }
+
+    /// Of a channel only the main messages.
     pub(crate) fn narrow(&self, self_id: u64) -> Narrow {
         let all = Narrow::default();
         match self {
@@ -94,13 +111,16 @@ pub enum Row {
     /// More is on its way.
     Loading,
     /// There are older messages. Call [`Timeline::load_older`] when this comes into view, but
-    /// after a failure only when the person asks.
+    /// after a failure only when the person asks. The same if it is `paused`: there were many
+    /// messages, but hardly any to show here.
     LoadOlder {
         failed: bool,
+        paused: bool,
     },
     /// The same at the other end, with [`Timeline::load_newer`].
     LoadNewer {
         failed: bool,
+        paused: bool,
     },
     /// A new day in the local time zone. Seconds since 1970, somewhere in that day.
     DateSeparator {
@@ -134,6 +154,29 @@ pub struct MessageRow {
     pub mentions_us: bool,
     /// We muted the sender; hide the message until asked.
     pub sender_muted: bool,
+    /// In a channel, for the first message of a thread.
+    pub thread: Option<ThreadRow>,
+}
+
+/// The answers to a message, which are not in the channel themselves.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ThreadRow {
+    pub topic: String,
+    pub replies: u32,
+    /// False if there can be more, newer ones.
+    pub is_exact: bool,
+    /// Seconds since 1970. `None` without replies or if there can be newer ones.
+    pub last_reply: Option<i64>,
+    /// Some of those who answered, the first ones first.
+    pub people: Vec<ThreadPerson>,
+    pub unread: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ThreadPerson {
+    pub user_id: u64,
+    pub name: String,
+    pub avatar_url: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -318,23 +361,78 @@ async fn load(client: Client, live: Arc<Live>, id: u64, wanted: Arc<Notify>) {
             wanted.notified().await;
             continue;
         };
-        let page = loop {
-            match client.messages(&load.narrow, &load.range).await {
-                Err(Error::RateLimited { retry_after }) => {
-                    sleep(retry_after.unwrap_or(Duration::from_secs(1))).await;
-                }
-                page => break page,
+        let page = async {
+            // parsing takes a while, so it comes before the lock
+            let mut page = match load.part {
+                Part::Roots => Page::default(),
+                _ => load.parse(
+                    fetch(&client, &load.narrow, &load.range).await?,
+                    client.realm(),
+                ),
+            };
+            if let Some(channel) = load.channel {
+                let topics = {
+                    let live = live.lock();
+                    let state = live.timelines.get(&id).zip(live.store.as_ref());
+                    state.map(|(state, store)| state.unknown_roots(Some((load.part, &page)), store))
+                };
+                page.roots = find_roots(&client, channel, topics.unwrap_or_default()).await?;
             }
+            Ok::<_, Error>(page)
         };
+        let page = page.await;
         if let Err(e) = &page {
             tracing::warn!("cannot load messages: {e}");
         }
-        // parsing takes a while, so it comes before the lock
-        let page = page.ok().map(|page| load.parse(page, client.realm()));
         let live = &mut *live.lock();
-        if let (Some(state), Some(store)) = (live.timelines.get_mut(&id), &live.store) {
-            state.finish(load.part, page, store);
+        if let (Some(state), Some(store)) = (live.timelines.get_mut(&id), &mut live.store) {
+            state.finish(load.part, page.ok(), store);
             state.publish(store, &live.outbox);
+        }
+    }
+}
+
+async fn fetch(client: &Client, narrow: &Narrow, range: &Range) -> Result<MessagePage, Error> {
+    loop {
+        match client.messages(narrow, range).await {
+            Err(Error::RateLimited { retry_after }) => {
+                sleep(retry_after.unwrap_or(Duration::from_secs(1))).await;
+            }
+            page => return page,
+        }
+    }
+}
+
+/// Asks for the first message of each topic.
+async fn find_roots(
+    client: &Client,
+    channel: u64,
+    topics: Vec<TopicKey>,
+) -> Result<Vec<(TopicKey, u64)>, Error> {
+    let mut topics = topics.into_iter();
+    let mut roots = vec![];
+    let mut running: JoinSet<Result<_, Error>> = JoinSet::new();
+    loop {
+        while running.len() < LOOKUPS
+            && let Some(topic) = topics.next()
+        {
+            let client = client.clone();
+            running.spawn(async move {
+                let narrow = Narrow::default().channel(channel).topic(&topic.name);
+                let range = Range {
+                    anchor: Anchor::Oldest,
+                    include_anchor: true,
+                    num_before: 0,
+                    num_after: 1,
+                };
+                let page = fetch(&client, &narrow, &range).await?;
+                Ok(page.messages.first().map(|first| (topic, first.id)))
+            });
+        }
+        match running.join_next().await {
+            Some(Ok(root)) => roots.extend(root?),
+            Some(Err(e)) => std::panic::resume_unwind(e.into_panic()),
+            None => return Ok(roots),
         }
     }
 }
@@ -408,6 +506,8 @@ enum Part {
     All,
     Older,
     Newer,
+    /// Only the first messages of threads that became unknown.
+    Roots,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -423,6 +523,8 @@ struct Load {
     part: Part,
     narrow: Narrow,
     range: Range,
+    /// Set if it needs [`Page::roots`].
+    channel: Option<u64>,
     self_id: u64,
     alert_words: Vec<String>,
 }
@@ -436,19 +538,24 @@ impl Load {
                 .collect(),
             found_oldest: page.found_oldest,
             found_newest: page.found_newest,
+            roots: vec![],
         }
     }
 }
 
+#[derive(Default)]
 struct Page {
     items: Vec<Item>,
     found_oldest: bool,
     found_newest: bool,
+    /// The answers to [`TimelineState::unknown_roots`].
+    roots: Vec<(TopicKey, u64)>,
 }
 
 #[derive(Clone, Debug)]
 struct Item {
     message: Message,
+    topic: TopicKey,
     content: Vec<Block>,
     /// Changes with everything the row shows.
     version: u64,
@@ -457,6 +564,7 @@ struct Item {
 impl Item {
     fn new(message: Message, realm: &Url, self_id: u64, alert_words: &[String]) -> Self {
         let mut item = Self {
+            topic: TopicKey::new(&*message.subject),
             message,
             content: vec![],
             version: 0,
@@ -482,7 +590,8 @@ impl Item {
 struct Line {
     sender_id: u64,
     timestamp: i64,
-    is_me: bool,
+    /// Written with `/me`, or with a thread below.
+    is_alone: bool,
 }
 
 /// What a row is made from: cheap to make for all rows, and to compare.
@@ -496,6 +605,7 @@ enum Entry {
         id: u64,
         show_header: bool,
         version: u64,
+        thread: Option<Thread>,
     },
     Bottom(End),
     Outbox {
@@ -508,7 +618,18 @@ enum Entry {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum End {
     Loading,
-    More { failed: bool },
+    More { failed: bool, paused: bool },
+}
+
+/// [`ThreadRow`] without what takes time to look up.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Thread {
+    topic: String,
+    replies: u32,
+    is_exact: bool,
+    last_reply: Option<i64>,
+    people: Vec<u64>,
+    unread: u32,
 }
 
 impl Entry {
@@ -547,6 +668,10 @@ pub(crate) struct TimelineState {
     all: Progress,
     older: Progress,
     newer: Progress,
+    roots: Progress,
+    /// Pages in a row that brought hardly any rows, at each end.
+    thin_older: u32,
+    thin_newer: u32,
     during_load: Vec<EventData>,
 
     first_unread: Option<u64>,
@@ -588,6 +713,9 @@ impl TimelineState {
             all: Wanted,
             older: Idle,
             newer: Idle,
+            roots: Idle,
+            thin_older: 0,
+            thin_newer: 0,
             during_load: vec![],
             first_unread: None,
             seen: HashSet::new(),
@@ -631,7 +759,12 @@ impl TimelineState {
 
     /// Tries again what failed.
     pub fn retry(&mut self) {
-        for progress in [&mut self.all, &mut self.older, &mut self.newer] {
+        for progress in [
+            &mut self.all,
+            &mut self.older,
+            &mut self.newer,
+            &mut self.roots,
+        ] {
             if *progress == Failed {
                 *progress = Wanted;
             }
@@ -642,18 +775,28 @@ impl TimelineState {
         if self.all == Failed {
             self.all = Wanted;
         }
-        let (part, found) = if older {
-            (&mut self.older, self.found_oldest)
+        if self.roots == Failed {
+            self.roots = Wanted;
+        }
+        let (part, found, thin) = if older {
+            (&mut self.older, self.found_oldest, &mut self.thin_older)
         } else {
-            (&mut self.newer, self.found_newest)
+            (&mut self.newer, self.found_newest, &mut self.thin_newer)
         };
         if self.loaded && !found && matches!(part, Idle | Failed) {
             *part = Wanted;
+            if *thin >= THIN_PAGES {
+                *thin = 0;
+            }
         }
     }
 
+    fn is_running(&self) -> bool {
+        [self.all, self.older, self.newer, self.roots].contains(&Running)
+    }
+
     fn next_load(&mut self, store: &Store) -> Option<Load> {
-        if [self.all, self.older, self.newer].contains(&Running) {
+        if self.is_running() {
             return None;
         }
         let (part, progress) = if self.all == Wanted {
@@ -664,6 +807,8 @@ impl TimelineState {
             (Part::Older, &mut self.older)
         } else if self.newer == Wanted {
             (Part::Newer, &mut self.newer)
+        } else if self.roots == Wanted {
+            (Part::Roots, &mut self.roots)
         } else {
             return None;
         };
@@ -674,8 +819,22 @@ impl TimelineState {
             Part::All => (self.anchor, PAGE, PAGE),
             Part::Older => (edge(self.oldest), PAGE, 0),
             Part::Newer => (edge(self.newest), 0, PAGE),
+            // makes no such request
+            Part::Roots => (Anchor::Newest, 0, 0),
         };
-        let narrow = self.target.narrow(store.user_id);
+        let channel = self.target.channel();
+        let anchor = match anchor {
+            // for the server it could be an answer in a thread
+            Anchor::FirstUnread if channel.is_some() => {
+                let mut unread = store.unreads.messages(&self.place(store));
+                edge(unread.next())
+            }
+            anchor => anchor,
+        };
+        let narrow = match channel {
+            Some(channel) => Narrow::default().channel(channel),
+            None => self.target.narrow(store.user_id),
+        };
         Some(Load {
             part,
             narrow,
@@ -685,40 +844,50 @@ impl TimelineState {
                 num_before,
                 num_after,
             },
+            channel,
             self_id: store.user_id,
             alert_words: store.alert_words.clone(),
         })
     }
 
     /// `None` for a request that failed.
-    fn finish(&mut self, part: Part, page: Option<Page>, store: &Store) {
+    fn finish(&mut self, part: Part, page: Option<Page>, store: &mut Store) {
         let events = std::mem::take(&mut self.during_load);
         if self.all == Wanted {
             // it was for another topic or an earlier snapshot
-            (self.older, self.newer) = (Idle, Idle);
+            (self.older, self.newer, self.roots) = (Idle, Idle, Idle);
             return;
         }
         let progress = match part {
             Part::All => &mut self.all,
             Part::Older => &mut self.older,
             Part::Newer => &mut self.newer,
+            Part::Roots => &mut self.roots,
         };
         let Some(page) = page else {
             *progress = Failed;
             return;
         };
         *progress = Idle;
+        let found_no_root = part == Part::Roots && page.roots.is_empty();
+        if let Some(channel) = self.target.channel() {
+            for (topic, id) in page.roots {
+                store.thread_roots.set(channel, topic, id);
+            }
+        }
         let ends = [page.items.first(), page.items.last()].map(|i| i.map(|i| i.message.id));
         if part == Part::All {
             self.items.clear();
             (self.oldest, self.newest) = (None, None);
             (self.older, self.newer) = (Idle, Idle);
+            (self.thin_older, self.thin_newer) = (0, 0);
         }
-        if part != Part::Newer {
+        let rows_before = self.rows_at(store);
+        if matches!(part, Part::All | Part::Older) {
             self.found_oldest = page.found_oldest;
             self.oldest = ends[0].or(self.oldest);
         }
-        if part != Part::Older {
+        if matches!(part, Part::All | Part::Newer) {
             self.found_newest = page.found_newest;
             self.newest = ends[1].or(self.newest);
         }
@@ -726,12 +895,97 @@ impl TimelineState {
             self.insert(item);
         }
         for event in &events {
+            store.thread_roots.apply(event);
             self.change(event, store);
         }
+        self.see_roots(store);
+        if found_no_root && self.roots == Wanted {
+            // the event that explains it is on its way
+            self.roots = Failed;
+        }
+        self.count_rows(part, rows_before, store);
         if !self.loaded {
             self.loaded = true;
             let unread = &store.unreads;
-            self.first_unread = unread.messages(&self.place(store)).next();
+            let main = unread.messages(&self.place(store)).next();
+            let mut shown = self.items.iter().filter(|item| self.is_row(item, store));
+            let shown = shown.find(|item| self.target.channel().is_some() && !item.has("read"));
+            let shown = shown.map(|item| item.message.id);
+            self.first_unread = main.into_iter().chain(shown).min();
+        }
+    }
+
+    /// A channel can have long stretches of answers, which are not shown there.
+    fn count_rows(&mut self, part: Part, before: usize, store: &Store) {
+        if self.target.channel().is_none() {
+            return;
+        }
+        let is_thin = self.rows_at(store).saturating_sub(before) < PAGE as usize / 5;
+        let count = |thin: &mut u32| *thin = if is_thin { *thin + 1 } else { 0 };
+        if matches!(part, Part::All | Part::Older) {
+            count(&mut self.thin_older);
+            let goes_on = 1..THIN_PAGES;
+            if !self.found_oldest && self.older == Idle && goes_on.contains(&self.thin_older) {
+                self.older = Wanted;
+            }
+        }
+        if part == Part::Newer {
+            count(&mut self.thin_newer);
+        }
+    }
+
+    fn rows_at(&self, store: &Store) -> usize {
+        let rows = self.items.iter().filter(|item| self.is_row(item, store));
+        rows.count()
+    }
+
+    /// In a channel only main messages and those that threads start from.
+    fn is_row(&self, item: &Item, store: &Store) -> bool {
+        self.target.channel().is_none_or(|channel| {
+            let root = store.thread_roots.get(channel, &item.topic);
+            item.topic.name.is_empty() || root == Some(item.message.id)
+        })
+    }
+
+    /// The threads whose first message has to be asked for. With what a request brought, those
+    /// that are left after it.
+    fn unknown_roots(&self, brought: Option<(Part, &Page)>, store: &Store) -> Vec<TopicKey> {
+        let Some(channel) = self.target.channel() else {
+            return vec![];
+        };
+        let (items, found_oldest) = match brought {
+            Some((Part::All, page)) => (&[][..], page.found_oldest),
+            Some((_, page)) => (&self.items[..], self.found_oldest || page.found_oldest),
+            None => (&self.items[..], self.found_oldest),
+        };
+        // they are all here
+        if found_oldest {
+            return vec![];
+        }
+        let new = brought.map_or(&[][..], |(_, page)| &page.items);
+        let topics = items.iter().chain(new).map(|item| &item.topic);
+        let topics: HashSet<_> = topics
+            .filter(|t| !t.name.is_empty() && !store.thread_roots.is_certain(channel, t))
+            .collect();
+        topics.into_iter().cloned().collect()
+    }
+
+    /// Takes the first messages of threads from what is loaded if that is everything, else asks
+    /// for them.
+    fn see_roots(&mut self, store: &mut Store) {
+        let Some(channel) = self.target.channel() else {
+            return;
+        };
+        if self.found_oldest && self.all == Idle {
+            // from the end, so that the first one stays
+            for item in self.items.iter().rev() {
+                if !item.topic.name.is_empty() {
+                    let topic = item.topic.clone();
+                    store.thread_roots.set(channel, topic, item.message.id);
+                }
+            }
+        } else if self.roots != Running && !self.unknown_roots(None, store).is_empty() {
+            self.roots = Wanted;
         }
     }
 
@@ -783,13 +1037,21 @@ impl TimelineState {
     }
 
     /// `store` has seen the event already.
-    pub fn apply(&mut self, event: &EventData, store: &Store) {
+    pub fn apply(&mut self, event: &EventData, store: &mut Store) {
         self.watch_typing(event, store);
-        if [self.all, self.older, self.newer].contains(&Running) {
+        if self.is_running() {
             self.during_load.push(event.clone());
         }
         if self.loaded {
             self.change(event, store);
+            if matches!(
+                event,
+                EventData::Message { .. }
+                    | EventData::UpdateMessage { .. }
+                    | EventData::DeleteMessage { .. }
+            ) {
+                self.see_roots(store);
+            }
         } else {
             // the first request must ask for the right topic
             self.follow_move(event, store);
@@ -849,26 +1111,34 @@ impl TimelineState {
         self.typing_changed.notify_one();
     }
 
+    /// Whether it belongs to what is loaded here, shown or not.
+    fn covers(&self, place: &Conversation, store: &Store) -> bool {
+        match (self.target.channel(), place) {
+            (Some(channel), Conversation::Topic(id, _)) => channel == *id,
+            _ => *place == self.place(store),
+        }
+    }
+
     fn change(&mut self, event: &EventData, store: &Store) {
         match event {
             EventData::Message { message, flags, .. } => {
+                if self.find(message.id).is_ok() {
+                    // from a page; "mark all as read" from before it was sent can have
+                    // changed it here
+                    self.each(&[message.id], |item| item.message.flags = flags.clone());
+                }
                 // it can be older than a page that was made after it
                 if self.found_newest
                     && self.is_after_start(message.id)
-                    && Conversation::of(message, store.user_id).ok() == Some(self.place(store))
+                    && Conversation::of(message, store.user_id)
+                        .is_ok_and(|place| self.covers(&place, store))
                 {
                     let mut message = message.clone();
                     message.flags = flags.clone();
                     self.newest = self.newest.max(Some(message.id));
                     self.oldest = self.oldest.or(Some(message.id));
                     let words = &store.alert_words;
-                    if self.find(message.id).is_ok() {
-                        // from a page; "mark all as read" from before it was sent can have
-                        // changed it here
-                        self.each(&[message.id], |item| item.message.flags = flags.clone());
-                    } else {
-                        self.insert(Item::new(message, &self.realm, store.user_id, words));
-                    }
+                    self.insert(Item::new(message, &self.realm, store.user_id, words));
                 }
             }
             EventData::UpdateMessage {
@@ -945,7 +1215,11 @@ impl TimelineState {
                 let id = person.user_id;
                 let theirs = theirs
                     .filter(|m| m.sender_id == id || m.reactions.iter().any(|r| r.user_id == id));
-                let ids: Vec<_> = theirs.map(|m| m.id).collect();
+                let mut ids: Vec<_> = theirs.map(|m| m.id).collect();
+                if self.target.channel().is_some() && !ids.is_empty() {
+                    // they can be among those who answered
+                    ids = self.items.iter().map(|i| i.message.id).collect();
+                }
                 self.each(&ids, |_| {});
             }
             EventData::MutedUsers { .. } => {
@@ -960,9 +1234,20 @@ impl TimelineState {
         let Some(moved) = topic_move(event) else {
             return;
         };
-        let here = self.place(store);
-        let to_here = moved.to.place(store.user_id) == here;
-        match (moved.from == here, to_here) {
+        if let TimelineTarget::Topic { channel_id, topic } = &moved.to {
+            self.each(moved.message_ids, |item| {
+                item.message.stream_id = Some(*channel_id);
+                item.message.subject.clone_from(topic);
+                item.topic = TopicKey::new(&**topic);
+            });
+        }
+        let from_here = self.covers(&moved.from, store);
+        let to_here = self.covers(&moved.to.place(store.user_id), store);
+        let is_channel = self.target.channel().is_some();
+        match (from_here, to_here) {
+            // from one thread to another
+            (true, true) if is_channel => {}
+            (true, false) if is_channel => self.remove(moved.message_ids),
             (true, true) if moved.whole => self.target = moved.to,
             (true, false) if moved.whole => {
                 self.target = moved.to;
@@ -983,18 +1268,60 @@ impl TimelineState {
         }
     }
 
-    fn entries(&self, self_id: u64, unsent: &[&Unsent]) -> Vec<Entry> {
+    /// By their first message.
+    fn threads(&self, store: &Store) -> HashMap<u64, Thread> {
+        let mut threads: HashMap<&TopicKey, Thread> = HashMap::new();
+        let mut found = HashMap::new();
+        let Some(channel) = self.target.channel() else {
+            return found;
+        };
+        for item in self.items.iter().filter(|i| !i.topic.name.is_empty()) {
+            if self.is_row(item, store) {
+                let topic = item.topic.name.clone();
+                let thread = Thread {
+                    topic,
+                    is_exact: self.found_newest,
+                    ..Thread::default()
+                };
+                threads.insert(&item.topic, thread);
+            } else if let Some(thread) = threads.get_mut(&item.topic) {
+                thread.replies += 1;
+                thread.last_reply = self.found_newest.then_some(item.message.timestamp);
+                let person = item.message.sender_id;
+                if thread.people.len() < PEOPLE && !thread.people.contains(&person) {
+                    thread.people.push(person);
+                }
+            }
+        }
+        for (topic, mut thread) in threads {
+            let Some(root) = store.thread_roots.get(channel, topic) else {
+                continue;
+            };
+            let place = Conversation::Topic(channel, topic.clone());
+            let policy = store.channels.topic_policies.get(&(channel, topic.clone()));
+            if policy != Some(&VisibilityPolicy::Muted) {
+                let unread = store.unreads.messages(&place).filter(|id| *id != root);
+                thread.unread = unread.count() as u32;
+            }
+            found.insert(root, thread);
+        }
+        found
+    }
+
+    fn entries(&self, store: &Store, unsent: &[&Unsent]) -> Vec<Entry> {
         let mut out = vec![];
-        let end = |progress| match progress {
+        let end = |progress, thin| match progress {
             Wanted | Running => End::Loading,
             Idle | Failed => End::More {
                 failed: progress == Failed,
+                paused: thin >= THIN_PAGES,
             },
         };
+        let mut threads = self.threads(store);
         if !self.loaded {
-            out.push(Entry::Top(end(self.all)));
+            out.push(Entry::Top(end(self.all, 0)));
         } else if !self.found_oldest {
-            out.push(Entry::Top(end(self.older)));
+            out.push(Entry::Top(end(self.older, self.thin_older)));
         }
         let mut before = None;
         // Shown only when the place is certain: the message below it is the first unread one,
@@ -1002,13 +1329,14 @@ impl TimelineState {
         let mut unread = self
             .first_unread
             .filter(|id| self.found_oldest || self.oldest.is_some_and(|oldest| oldest <= *id));
-        for item in &self.items {
+        for item in self.items.iter().filter(|item| self.is_row(item, store)) {
             let message = &item.message;
             let id = message.id;
+            let thread = threads.remove(&id);
             let line = Line {
                 sender_id: message.sender_id,
                 timestamp: message.timestamp,
-                is_me: message.is_me_message,
+                is_alone: message.is_me_message || thread.is_some(),
             };
             let mut show_header = self.start_line(&mut out, &mut before, line, id);
             if unread.is_some_and(|unread| unread <= id) {
@@ -1020,21 +1348,22 @@ impl TimelineState {
                 id,
                 show_header,
                 version: item.version,
+                thread,
             });
         }
         if self.loaded && self.all == Failed {
             // what was missed is not there
-            out.push(Entry::Bottom(end(self.all)));
+            out.push(Entry::Bottom(end(self.all, 0)));
         } else if self.loaded && !self.found_newest {
-            out.push(Entry::Bottom(end(self.newer)));
+            out.push(Entry::Bottom(end(self.newer, self.thin_newer)));
             // they come after messages that are not there yet
             return out;
         }
         for message in unsent {
             let line = Line {
-                sender_id: self_id,
+                sender_id: store.user_id,
                 timestamp: message.created_at,
-                is_me: message.text.starts_with("/me "),
+                is_alone: message.text.starts_with("/me "),
             };
             // from the other end, away from the ids of messages
             let id = u64::MAX - message.local_id as u64;
@@ -1068,20 +1397,23 @@ impl TimelineState {
         last.is_none_or(|last| {
             last.sender_id != line.sender_id
                 || line.timestamp.abs_diff(last.timestamp) > GROUP as u64
-                || last.is_me
-                || line.is_me
+                || last.is_alone
+                || line.is_alone
         })
     }
 
     fn row(&self, entry: &Entry, store: &Store, unsent: &[&Unsent]) -> Row {
         match *entry {
             Entry::Top(End::Loading) | Entry::Bottom(End::Loading) => Row::Loading,
-            Entry::Top(End::More { failed }) => Row::LoadOlder { failed },
-            Entry::Bottom(End::More { failed }) => Row::LoadNewer { failed },
+            Entry::Top(End::More { failed, paused }) => Row::LoadOlder { failed, paused },
+            Entry::Bottom(End::More { failed, paused }) => Row::LoadNewer { failed, paused },
             Entry::Date(_, timestamp) => Row::DateSeparator { timestamp },
             Entry::Unread(_) => Row::UnreadMarker,
             Entry::Message {
-                id, show_header, ..
+                id,
+                show_header,
+                ref thread,
+                ..
             } => {
                 let at = self.find(id).expect("entries are made from the items");
                 let item = &self.items[at];
@@ -1115,6 +1447,7 @@ impl TimelineState {
                     .iter()
                     .any(|flag| item.has(flag)),
                     sender_muted: store.users.muted.contains(&message.sender_id),
+                    thread: thread.as_ref().map(|thread| self.thread_row(thread, store)),
                 })
             }
             Entry::Outbox {
@@ -1135,6 +1468,29 @@ impl TimelineState {
                     state: state.clone(),
                 })
             }
+        }
+    }
+
+    fn thread_row(&self, thread: &Thread, store: &Store) -> ThreadRow {
+        let people = thread.people.iter().map(|&user_id| {
+            let theirs = |item: &&Item| item.message.sender_id == user_id;
+            let message = self.items.iter().find(theirs).map(|item| &item.message);
+            let known = message.map_or("Someone", |m| &m.sender_full_name);
+            let avatar = message.and_then(|m| m.avatar_url.as_deref());
+            let (name, avatar_url) = person(store, &self.realm, user_id, known, avatar);
+            ThreadPerson {
+                user_id,
+                name,
+                avatar_url,
+            }
+        });
+        ThreadRow {
+            topic: thread.topic.clone(),
+            replies: thread.replies,
+            is_exact: thread.is_exact,
+            last_reply: thread.last_reply,
+            people: people.collect(),
+            unread: thread.unread,
         }
     }
 
@@ -1184,14 +1540,14 @@ impl TimelineState {
 
     /// Sends what changed since the last call, and starts requests that are wanted.
     pub fn publish(&mut self, store: &Store, outbox: &Outbox) {
-        if [self.all, self.older, self.newer].contains(&Wanted) {
+        if [self.all, self.older, self.newer, self.roots].contains(&Wanted) {
             self.wanted.notify_one();
         }
         let place = self.place(store);
         // the timeline may know the message before the outbox does
         let there = |m: &&Unsent| !matches!(m.step, Step::Sent(id) if self.find(id).is_ok());
         let unsent: Vec<_> = outbox.at(&place, store.user_id).filter(there).collect();
-        let entries = self.entries(store.user_id, &unsent);
+        let entries = self.entries(store, &unsent);
         let make = |entry: &Entry| self.row(entry, store, &unsent);
         let diffs = diff(&self.entries, &entries, Entry::id, make);
         self.entries = entries;
@@ -1213,7 +1569,7 @@ pub(crate) struct TopicMove<'a> {
     /// The topic itself and not just some of its messages. One message moved out is a new
     /// thread; more of them are the topic.
     pub whole: bool,
-    message_ids: &'a [u64],
+    pub message_ids: &'a [u64],
 }
 
 pub(crate) fn topic_move(event: &EventData) -> Option<TopicMove<'_>> {

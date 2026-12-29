@@ -10,6 +10,7 @@ use super::*;
 use crate::{
     Core,
     store::{
+        ThreadRoots,
         outbox::tests::{echo, session},
         tests::snapshot,
     },
@@ -224,9 +225,25 @@ impl Server {
         });
     }
 
+    /// Without a topic all of the channel.
     fn place(&self, place: &Conversation) -> impl Iterator<Item = &Message> {
-        let here = move |m: &&Message| Conversation::of(m, ME).unwrap() == *place;
+        let here = move |m: &&Message| match place {
+            Conversation::Topic(channel, topic) if topic.name.is_empty() => {
+                m.stream_id == Some(*channel)
+            }
+            _ => Conversation::of(m, ME).unwrap() == *place,
+        };
         self.messages.iter().filter(here)
+    }
+
+    /// The answers to what [`find_roots`] asks.
+    fn roots(&self, channel: u64, topics: Vec<TopicKey>) -> Vec<(TopicKey, u64)> {
+        let first = |topic: TopicKey| {
+            let place = Conversation::Topic(channel, topic.clone());
+            let id = self.place(&place).next()?.id;
+            Some((topic, id))
+        };
+        topics.into_iter().filter_map(first).collect()
     }
 
     /// Like `zerver/lib/narrow.py`.
@@ -304,7 +321,7 @@ impl App {
         for event in server.events.drain(..count) {
             self.outbox.event(&event);
             self.store.apply(event.clone()).unwrap();
-            self.state.apply(&event, &self.store);
+            self.state.apply(&event, &mut self.store);
             self.show();
         }
     }
@@ -314,13 +331,25 @@ impl App {
         self.receive(server, server.events.len());
         while let Some(load) = self.state.next_load(&self.store) {
             let page = server.page(&self.state.place(&self.store), &load.range);
-            self.finish(&load, Some(page));
+            let mut page = load.parse(page, &realm());
+            self.look_up(server, &load, &mut page);
+            self.state.finish(load.part, Some(page), &mut self.store);
+            self.show();
+        }
+    }
+
+    fn look_up(&self, server: &Server, load: &Load, page: &mut Page) {
+        if let Some(channel) = load.channel {
+            let topics = self
+                .state
+                .unknown_roots(Some((load.part, page)), &self.store);
+            page.roots = server.roots(channel, topics);
         }
     }
 
     fn finish(&mut self, load: &Load, page: Option<MessagePage>) {
         let page = page.map(|page| load.parse(page, &realm()));
-        self.state.finish(load.part, page, &self.store);
+        self.state.finish(load.part, page, &mut self.store);
         self.show();
     }
 
@@ -328,9 +357,13 @@ impl App {
     fn shown(&self) -> String {
         let shown = self.rows.iter().map(|row| match row {
             Row::Loading => "...".into(),
-            Row::LoadOlder { failed } | Row::LoadNewer { failed } => {
-                if *failed { "failed" } else { "more" }.into()
+            Row::LoadOlder { failed: true, .. } | Row::LoadNewer { failed: true, .. } => {
+                "failed".into()
             }
+            Row::LoadOlder { paused: true, .. } | Row::LoadNewer { paused: true, .. } => {
+                "paused".into()
+            }
+            Row::LoadOlder { .. } | Row::LoadNewer { .. } => "more".into(),
             Row::DateSeparator { .. } => "day".into(),
             Row::UnreadMarker => "new".into(),
             Row::Outbox(m) => format!("{}{}", if m.show_header { "+" } else { "" }, m.text),
@@ -352,7 +385,7 @@ fn rows(state: &TimelineState, store: &Store, outbox: &Outbox) -> Vec<Row> {
     let there = |m: &&Unsent| !matches!(m.step, Step::Sent(id) if state.find(id).is_ok());
     let place = state.place(store);
     let unsent: Vec<_> = outbox.at(&place, ME).filter(there).collect();
-    let entries = state.entries(ME, &unsent);
+    let entries = state.entries(store, &unsent);
     entries
         .iter()
         .map(|e| state.row(e, store, &unsent))
@@ -360,13 +393,21 @@ fn rows(state: &TimelineState, store: &Store, outbox: &Outbox) -> Vec<Row> {
 }
 
 /// What a timeline over the same range shows when it is made from the server's messages.
-fn truth(app: &App, server: &Server) -> Vec<Row> {
+fn truth(app: &mut App, server: &Server) -> Vec<Row> {
+    let mut roots = ThreadRoots::default();
+    for message in server.messages.iter().rev() {
+        if let Conversation::Topic(channel, topic) = Conversation::of(message, ME).unwrap() {
+            roots.set(channel, topic, message.id);
+        }
+    }
+    let known = std::mem::replace(&mut app.store.thread_roots, roots);
     let old = &app.state;
     let (sender, _) = async_channel::unbounded();
     let mut state = TimelineState::new(realm(), old.target.clone(), TimelineStart::Newest, sender);
     (state.day, state.all, state.loaded) = (old.day, Idle, true);
     (state.found_oldest, state.found_newest) = (old.found_oldest, old.found_newest);
     (state.oldest, state.first_unread) = (old.oldest, old.first_unread);
+    (state.thin_older, state.thin_newer) = (old.thin_older, old.thin_newer);
     for message in server.place(&old.place(&app.store)) {
         let after_start = old.found_oldest || Some(message.id) >= old.oldest;
         let before_end = old.found_newest || Some(message.id) <= old.newest;
@@ -374,7 +415,9 @@ fn truth(app: &App, server: &Server) -> Vec<Row> {
             state.insert(Item::new(message.clone(), &realm(), ME, &[]));
         }
     }
-    rows(&state, &app.store, &app.outbox)
+    let rows = rows(&state, &app.store, &app.outbox);
+    app.store.thread_roots = known;
+    rows
 }
 
 type Answer = Result<u64, Effect>;
@@ -391,20 +434,21 @@ fn random_changes_end_as_the_server_has_it() {
         dm(&[BOB]),
         dm(&[BOB, CAROL]),
         dm(&[]),
+        topic(GENERAL, ""),
     ];
     let (mut pages, mut reloads) = (0, 0);
-    for round in 0..400 {
+    for round in 0..600 {
         let mut server = Server::default();
         let (last_id, time) = (Cell::new(100), Cell::new(0));
-        let target = targets[[0, 0, 0, 4, 6][below(5)]].clone();
+        let target = targets[[0, 0, 4, 6, 7, 7, 7][below(7)]].clone();
         let send = |server: &mut Server, below: &mut dyn FnMut(usize) -> usize| {
             let id = last_id.get() + 1 + below(3) as u64;
             last_id.set(id);
             time.set(time.get() + [20, 200, 400, DAY][below(4)]);
-            let to = if below(3) > 0 {
+            let to = if below(3) > usize::from(target.channel().is_some()) {
                 &target
             } else {
-                &targets[below(7)]
+                &targets[below(8)]
             };
             server.send(id, to, [ME, BOB, BOB, CAROL][below(4)], time.get());
         };
@@ -430,8 +474,8 @@ fn random_changes_end_as_the_server_has_it() {
         let mut sending: Option<(Unsent, String, Option<Answer>)> = None;
         let mut by_key = std::collections::HashMap::new();
         let mut written = vec![];
-        // the request, its place, and the answer once the server has made it
-        let mut running: Option<(Load, Conversation, Option<MessagePage>)> = None;
+        // the request, its place, the answer once the server has made it, and if it is complete
+        let mut running: Option<(Load, Conversation, Option<Page>, bool)> = None;
         for _ in 0..150 {
             let count = server.messages.len();
             match below(25) {
@@ -449,7 +493,7 @@ fn random_changes_end_as_the_server_has_it() {
                         ),
                         5 | 6 if server.messages[at].stream_id.is_some() => {
                             let channel = [GENERAL, GENERAL, SANDBOX][below(3)];
-                            let topic = ["aaa", "AAA", "bbb", "ccc"][below(4)];
+                            let topic = ["aaa", "AAA", "bbb", "ccc", ""][below(5)];
                             let mode = ["change_one", "change_later", "change_all"][below(3)];
                             server.move_to(at, channel, topic, mode);
                         }
@@ -480,17 +524,24 @@ fn random_changes_end_as_the_server_has_it() {
                     None => {
                         let place = app.state.place(&app.store);
                         let load = app.state.next_load(&app.store);
-                        running = load.map(|load| (load, place, None));
+                        running = load.map(|load| (load, place, None, false));
                     }
-                    Some((load, place, page @ None)) => {
-                        *page = Some(server.page(place, &load.range));
+                    Some((load, place, page @ None, _)) => {
+                        *page = Some(load.parse(server.page(place, &load.range), &realm()));
+                    }
+                    // the first messages of threads come later
+                    Some((load, _, Some(page), is_complete @ false)) => {
+                        app.look_up(&server, load, page);
+                        *is_complete = true;
                     }
                     Some(_) => {}
                 },
                 17 | 18 => {
-                    if let Some((load, _, page @ Some(_))) = running.take_if(|r| r.2.is_some()) {
+                    if let Some((load, _, page, _)) = running.take_if(|r| r.3) {
                         pages += 1;
-                        app.finish(&load, page.filter(|_| below(8) > 0));
+                        let page = page.filter(|_| below(8) > 0);
+                        app.state.finish(load.part, page, &mut app.store);
+                        app.show();
                     }
                 }
                 20 => {
@@ -550,16 +601,25 @@ fn random_changes_end_as_the_server_has_it() {
                     app.outbox.new_queue();
                     reloads += 1;
                     server.events.clear();
-                    app.store = Store::new(snapshot());
+                    let new = Store::new(snapshot());
+                    let old = std::mem::replace(&mut app.store, new);
+                    app.store.thread_roots = old.thread_roots.doubted();
                     app.state.reload();
                     app.show();
                 }
                 _ => {}
             }
         }
-        if let Some((load, place, page)) = running {
-            let page = page.unwrap_or_else(|| server.page(&place, &load.range));
-            app.finish(&load, Some(page));
+        if let Some((load, place, page, is_complete)) = running {
+            let mut page = page.unwrap_or_else(|| {
+                let page = server.page(&place, &load.range);
+                load.parse(page, &realm())
+            });
+            if !is_complete {
+                app.look_up(&server, &load, &mut page);
+            }
+            app.state.finish(load.part, Some(page), &mut app.store);
+            app.show();
         }
         if let Some((message, _, answer)) = sending {
             let answer = answer.unwrap_or(Err(Effect::Refused));
@@ -598,7 +658,7 @@ fn random_changes_end_as_the_server_has_it() {
         assert_eq!(count, written.len(), "round {round}");
         assert!(app.state.loaded && app.state.all == Idle);
         assert!(
-            app.rows == truth(&app, &server),
+            truth(&mut app, &server) == app.rows,
             "round {round}: {}",
             app.shown()
         );
@@ -609,7 +669,7 @@ fn random_changes_end_as_the_server_has_it() {
             app.settle(&mut server);
         }
         assert!(
-            app.rows == truth(&app, &server),
+            truth(&mut app, &server) == app.rows,
             "round {round}: {}",
             app.shown()
         );
@@ -855,7 +915,7 @@ fn shows_who_types_here() {
             "type": "typing", "op": op, "message_type": "direct",
             "sender": {"user_id": sender}, "recipients": all,
         }));
-        app.state.apply(&event, &app.store);
+        app.state.apply(&event, &mut app.store);
         let typing = app.state.typing.iter();
         typing.map(|(id, _)| *id).collect::<Vec<_>>()
     };
@@ -873,8 +933,108 @@ fn shows_who_types_here() {
         flags: vec![],
         local_message_id: None,
     };
-    app.state.apply(&sent, &app.store);
+    app.state.apply(&sent, &mut app.store);
     assert!(app.state.typing.is_empty(), "sending ends it");
+}
+
+/// A channel with these messages, by topic, numbered from 1.
+fn channel(topics: &[&str]) -> (Server, App) {
+    let mut server = Server::default();
+    for (id, name) in (1..).zip(topics) {
+        server.send(id, &topic(GENERAL, name), BOB, 0);
+    }
+    server.events.clear();
+    // also those of the snapshot
+    server.read_all();
+    let mut app = App::new(topic(GENERAL, ""), TimelineStart::Newest);
+    app.settle(&mut server);
+    (server, app)
+}
+
+fn replies(app: &App, id: u64) -> u32 {
+    app.row(id).thread.as_ref().unwrap().replies
+}
+
+#[test]
+fn channel_with_pages_of_only_replies() {
+    // goes on by itself until there is something
+    let (_, app) = channel(&["", "aaa", "a", "a", "a", "a", "a", "a", "a", "a", "a", "a"]);
+    assert_eq!(app.shown(), "more day +3");
+    assert_eq!(replies(&app, 3), 9);
+
+    // but not for ever
+    let mut topics = vec!["a"; 60];
+    topics[0] = "";
+    let (mut server, mut app) = channel(&topics);
+    assert_eq!(app.shown(), "paused");
+    assert_eq!(app.state.items.len(), 5 * PAGE as usize);
+    app.state.want(true);
+    app.settle(&mut server);
+    assert_eq!(app.shown(), "paused");
+    app.state.want(true);
+    app.settle(&mut server);
+    assert_eq!(app.shown(), "more day +1 +2");
+    assert_eq!(replies(&app, 2), 58);
+}
+
+#[test]
+fn channel_with_older_threads() {
+    let (mut server, mut app) = channel(&["old", "older", "", "", "", "old", "", "x"]);
+    assert_eq!(app.shown(), "more day +4 5 7 +8");
+    // neither the reply on the page nor a new one is where the thread starts
+    let old = [topic(GENERAL, "old"), topic(GENERAL, "OLDER")];
+    server.send(9, &old[0], CAROL, 7);
+    server.send(10, &old[1], CAROL, 8);
+    app.receive(&mut server, 2);
+    assert_eq!(app.shown(), "more day +4 5 7 +8");
+    app.settle(&mut server);
+    assert_eq!(app.shown(), "more day +4 5 7 +8");
+    app.state.want(true);
+    app.settle(&mut server);
+    assert_eq!(app.shown(), "day +1 +2 +3 4 5 7 +8");
+    let thread = app.row(1).thread.as_ref().unwrap();
+    assert_eq!((&*thread.topic, thread.replies), ("old", 2));
+    assert_eq!((thread.last_reply, thread.is_exact), (Some(7), true));
+    let people: Vec<_> = thread.people.iter().map(|p| p.user_id).collect();
+    assert_eq!(people, [BOB, CAROL]);
+    assert_eq!(thread.unread, 1);
+}
+
+#[test]
+fn channel_with_a_new_thread() {
+    let (mut server, mut app) = channel(&["", "", "", "", "", "", ""]);
+    assert_eq!(app.shown(), "more day +3 4 5 6 7");
+    server.send(8, &topic(GENERAL, "new"), BOB, 0);
+    app.settle(&mut server);
+    assert_eq!(app.shown(), "more day +3 4 5 6 7 +8");
+    server.send(9, &topic(GENERAL, "NEW"), BOB, 0);
+    server.send(10, &topic(GENERAL, ""), BOB, 0);
+    app.settle(&mut server);
+    assert_eq!(app.shown(), "more day +3 4 5 6 7 +8 +10");
+    assert_eq!(replies(&app, 8), 1);
+}
+
+#[test]
+fn channel_whose_thread_loses_its_first_message() {
+    let (mut server, mut app) = channel(&["", "", "", "", "a", "a", "a", ""]);
+    assert_eq!(app.shown(), "more day +4 +5 +8");
+    // to a thread of its own
+    server.move_to(4, GENERAL, "b", "change_one");
+    app.settle(&mut server);
+    assert_eq!(app.shown(), "more day +4 +5 +6 +8");
+    assert_eq!((replies(&app, 5), replies(&app, 6)), (0, 1));
+    server.delete(5);
+    app.settle(&mut server);
+    assert_eq!(app.shown(), "more day +4 +5 +7 +8");
+    // a main message gets a thread, and another one goes in before it
+    server.move_to(3, GENERAL, "a", "change_one");
+    app.receive(&mut server, 1);
+    assert_eq!(app.shown(), "more day +4 +5 +8");
+    app.settle(&mut server);
+    assert_eq!(app.shown(), "more day +4 +5 +8");
+    server.move_to(4, SANDBOX, "a", "change_all");
+    app.settle(&mut server);
+    assert_eq!(app.shown(), "more day +4 +8");
 }
 
 #[test]
@@ -977,7 +1137,7 @@ fn live_timeline_follows_the_server() {
     let timeline = timeline.unwrap();
     let mut rows = vec![];
     wait(&timeline, &mut rows, |rows| ids(rows) == sent[1..12]);
-    assert!(matches!(rows[0], Row::LoadOlder { failed: false }));
+    assert!(matches!(rows[0], Row::LoadOlder { failed: false, .. }));
     timeline.load_older();
     wait(&timeline, &mut rows, |rows| ids(rows) == sent);
     // exactly as many after it as asked for, so there may be more

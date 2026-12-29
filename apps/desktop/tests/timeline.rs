@@ -40,6 +40,7 @@ fn message(id: u64) -> MessageRow {
         unread: false,
         mentions_us: false,
         sender_muted: false,
+        thread: None,
     }
 }
 
@@ -132,7 +133,10 @@ fn scroll_up_to(cx: &mut TestAppContext, window: AnyWindowHandle, id: u64) -> Pi
 
 #[gpui_kit::test]
 fn stays_in_place(cx: &mut TestAppContext) {
-    let mut rows = vec![Row::LoadOlder { failed: false }];
+    let mut rows = vec![Row::LoadOlder {
+        failed: false,
+        paused: false,
+    }];
     rows.extend(messages(100..150));
     let s = open_with(cx, TimelineStart::Newest, rows);
     let window = s.window;

@@ -20,8 +20,8 @@ pub use message::{Opening, Title};
 pub use sidebar::{ChannelRow, DmRow, Section, SidebarKey, SidebarRow};
 pub use switcher::SwitcherRow;
 pub use timeline::{
-    Allowed, MessageRow, OutboxRow, OutboxState, ReactionRow, Row, Timeline, TimelineStart,
-    TimelineTarget, TimelineUpdate,
+    Allowed, MessageRow, OutboxRow, OutboxState, ReactionRow, Row, ThreadPerson, ThreadRow,
+    Timeline, TimelineStart, TimelineTarget, TimelineUpdate,
 };
 pub(crate) use timeline::{TimelineState, topic_move};
 

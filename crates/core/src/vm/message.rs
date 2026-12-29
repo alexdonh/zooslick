@@ -129,6 +129,11 @@ impl Core {
         let client = self.client(account_id)?;
         let self_id = self.session.user_id(account_id)?;
         self.run(async move {
+            if target.channel().is_some() {
+                // the first message of a thread is not in the narrow
+                let ids = [message_id];
+                client.update_flags(&ids, FlagOp::Remove, "read").await?;
+            }
             let narrow = target.narrow(self_id);
             let mut range = Range {
                 anchor: Anchor::Id(message_id),

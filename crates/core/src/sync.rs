@@ -157,7 +157,10 @@ impl LiveData {
                 }
             }
             Update::Snapshot(snapshot) => {
-                *store = Some(Store::new((**snapshot).clone()));
+                let old = store.take().map(|store| store.thread_roots);
+                let mut new = Store::new((**snapshot).clone());
+                new.thread_roots = old.unwrap_or_default().doubted();
+                *store = Some(new);
                 self.queue_id.clone_from(&snapshot.queue_id);
                 self.emoji_url.clone_from(&snapshot.server_emoji_data_url);
                 self.emoji_wanted.notify_one();

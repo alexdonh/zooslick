@@ -8,6 +8,7 @@ mod groups;
 pub(crate) mod outbox;
 mod permissions;
 mod realm;
+mod thread_roots;
 mod unreads;
 mod users;
 
@@ -21,6 +22,7 @@ pub(crate) use channels::{Channels, TopicKey};
 pub(crate) use emoji::EmojiNames;
 pub(crate) use groups::Groups;
 pub(crate) use realm::{Limits, RealmStore};
+pub(crate) use thread_roots::ThreadRoots;
 pub(crate) use unreads::{Conversation, Count, Counts, Unreads};
 pub(crate) use users::Users;
 
@@ -42,6 +44,7 @@ pub(crate) struct Store {
     /// The newest message we know of in each conversation, by everyone but us. Keeps its
     /// place when that message is deleted, unlike a new snapshot.
     pub recent_dms: HashMap<Vec<u64>, u64>,
+    pub thread_roots: ThreadRoots,
 }
 
 impl Store {
@@ -75,6 +78,7 @@ impl Store {
             alert_words: s.alert_words,
             unreads: Unreads::new(s.unread_msgs, s.user_id),
             recent_dms: HashMap::new(),
+            thread_roots: ThreadRoots::default(),
         };
         for dm in s.recent_private_conversations {
             let place = Conversation::dm(dm.user_ids, s.user_id);
@@ -162,6 +166,7 @@ impl Store {
                 if let Message { message, .. } = &event {
                     self.see_dm(Conversation::of(message, self.user_id)?, message.id);
                 }
+                self.thread_roots.apply(&event);
                 self.unreads.apply(&event, &self.channels, self.user_id)?;
             }
 

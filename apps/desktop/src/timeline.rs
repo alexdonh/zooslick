@@ -645,8 +645,12 @@ impl TimelineView {
                 .justify_center()
                 .child(Spinner::new())
                 .into_any_element(),
-            Row::LoadOlder { failed: true } => retry_row("load-older", Timeline::load_older, cx),
-            Row::LoadNewer { failed: true } => retry_row("load-newer", Timeline::load_newer, cx),
+            &Row::LoadOlder { failed, paused } if failed || paused => {
+                ask_row("load-older", failed, Timeline::load_older, cx)
+            }
+            &Row::LoadNewer { failed, paused } if failed || paused => {
+                ask_row("load-newer", failed, Timeline::load_newer, cx)
+            }
             // drawn because it comes into view
             row @ (Row::LoadOlder { .. } | Row::LoadNewer { .. }) => {
                 if let Some(timeline) = &self.timeline {
@@ -767,7 +771,18 @@ impl TimelineView {
     }
 }
 
-fn retry_row(id: &'static str, load: fn(&Timeline), cx: &Context<TimelineView>) -> AnyElement {
+/// Loads only when the person asks.
+fn ask_row(
+    id: &'static str,
+    failed: bool,
+    load: fn(&Timeline),
+    cx: &Context<TimelineView>,
+) -> AnyElement {
+    let (text, label) = if failed {
+        ("Cannot load messages.", "Try again")
+    } else {
+        ("Only replies in threads here.", "Load more")
+    };
     let retry = cx.listener(move |this, _, _, _| {
         if let Some(timeline) = &this.timeline {
             load(timeline);
@@ -778,8 +793,8 @@ fn retry_row(id: &'static str, load: fn(&Timeline), cx: &Context<TimelineView>) 
         .h(px(40.))
         .justify_center()
         .gap_2()
-        .child("Cannot load messages.")
-        .child(Button::new(id).small().label("Try again").on_click(retry))
+        .child(text)
+        .child(Button::new(id).small().label(label).on_click(retry))
         .into_any_element()
 }
 
