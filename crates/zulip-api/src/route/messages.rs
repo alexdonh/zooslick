@@ -9,6 +9,9 @@ use crate::{
     model::*,
 };
 
+/// Messages per request when changing the flags of many.
+const STEP: u32 = 1000;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Anchor {
     Newest,
@@ -305,6 +308,35 @@ impl Client {
         self.post("messages/flags/narrow", params).await
     }
 
+    /// Like [`Client::update_flags_for_narrow`], but for all messages from the anchor on, however
+    /// many requests that takes.
+    pub async fn update_flags_from(
+        &self,
+        narrow: &Narrow,
+        anchor: Anchor,
+        op: FlagOp,
+        flag: &str,
+    ) -> Result<()> {
+        let mut range = Range {
+            anchor,
+            include_anchor: true,
+            num_before: 0,
+            num_after: STEP,
+        };
+        loop {
+            let done = self
+                .update_flags_for_narrow(narrow, &range, op, flag)
+                .await?;
+            match done.last_processed_id {
+                Some(last) if !done.found_newest => {
+                    range.anchor = Anchor::Id(last);
+                    range.include_anchor = false;
+                }
+                _ => return Ok(()),
+            }
+        }
+    }
+
     /// Who has read the message, without its sender and people who hide this.
     pub async fn read_receipts(&self, id: u64) -> Result<Vec<u64>> {
         #[derive(Deserialize)]
@@ -343,6 +375,39 @@ mod tests {
             local_id: "1",
             idempotency_key: "8e03978e-40d5-43e8-bc93-6894a57f9324",
         }
+    }
+
+    #[tokio::test]
+    async fn flags_change_until_the_newest_message() {
+        let server = MockServer::start().await;
+        for (last, found_newest) in [(1000, false), (1700, true)] {
+            let step = json!({"processed_count": 1, "updated_count": 1, "first_processed_id": 1,
+                "last_processed_id": last, "found_oldest": true, "found_newest": found_newest});
+            Mock::given(method("POST"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(step))
+                .up_to_n_times(1)
+                .mount(&server)
+                .await;
+        }
+        let client = Client::build(server.uri().parse().unwrap(), None, None).unwrap();
+        let narrow = Narrow::default().term("is", "unread");
+        let all = client.update_flags_from(&narrow, Anchor::Oldest, FlagOp::Add, "read");
+        all.await.unwrap();
+        let requests = server.received_requests().await.unwrap();
+        let bodies = requests.iter().map(|r| String::from_utf8_lossy(&r.body));
+        let bodies: Vec<_> = bodies.collect();
+        assert_eq!(bodies.len(), 2);
+        assert!(
+            bodies[0].contains("anchor=oldest&include_anchor=true"),
+            "{}",
+            bodies[0]
+        );
+        assert!(
+            bodies[1].contains("anchor=1000&include_anchor=false"),
+            "{}",
+            bodies[1]
+        );
+        assert!(bodies.iter().all(|body| body.contains("op=add&flag=read")));
     }
 
     #[tokio::test]

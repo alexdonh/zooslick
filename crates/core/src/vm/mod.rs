@@ -20,7 +20,7 @@ pub use composer::{
 pub use diff::{ListDiff, apply};
 pub use emoji::{EmojiCategory, EmojiSection};
 pub use message::{Opening, Title};
-pub use sidebar::{ChannelRow, DmRow, Section, SidebarKey, SidebarRow};
+pub use sidebar::{ChannelRow, DmRow, Section, SidebarKey, SidebarRow, next_place};
 pub use switcher::SwitcherRow;
 pub use threads::{
     ThreadItem, ThreadLevel, ThreadList, ThreadScope, ThreadState, ThreadsKey, ThreadsRow,

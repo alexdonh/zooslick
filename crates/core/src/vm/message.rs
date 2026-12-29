@@ -1,7 +1,7 @@
 //! What a person can do with a message, a link or a conversation.
 
 use url::Url;
-use zoolip_api::{Anchor, Client, Emoji, FlagOp, Range, ReactionType};
+use zoolip_api::{Anchor, Client, Emoji, FlagOp, Narrow, ReactionType};
 
 use super::{Completion, ReactionRow, TimelineTarget, composer::find_emoji, person};
 use crate::{
@@ -9,9 +9,6 @@ use crate::{
     content::{Destination, address, destination},
     store::{EmojiNames, Store},
 };
-
-/// Messages per request when marking as unread.
-const STEP: u32 = 1000;
 
 /// What to call a conversation.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -143,24 +140,27 @@ impl Core {
                 client.update_flags(&ids, FlagOp::Remove, "read").await?;
             }
             let narrow = target.narrow(self_id);
-            let mut range = Range {
-                anchor: Anchor::Id(message_id),
-                include_anchor: true,
-                num_before: 0,
-                num_after: STEP,
-            };
-            loop {
-                let done = client
-                    .update_flags_for_narrow(&narrow, &range, FlagOp::Remove, "read")
-                    .await?;
-                match done.last_processed_id {
-                    Some(last) if !done.found_newest => {
-                        range.anchor = Anchor::Id(last);
-                        range.include_anchor = false;
-                    }
-                    _ => return Ok(()),
-                }
-            }
+            let from = Anchor::Id(message_id);
+            let all = client.update_flags_from(&narrow, from, FlagOp::Remove, "read");
+            Ok(all.await?)
+        })
+        .await
+    }
+
+    /// The whole conversation; of a channel also its threads, because its number of unread
+    /// messages counts them too. `None` is everything there is.
+    pub async fn mark_read(&self, account_id: i64, target: Option<TimelineTarget>) -> Result<()> {
+        let client = self.client(account_id)?;
+        let self_id = self.session.user_id(account_id)?;
+        let narrow = target.map_or_else(Narrow::default, |target| match target.channel() {
+            Some(channel) => Narrow::default().channel(channel),
+            None => target.narrow(self_id),
+        });
+        // the server has an index for these
+        let narrow = narrow.term("is", "unread");
+        self.run(async move {
+            let all = client.update_flags_from(&narrow, Anchor::Oldest, FlagOp::Add, "read");
+            Ok(all.await?)
         })
         .await
     }

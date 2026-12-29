@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use url::Url;
 use zoolip_api::Channel;
 
-use super::{ListDiff, diff::Listener, person, threads::followed_with_unread};
+use super::{ListDiff, TimelineTarget, diff::Listener, person, threads::followed_with_unread};
 use crate::{
     Core, Result,
     store::{Count, Counts, Store},
@@ -137,6 +137,54 @@ impl SidebarRow {
             Self::Dm(row) => SidebarKey::Dm(row.user_ids.clone()),
         }
     }
+}
+
+impl SidebarRow {
+    /// What a click opens, if that is a conversation.
+    pub fn target(&self) -> Option<TimelineTarget> {
+        match self {
+            Self::Threads { .. } | Self::Section { .. } => None,
+            Self::Channel(row) => Some(TimelineTarget::Topic {
+                channel_id: row.id,
+                topic: String::new(),
+            }),
+            Self::Dm(row) => Some(TimelineTarget::Dm {
+                user_ids: row.user_ids.clone(),
+            }),
+        }
+    }
+
+    fn is_unread(&self) -> bool {
+        match self {
+            Self::Threads { .. } | Self::Section { .. } => false,
+            Self::Channel(row) => row.unread > 0 || row.mentions > 0,
+            Self::Dm(row) => row.unread > 0,
+        }
+    }
+}
+
+/// The conversation below or above the open one. Among the unread ones it goes on at the other
+/// end of the list.
+pub fn next_place(
+    rows: &[SidebarRow],
+    open: Option<&SidebarKey>,
+    down: bool,
+    only_unread: bool,
+) -> Option<TimelineTarget> {
+    let at = open.and_then(|open| rows.iter().position(|row| row.key() == *open));
+    let (above, below) = match at {
+        Some(at) => (&rows[..at], &rows[at + 1..]),
+        None if down => (&rows[..0], rows),
+        None => (rows, &rows[..0]),
+    };
+    let find = |row: &SidebarRow| row.target().filter(|_| !only_unread || row.is_unread());
+    let first = |rows: &[SidebarRow]| rows.iter().find_map(find);
+    let last = |rows: &[SidebarRow]| rows.iter().rev().find_map(find);
+    let (next, other_end) = match down {
+        true => (first(below), first(above)),
+        false => (last(above), last(below)),
+    };
+    next.or(other_end.filter(|_| only_unread))
 }
 
 // ponytail: made anew after every event; look at what changed first if that shows in a profile
@@ -439,6 +487,66 @@ mod tests {
         let collapsed = [Section::Dms.key(), Section::Channels.key()];
         let shown = shown_with(&store, &collapsed.into());
         assert_eq!(shown, ["= Channels", "general 1/0", "= Dms", "Bob 1/0"]);
+    }
+
+    #[test]
+    fn next_place_skips_what_is_no_conversation() {
+        let section = |section| SidebarRow::Section {
+            section,
+            is_collapsed: false,
+        };
+        let channel = |id, unread, mentions| {
+            SidebarRow::Channel(ChannelRow {
+                id,
+                name: String::new(),
+                is_private: false,
+                is_joined: true,
+                is_muted: false,
+                unread,
+                mentions,
+            })
+        };
+        let dm = SidebarRow::Dm(DmRow {
+            user_ids: vec![BOB],
+            name: String::new(),
+            avatar_url: None,
+            is_bot: false,
+            unread: 0,
+            mentions: 0,
+        });
+        let rows = [
+            SidebarRow::Threads { unread: 1 },
+            section(Section::Channels),
+            channel(1, 0, 0),
+            channel(2, 3, 0),
+            channel(3, 0, 1),
+            section(Section::Dms),
+            dm,
+        ];
+        let next = |open: Option<SidebarKey>, down, only_unread| {
+            let target = next_place(&rows, open.as_ref(), down, only_unread)?;
+            Some(match target {
+                TimelineTarget::Topic { channel_id, .. } => channel_id,
+                TimelineTarget::Dm { user_ids } => user_ids[0],
+                TimelineTarget::NewThread { .. } => unreachable!(),
+            })
+        };
+        let at = |id| Some(SidebarKey::Channel(id));
+        let bob = || Some(SidebarKey::Dm(vec![BOB]));
+        assert_eq!(next(at(3), true, false), Some(BOB));
+        assert_eq!(next(bob(), true, false), None);
+        assert_eq!(next(bob(), false, false), Some(3));
+        assert_eq!(next(at(1), false, false), None);
+        assert_eq!(next(Some(SidebarKey::Threads), true, false), Some(1));
+        // not in the list, or nothing is open
+        assert_eq!(next(at(99), true, false), Some(1));
+        assert_eq!(next(None, false, false), Some(BOB));
+
+        assert_eq!(next(at(1), true, true), Some(2));
+        assert_eq!(next(at(2), true, true), Some(3));
+        assert_eq!(next(at(3), true, true), Some(2));
+        assert_eq!(next(at(2), false, true), Some(3));
+        assert_eq!(next_place(&rows[..3], None, true, true), None);
     }
 
     #[test]
