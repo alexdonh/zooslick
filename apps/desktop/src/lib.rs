@@ -19,6 +19,7 @@ pub mod login;
 mod message_card;
 mod message_row;
 mod messages_view;
+mod notify;
 mod outgoing;
 mod rail;
 mod search;
@@ -177,6 +178,7 @@ pub fn init(core: Arc<Core>, cx: &mut App) {
     cx.set_global(GlobalCore(core));
     let accounts = cx.new(Accounts::new);
     cx.set_global(GlobalAccounts(accounts));
+    notify::init(cx);
     keymap::init(cx);
     sidebar::init(cx);
     timeline::init(cx);

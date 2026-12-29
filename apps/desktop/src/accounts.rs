@@ -17,6 +17,8 @@ pub struct Accounts {
     pub adding: bool,
     /// Something went wrong outside of any view.
     pub notice: Option<SharedString>,
+    /// A message to open as soon as the view of its account is there: account, message.
+    pub wanted: Option<(i64, u64)>,
     _updates: Task<()>,
 }
 
@@ -75,6 +77,7 @@ impl Accounts {
             active: active.and_then(|id| id.parse().ok()),
             adding: false,
             notice,
+            wanted: None,
             _updates: updates,
         }
     }

@@ -31,10 +31,33 @@ pub(crate) fn time_menu(
     title: &'static str,
     pick: impl Fn(i64, &mut Window, &mut App) + 'static,
 ) -> PopupMenu {
+    named_time_menu(menu, title, |name| name, pick)
+}
+
+/// Like [`time_menu`], but "For 1 hour" in place of "In 1 hour".
+pub(crate) fn duration_menu(
+    menu: PopupMenu,
+    title: &'static str,
+    pick: impl Fn(i64, &mut Window, &mut App) + 'static,
+) -> PopupMenu {
+    let name = |name: String| match name.strip_prefix("In ") {
+        Some(time) => format!("For {time}"),
+        None => format!("Until {}", name.replacen("Tomorrow", "tomorrow", 1)),
+    };
+    named_time_menu(menu, title, name, pick)
+}
+
+fn named_time_menu(
+    menu: PopupMenu,
+    title: &'static str,
+    name: fn(String) -> String,
+    pick: impl Fn(i64, &mut Window, &mut App) + 'static,
+) -> PopupMenu {
     let pick: Pick = Rc::new(pick);
     let choices = time_choices().into_iter().map(|choice| {
         let pick = pick.clone();
-        PopupMenuItem::new(choice.name).on_click(move |_, window, cx| pick(choice.at, window, cx))
+        PopupMenuItem::new(name(choice.name))
+            .on_click(move |_, window, cx| pick(choice.at, window, cx))
     });
     let menu = choices.fold(menu, PopupMenu::item);
     let other = PopupMenuItem::new("Choose a time…").on_click(move |_, window, cx| {

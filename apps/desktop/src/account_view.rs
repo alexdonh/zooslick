@@ -155,6 +155,19 @@ impl AccountView {
         cx.notify();
     }
 
+    /// Wherever it is by now.
+    pub fn open_message(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let (core, account) = (core(cx), self.id);
+        cx.spawn_in(window, async move |this, cx| {
+            let target = core.place_of(account, id).await;
+            let _ = this.update_in(cx, |this, window, cx| match target {
+                Ok(target) => this.open(target, TimelineStart::Message(id), window, cx),
+                Err(e) => Accounts::notify(&e, cx),
+            });
+        })
+        .detach();
+    }
+
     pub fn open_threads(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.remember(Place::Threads);
         self.sidebar

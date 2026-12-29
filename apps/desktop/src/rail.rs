@@ -1,32 +1,104 @@
 //! One icon for each organization.
 
+use std::time::Duration;
+
 use gpui_kit::{
     component::{
-        ActiveTheme, Icon, IconName,
-        menu::{ContextMenuExt, PopupMenuItem},
+        ActiveTheme, Icon,
+        button::{Button, ButtonCustomVariant, ButtonVariants},
+        menu::{ContextMenuExt, DropdownMenu, PopupMenuItem},
         tooltip::Tooltip,
         v_flex,
     },
     prelude::*,
     *,
 };
-use zoolip_core::vm::AccountRow;
+use zoolip_core::{
+    content::{local_clock, local_day},
+    vm::AccountRow,
+};
 
-use crate::{accounts::Accounts, image_loader::Picture, theme};
+use crate::{
+    accounts::Accounts, core, icons::IconName, image_loader::Picture, theme, when::duration_menu,
+};
 
 pub struct Rail {
     accounts: Entity<Accounts>,
     _changes: Subscription,
+    /// Draws again when the pause is over.
+    _pause: Task<()>,
 }
 
 impl Rail {
     pub fn new(cx: &mut Context<Self>) -> Self {
         let accounts = Accounts::global(cx);
         let changes = cx.observe(&accounts, |_, _, cx| cx.notify());
-        Self {
+        let mut this = Self {
             accounts,
             _changes: changes,
+            _pause: Task::ready(()),
+        };
+        this.await_pause(cx);
+        this
+    }
+
+    fn pause(&mut self, until: Option<i64>, cx: &mut Context<Self>) {
+        if let Err(e) = core(cx).pause_notifications(until) {
+            Accounts::notify(&e, cx);
         }
+        self.await_pause(cx);
+        cx.notify();
+    }
+
+    fn await_pause(&mut self, cx: &mut Context<Self>) {
+        let core = core(cx);
+        self._pause = cx.spawn(async move |this, cx| {
+            // each minute, as the clock of a timer can stand still while the computer sleeps
+            while let Ok(Some(_)) = core.notifications_paused() {
+                cx.background_executor()
+                    .timer(Duration::from_secs(60))
+                    .await;
+            }
+            let _ = this.update(cx, |_, cx| cx.notify());
+        });
+    }
+
+    fn notifications(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let until = core(cx).notifications_paused().ok().flatten();
+        let (icon, label) = match until {
+            Some(until) => {
+                let until = format!("{} {}", local_day(until), local_clock(until));
+                (
+                    IconName::BellOff,
+                    format!("Notifications paused until {until}"),
+                )
+            }
+            None => (IconName::Bell, "Pause notifications".into()),
+        };
+        let this = cx.weak_entity();
+        let theme = cx.theme();
+        let look = ButtonCustomVariant::new(cx)
+            .foreground(theme.sidebar_foreground)
+            .hover(theme.sidebar_accent)
+            .active(theme.sidebar_accent);
+        Button::new("notifications")
+            .custom(look)
+            .icon(icon)
+            .accessibility_label(label.clone())
+            .tooltip(label)
+            .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
+                let (set, end) = (this.clone(), this.clone());
+                let menu = menu.when(until.is_some(), |menu| {
+                    menu.item(PopupMenuItem::new("Resume notifications").on_click(
+                        move |_, _, cx| {
+                            let _ = end.update(cx, |this, cx| this.pause(None, cx));
+                        },
+                    ))
+                });
+                duration_menu(menu, "Pause notifications until", move |at, _, cx| {
+                    let _ = set.update(cx, |this, cx| this.pause(Some(at), cx));
+                })
+            })
     }
 
     fn organization(&self, row: &AccountRow, active: bool, cx: &App) -> impl IntoElement {
@@ -135,6 +207,7 @@ impl Render for Rail {
             .iter()
             .map(|row| self.organization(row, Some(row.id) == active, cx))
             .collect();
+        let notifications = self.notifications(cx);
         let theme = cx.theme();
         v_flex()
             .id("rail")
@@ -164,5 +237,7 @@ impl Render for Rail {
                     });
                 })),
             )
+            .child(div().flex_1())
+            .child(notifications)
     }
 }

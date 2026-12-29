@@ -129,9 +129,22 @@ impl Workspace {
                 .update(cx, |accounts, _| accounts.adding = true);
             self.login = Some((None, cx.new(|cx| Login::new(None, window, cx))));
         }
+        self.open_wanted(window, cx);
         // while the window is being made, it has no place for dialogs yet
         cx.defer_in(window, Self::focus_shown);
         cx.notify();
+    }
+
+    fn open_wanted(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((account, message)) = self.accounts.read(cx).wanted else {
+            return;
+        };
+        let view = self.view(cx).filter(|(id, _)| *id == account);
+        if let Some((_, view)) = view {
+            self.accounts
+                .update(cx, |accounts, _| accounts.wanted = None);
+            view.update(cx, |view, cx| view.open_message(message, window, cx));
+        }
     }
 
     fn focus_shown(&mut self, window: &mut Window, cx: &mut Context<Self>) {

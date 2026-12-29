@@ -36,7 +36,8 @@ gpui_kit::assets::icon_assets!(
         Shapes,
         Flag,
         Sparkles,
-        Trash
+        Trash,
+        BellOff
     ]
 );
 

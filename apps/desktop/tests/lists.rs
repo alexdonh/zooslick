@@ -446,3 +446,87 @@ fn live_drafts_of_two_apps(cx: &mut TestAppContext) {
     press(cx, window, "enter");
     wait(cx, window, "deletion there", |_, _| text().is_empty());
 }
+
+#[gpui_kit::test]
+fn live_notifications(cx: &mut TestAppContext) {
+    if !is_live() {
+        return;
+    }
+    let (core, _runtime, [alice, dave], window) = sign_in(cx);
+    let timeline = core.timeline(alice.id, channel(), TimelineStart::Newest);
+    let (timeline, mut rows) = (timeline.unwrap(), vec![]);
+    wait(cx, window, "connection", |_, _| {
+        find(&timeline, &mut rows, "");
+        !rows.is_empty()
+    });
+    let mut say = |cx: &mut TestAppContext, text: String| {
+        let composer = core.composer(alice.id, channel()).unwrap();
+        composer.edit(&format!("@**Dave** {text}"));
+        assert!(composer.send(false).unwrap());
+        let mut id = 0;
+        wait(cx, window, "message", |_, _| {
+            let row = find(&timeline, &mut rows, &format!("@Dave {text}"));
+            id = row.map_or(0, |row| row.id);
+            id > 0
+        });
+        id
+    };
+    // tests run at the same time, so there can be notices of others
+    let banner = |cx: &mut TestAppContext, id: u64| {
+        let tag = format!("{}:{id}", dave.id);
+        let shown = cx.shown_system_notifications();
+        shown.into_iter().find(|banner| banner.tag == tag)
+    };
+    let now = now();
+
+    // quiet while the person is here, and while they do not want to be disturbed
+    act(cx, window, |window, _| window.activate_window());
+    let quiet = say(cx, format!("quiet {now}"));
+    wait(cx, window, "unread mention", |window, _| {
+        let row = window.find("activity");
+        row.label().unwrap().contains(" unread")
+    });
+    VisualTestContext::from_window(window, cx).deactivate_window();
+    let later = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs() as i64 + 600;
+    core.pause_notifications(Some(later)).unwrap();
+    let paused = say(cx, format!("paused {now}"));
+    // the next banner comes after these, so they had their chance
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    cx.run_until_parked();
+    core.pause_notifications(None).unwrap();
+    let loud = say(cx, format!("loud {now}"));
+    let mut found = None;
+    for _ in 0..500 {
+        cx.run_until_parked();
+        found = banner(cx, loud);
+        if found.is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let found = found.expect("no banner");
+    assert_eq!(found.title, "Alice in #inherit-policy");
+    assert_eq!(found.body, format!("@Dave loud {now}"));
+    assert_eq!((banner(cx, quiet), banner(cx, paused)), (None, None));
+
+    // another organization is on the screen, or nothing at all
+    show(cx, &alice);
+    cx.run_until_parked();
+    let click = |cx: &mut TestAppContext| {
+        cx.simulate_system_notification_response(SystemNotificationResponse {
+            tag: found.tag.clone(),
+            action_id: None,
+        });
+        cx.run_until_parked();
+    };
+    click(cx);
+    wait(cx, window, "the message", has(("message", loud)));
+    let active = cx.update(|cx| Accounts::global(cx).read(cx).active().unwrap().id);
+    assert_eq!(active, dave.id);
+
+    let _ = window.update(cx, |_, window, _| window.remove_window());
+    cx.run_until_parked();
+    click(cx);
+    let window = cx.windows()[0];
+    wait(cx, window, "the message again", has(("message", loud)));
+}
