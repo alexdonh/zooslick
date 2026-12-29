@@ -6,6 +6,7 @@ use gpui_kit::{
     component::{
         ActiveTheme, Disableable, Icon, Sizable,
         button::{Button, ButtonVariants},
+        checkbox::Checkbox,
         h_flex,
         input::{Enter, InputEvent, Redo, Textarea, TextareaState, Undo},
         popover::Popover,
@@ -62,12 +63,17 @@ pub(crate) fn init(cx: &mut App) {
     cx.bind_keys(keys);
 }
 
+/// A message is on its way.
+pub struct Sent;
+
 pub struct Composer {
     account: i64,
     composer: vm::Composer,
     state: Option<ComposerState>,
     input: Entity<TextareaState>,
     placeholder: SharedString,
+    /// A reply in a thread goes to the channel too.
+    also_in_channel: bool,
     completions: Option<Completions>,
     /// Which completion is chosen.
     chosen: usize,
@@ -112,6 +118,7 @@ impl Composer {
                 composer,
                 state: None,
                 placeholder: "".into(),
+                also_in_channel: false,
                 completions: None,
                 chosen: 0,
                 dismissed: None,
@@ -146,6 +153,10 @@ impl Composer {
 
     pub fn text(&self, cx: &App) -> SharedString {
         self.input.read(cx).value()
+    }
+
+    pub fn set_thread_name(&self, name: &str) {
+        self.composer.set_thread_name(name);
     }
 
     /// Puts a text back that was not sent.
@@ -277,8 +288,10 @@ impl Composer {
     }
 
     fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match self.composer.send(false) {
+        match self.composer.send(self.also_in_channel) {
             Ok(true) => {
+                cx.emit(Sent);
+                self.also_in_channel = false;
                 self.input
                     .update(cx, |input, cx| input.set_value("", window, cx));
                 self.new_undo_step(cx);
@@ -357,10 +370,13 @@ impl Composer {
         match title {
             None => "Message".into(),
             Some(title) if title.is_direct => format!("Message {}", title.name),
-            Some(title) => match title.topic {
-                Some(topic) => format!("Message #{}, {topic}", title.name),
-                None => format!("Message #{}", title.name),
-            },
+            Some(title) => {
+                let is_thread = matches!(target, Some(TimelineTarget::NewThread { .. }));
+                match is_thread || title.topic.is_some() {
+                    true => "Reply in thread".into(),
+                    false => format!("Message #{}", title.name),
+                }
+            }
         }
     }
 
@@ -590,6 +606,8 @@ fn describe(account: i64, kind: &CompletionKind) -> (AnyElement, String, String)
     }
 }
 
+impl EventEmitter<Sent> for Composer {}
+
 impl Focusable for Composer {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
         self.input.focus_handle(cx)
@@ -710,6 +728,24 @@ impl Render for Composer {
                             .child(text)
                     }))
                     .child(self.buttons(cx)),
+            )
+            .when(
+                state.is_some_and(|state| state.can_copy_to_channel),
+                |view| {
+                    let toggle = cx.listener(|this, checked: &bool, _, cx| {
+                        this.also_in_channel = *checked;
+                        cx.notify();
+                    });
+                    view.child(
+                        div().pt_2().child(
+                            Checkbox::new("also-in-channel")
+                                .small()
+                                .label("Also send to channel")
+                                .checked(self.also_in_channel)
+                                .on_change(toggle),
+                        ),
+                    )
+                },
             )
     }
 }

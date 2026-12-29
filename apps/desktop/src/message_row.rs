@@ -118,7 +118,12 @@ impl TimelineView {
                     .child(content)
                     .when(is_plain && !row.reactions.is_empty(), |div| {
                         div.child(self.reactions(row, cx))
-                    }),
+                    })
+                    .children(
+                        row.thread
+                            .as_ref()
+                            .map(|thread| self.thread_footer(id, thread, cx)),
+                    ),
             )
             .when(is_active && is_plain, |div| {
                 div.child(self.toolbar(row, cx))
@@ -265,6 +270,17 @@ impl TimelineView {
             .shadow_sm()
             .children(quick)
             .child(self.picker_button(id, cx))
+            .when(self.thread(id).is_some(), |bar| {
+                bar.child(
+                    Button::new(("reply", id))
+                        .ghost()
+                        .small()
+                        .icon(IconName::MessageSquareText)
+                        .accessibility_label("Reply in thread")
+                        .tooltip("Reply in thread")
+                        .on_click(cx.listener(move |this, _, _, cx| this.open_thread(id, cx))),
+                )
+            })
             .child(star)
             .child(self.menu_button(id, cx))
     }
@@ -356,7 +372,13 @@ impl TimelineView {
         let state = problem.as_deref().unwrap_or("Sending");
         let label = format!("{}: {}. {state}", row.sender_name, row.text);
         let account = self.account;
+        let can_go_to_channel = row.can_go_to_channel;
         let buttons = |problem: String| {
+            let to_channel = move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                if let Err(e) = core(cx).send_in_channel(account, id) {
+                    Accounts::notify(&e, cx);
+                }
+            };
             let resend = move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
                 if let Err(e) = core(cx).resend_message(account, id) {
                     Accounts::notify(&e, cx);
@@ -375,7 +397,16 @@ impl TimelineView {
                 .child(div().text_color(theme.danger).child(problem))
                 .child(
                     h_flex()
+                        .flex_wrap()
                         .gap_2()
+                        .when(can_go_to_channel, |buttons| {
+                            buttons.child(
+                                Button::new(("to-channel", id as u64))
+                                    .small()
+                                    .label("Send in channel")
+                                    .on_click(to_channel),
+                            )
+                        })
                         .child(
                             Button::new(("resend", id as u64))
                                 .small()

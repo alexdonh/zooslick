@@ -62,6 +62,8 @@ pub enum TimelineEvent {
     Discarded(String),
     /// A link leads there.
     Open(TimelineTarget, TimelineStart),
+    /// To read or start the thread of a message.
+    OpenThread(TimelineTarget),
 }
 
 pub struct TimelineView {
@@ -93,6 +95,10 @@ pub struct TimelineView {
     pub(crate) revealed: HashSet<u64>,
     /// The message a link led to.
     pub(crate) linked: Option<u64>,
+    /// Beside the channel, where a thread needs no title of its own.
+    pub(crate) is_pane: bool,
+    /// The thread was made with a quote.
+    pub(crate) is_linked: bool,
     lightbox: Option<(Entity<Lightbox>, Subscription)>,
     focus: FocusHandle,
     _tasks: [Task<()>; 2],
@@ -192,6 +198,8 @@ impl TimelineView {
                 TimelineStart::Message(id) => Some(id),
                 _ => None,
             },
+            is_pane: false,
+            is_linked: false,
             lightbox: None,
             focus: cx.focus_handle(),
             _tasks: [rows, names],
@@ -232,6 +240,7 @@ impl TimelineView {
         {
             self.close_popups();
         }
+        self.is_linked = update.is_linked;
         if update.target != self.target {
             self.target = update.target.clone();
             cx.emit(TimelineEvent::Moved(update.target));
@@ -242,6 +251,7 @@ impl TimelineView {
             if self.rows.iter().any(|row| matches!(row, Row::Message(_))) {
                 self.start = None;
                 self.go_to_start(start);
+                self.to_newest &= !has_newest;
             }
         } else if self.to_newest || sent {
             self.to_newest = !has_newest;
@@ -340,9 +350,14 @@ impl TimelineView {
         last.is_some_and(|last| last.bottom() <= end)
     }
 
-    fn go_to_newest(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn go_to_newest(&mut self, cx: &mut Context<Self>) {
         self.linked = None;
-        if let Some(Row::LoadNewer { .. }) = self.rows.last() {
+        // also before the first messages are here, which may be old ones
+        let is_opening = self.start.is_some();
+        if is_opening {
+            self.start = Some(TimelineStart::Newest);
+        }
+        if is_opening || matches!(self.rows.last(), Some(Row::LoadNewer { .. })) {
             self.to_newest = true;
             if let Some(timeline) = &self.timeline {
                 timeline.go_to_newest();
@@ -394,6 +409,18 @@ impl TimelineView {
         if let Some(timeline) = &self.timeline {
             timeline.seen([message_id]);
         }
+    }
+
+    /// Where to answer a message in a thread. `None` where that is not offered.
+    pub(crate) fn thread(&self, message_id: u64) -> Option<TimelineTarget> {
+        let is_channel =
+            matches!(&self.target, TimelineTarget::Topic { topic, .. } if topic.is_empty());
+        let timeline = self.timeline.as_ref().filter(|_| is_channel);
+        timeline?.thread(message_id)
+    }
+
+    pub(crate) fn new_thread_name(&self) -> Option<String> {
+        self.timeline.as_ref()?.new_thread_name()
     }
 
     pub(crate) fn allowed(&self, message_id: u64) -> Allowed {
@@ -549,6 +576,15 @@ impl TimelineView {
             self.list.remeasure_items(index..index + 1);
         }
         cx.notify();
+    }
+
+    /// Whether there was something to cancel.
+    pub(crate) fn cancel_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let is_editing = self.editing.is_some();
+        if is_editing {
+            self.stop_edit(window, cx);
+        }
+        is_editing
     }
 
     pub(crate) fn stop_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -849,7 +885,7 @@ impl Render for TimelineView {
             .on_action(cx.listener(|this, _: &Newest, _, cx| this.go_to_newest(cx)))
             .size_full()
             .children(self.lightbox.as_ref().map(|(lightbox, _)| lightbox.clone()))
-            .child(self.header(cx))
+            .when(!self.is_pane, |view| view.child(self.header(cx)))
             .child(
                 div()
                     .relative()

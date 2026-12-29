@@ -50,6 +50,8 @@ pub struct ComposerState {
     /// Changes when the whole topic is renamed or moved.
     pub target: TimelineTarget,
     pub attachments: Vec<Attachment>,
+    /// This is a thread, and its channel takes replies too.
+    pub can_copy_to_channel: bool,
     /// Why the message cannot be sent now.
     pub blocked: Option<Blocked>,
 }
@@ -429,7 +431,7 @@ async fn upload(
         {
             open.set_file(id, AttachmentState::Uploading { percent });
             let blocked = open.sent.as_ref().and_then(|state| state.blocked.clone());
-            open.publish(blocked);
+            open.publish(blocked, None);
         }
     };
     let state = match client.upload(&name, data, progress).await {
@@ -476,7 +478,8 @@ impl Link {
             let mut composers = self.composers.lock();
             let open = composers.get_mut(&self.id)?;
             let result = change.take()?(open, live);
-            open.publish(open.blocked(live.map(|(_, live)| live)));
+            let live = live.map(|(_, live)| live);
+            open.publish(open.blocked(live), live);
             Some(result)
         };
         match self.connected(|client, live| run(Some((client, live)))) {
@@ -508,7 +511,7 @@ impl Composers {
     pub fn publish(&self, account_id: i64, live: Option<&LiveData>) {
         for open in self.lock().values_mut() {
             if open.account_id == account_id {
-                open.publish(open.blocked(live));
+                open.publish(open.blocked(live), live);
             }
         }
     }
@@ -706,11 +709,30 @@ impl Open {
         })
     }
 
-    fn publish(&mut self, blocked: Option<Blocked>) {
+    /// A new thread or one that exists, in a channel that also has main messages.
+    fn can_copy_to_channel(&self, store: &Store) -> bool {
+        let channel_id = match &self.target {
+            TimelineTarget::Topic { topic, .. } if topic.is_empty() => return false,
+            TimelineTarget::Topic { channel_id, .. }
+            | TimelineTarget::NewThread { channel_id, .. } => channel_id,
+            TimelineTarget::Dm { .. } => return false,
+        };
+        let channel = store.channels.by_id.get(channel_id);
+        channel.is_some_and(|c| store.topics_policy(c) != TopicsPolicy::DisableEmptyTopic)
+    }
+
+    /// Without `live` it is as before.
+    fn publish(&mut self, blocked: Option<Blocked>, live: Option<&LiveData>) {
+        let store = live.and_then(|live| live.store.as_ref());
+        let can_copy_to_channel = match (store, &self.sent) {
+            (Some(store), _) => self.can_copy_to_channel(store),
+            (None, sent) => sent.as_ref().is_some_and(|sent| sent.can_copy_to_channel),
+        };
         let files = self.files.iter().map(|file| file.attachment.clone());
         let state = ComposerState {
             target: self.target.clone(),
             attachments: files.collect(),
+            can_copy_to_channel,
             blocked,
         };
         if self.sent.as_ref() != Some(&state) {

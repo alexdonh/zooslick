@@ -60,7 +60,7 @@ impl Server for Client {
 
 /// How a thread would start from a main message.
 pub(crate) struct Start {
-    name: String,
+    pub name: String,
     can_create: bool,
     can_move: bool,
     /// "Alice said:" with a link.

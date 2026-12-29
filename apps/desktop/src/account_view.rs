@@ -16,18 +16,24 @@ use zoolip_core::{
 
 use crate::{
     accounts::Accounts,
-    composer::Composer,
+    composer::{Composer, Sent},
     core, log_error,
     sidebar::{Sidebar, SidebarEvent},
+    thread_pane::{ThreadEvent, ThreadPane},
     timeline::{TimelineEvent, TimelineView},
 };
 
 const SIDEBAR_WIDTH: &str = "sidebar_width";
+const THREAD_WIDTH: &str = "thread_width";
+/// In a narrower window a thread takes the place of its channel.
+const WIDE: Pixels = px(900.);
 
 pub struct AccountView {
     id: i64,
     sidebar: Entity<Sidebar>,
     sidebar_width: Pixels,
+    thread: Option<(Entity<ThreadPane>, Subscription)>,
+    thread_width: Pixels,
     /// Of what is open.
     parts: Option<Parts>,
     _sidebar_events: Subscription,
@@ -36,7 +42,7 @@ pub struct AccountView {
 struct Parts {
     timeline: Entity<TimelineView>,
     composer: Entity<Composer>,
-    _events: Subscription,
+    _events: [Subscription; 2],
 }
 
 impl AccountView {
@@ -44,14 +50,16 @@ impl AccountView {
     pub fn new(id: i64, window: &mut Window, cx: &mut App) -> Result<Entity<Self>> {
         let core = core(cx);
         let updates = core.sidebar(id)?;
-        let width = core.setting(SIDEBAR_WIDTH)?.and_then(|w| w.parse().ok());
+        let sidebar_width = width(SIDEBAR_WIDTH, 260., cx);
         Ok(cx.new(|cx| {
             let sidebar = cx.new(|cx| Sidebar::new(id, updates, cx));
             Self {
                 id,
                 _sidebar_events: cx.subscribe_in(&sidebar, window, Self::sidebar_event),
                 sidebar,
-                sidebar_width: px(width.unwrap_or(260.)),
+                sidebar_width,
+                thread: None,
+                thread_width: px(0.),
                 parts: None,
             }
         }))
@@ -93,13 +101,19 @@ impl AccountView {
             let composer = Composer::new(self.id, target.clone(), window, cx)?;
             composer.focus_handle(cx).focus(window, cx);
             Ok(Parts {
-                _events: cx.subscribe_in(&timeline, window, Self::timeline_event),
+                _events: [
+                    cx.subscribe_in(&timeline, window, Self::timeline_event),
+                    shows_sent(&timeline, &composer, cx),
+                ],
                 timeline,
                 composer,
             })
         };
         match open() {
-            Ok(parts) => self.parts = Some(parts),
+            Ok(parts) => {
+                self.parts = Some(parts);
+                self.thread = None;
+            }
             Err(e) => Accounts::notify(&e, cx),
         }
         cx.notify();
@@ -124,13 +138,72 @@ impl AccountView {
                 }
             }
             TimelineEvent::Open(target, start) => self.open(target.clone(), *start, window, cx),
+            TimelineEvent::OpenThread(target) => self.open_thread(target.clone(), window, cx),
         }
+    }
+
+    fn open_thread(&mut self, target: TimelineTarget, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((pane, _)) = &self.thread
+            && *pane.read(cx).target(cx) == target
+        {
+            return pane.update(cx, |pane, cx| pane.focus(window, cx));
+        }
+        match ThreadPane::open(self.id, target, window, cx) {
+            Ok(pane) => {
+                let events =
+                    cx.subscribe_in(&pane, window, |this, _, event, window, cx| match event {
+                        ThreadEvent::Close => this.close_thread(window, cx),
+                        ThreadEvent::Open(target, start) => {
+                            this.open(target.clone(), *start, window, cx);
+                        }
+                    });
+                self.thread = Some((pane, events));
+                self.thread_width = width(THREAD_WIDTH, 380., cx);
+            }
+            Err(e) => Accounts::notify(&e, cx),
+        }
+        cx.notify();
+    }
+
+    fn close_thread(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.thread = None;
+        if let Some(parts) = &self.parts {
+            parts.composer.focus_handle(cx).focus(window, cx);
+        }
+        cx.notify();
     }
 }
 
+/// What someone sends comes into view, also when they read something old.
+pub(crate) fn shows_sent(
+    timeline: &Entity<TimelineView>,
+    composer: &Entity<Composer>,
+    cx: &mut App,
+) -> Subscription {
+    let timeline = timeline.downgrade();
+    cx.subscribe(composer, move |_, _: &Sent, cx| {
+        let _ = timeline.update(cx, |timeline, cx| timeline.go_to_newest(cx));
+    })
+}
+
+/// As the person left it.
+fn width(key: &str, default: f32, cx: &App) -> Pixels {
+    let saved = core(cx).setting(key).ok().flatten();
+    px(saved
+        .and_then(|width| width.parse().ok())
+        .unwrap_or(default))
+}
+
 impl Render for AccountView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let thread = self.thread.as_ref().map(|(pane, _)| pane.clone());
+        let is_wide = window.viewport_size().width >= WIDE;
+        let (thread, instead) = match is_wide {
+            true => (thread, None),
+            false => (None, thread),
+        };
         let content = match &self.parts {
+            _ if instead.is_some() => div().size_full().children(instead).into_any_element(),
             Some(parts) => v_flex()
                 .size_full()
                 .child(div().flex_1().min_h_0().child(parts.timeline.clone()))
@@ -152,10 +225,26 @@ impl Render for AccountView {
                     .child(self.sidebar.clone()),
             )
             .child(resizable_panel().child(content))
+            .children(thread.map(|thread| {
+                let divider = cx.theme().border;
+                resizable_panel()
+                    .size(self.thread_width)
+                    .size_range(px(320.)..px(600.))
+                    .child(
+                        div()
+                            .size_full()
+                            .border_l_1()
+                            .border_color(divider)
+                            .child(thread),
+                    )
+            }))
             .on_resize(|state, _, cx| {
-                if let Some(width) = state.read(cx).sizes().first() {
-                    let width = f32::from(*width).to_string();
-                    log_error(core(cx).set_setting(SIDEBAR_WIDTH, &width));
+                let sizes = state.read(cx).sizes().clone();
+                for (key, width) in [(SIDEBAR_WIDTH, sizes.first()), (THREAD_WIDTH, sizes.get(2))] {
+                    if let Some(width) = width {
+                        let width = f32::from(*width).to_string();
+                        log_error(core(cx).set_setting(key, &width));
+                    }
                 }
             })
     }

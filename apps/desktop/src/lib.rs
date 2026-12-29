@@ -17,6 +17,8 @@ pub mod sidebar;
 mod single_instance;
 mod status;
 pub mod theme;
+mod thread_footer;
+mod thread_pane;
 pub mod timeline;
 mod window_bounds;
 pub mod workspace;
@@ -164,6 +166,7 @@ pub fn init(core: Arc<Core>, cx: &mut App) {
     cx.set_global(GlobalAccounts(accounts));
     sidebar::init(cx);
     timeline::init(cx);
+    thread_pane::init(cx);
     composer::init(cx);
     init_menus(cx);
 }

@@ -41,7 +41,7 @@ use crate::{
         outbox::{self, Outbox, Step, Unsent},
     },
     sync::Live,
-    thread::reply::thread_of,
+    thread::reply::{Start, thread_of},
 };
 
 /// Messages per request and direction. Small in tests, to have more pages.
@@ -346,6 +346,18 @@ impl Timeline {
             message_id,
             name: String::new(),
         })
+    }
+
+    /// What the thread that starts here will be called if nobody names it. Another number may
+    /// follow if there is such a thread already.
+    pub fn new_thread_name(&self) -> Option<String> {
+        let live = self.live.lock();
+        let (store, state) = (live.store.as_ref()?, live.timelines.get(&self.id)?);
+        let TimelineTarget::NewThread { message_id, .. } = state.target else {
+            return None;
+        };
+        let message = &state.items[state.find(message_id).ok()?].message;
+        Some(Start::new(store, live.realm(), message, "", &[]).name)
     }
 
     pub fn load_older(&self) {
