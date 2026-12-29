@@ -86,6 +86,8 @@ services:
       SETTING_MEMCACHED_LOCATION: "memcached:11211"
       SETTING_RABBITMQ_HOST: "rabbitmq"
       SETTING_REDIS_HOST: "redis"
+      # Zulip allows 200 requests per minute, which the live tests exceed together.
+      SETTING_RATE_LIMITING_RULES: '{"api_by_user": [(60, 1000)]}'
     volumes:
       - "zulip:/data:rw"
       - "./certs/server:/data/certs/manual:ro"
