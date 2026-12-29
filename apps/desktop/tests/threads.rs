@@ -236,8 +236,8 @@ fn live_threads_view(cx: &mut TestAppContext) {
     assert!(act(cx, window, has("thread-pane")));
     menu(cx, "Rename thread…");
     act(cx, window, |window, cx| {
-        window.press("end", cx);
-        window.input(" again", cx);
+        // all of the old name is selected
+        window.input(&format!("{text} again"), cx);
         window.press("enter", cx);
     });
     let name = format!("{text} again");

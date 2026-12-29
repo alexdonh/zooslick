@@ -514,6 +514,70 @@ fn live_replies_follow_their_thread() {
     delete(sent);
 }
 
+fn other_topic(channel_id: u64, topic: &str) -> String {
+    let path = format!("users/me/{channel_id}/topics");
+    let answer = api("alice", "GET", &path, &[("allow_empty_topic_name", "true")]);
+    let names = answer["topics"].as_array().unwrap().iter();
+    let mut names = names.map(|topic| topic["name"].as_str().unwrap());
+    let other = names.find(|name| !name.is_empty() && *name != topic);
+    other.unwrap().to_owned()
+}
+
+/// Members can rename only what is younger than a week, but resolve everything.
+#[test]
+fn live_old_thread_can_be_resolved_but_not_renamed() {
+    let Some(core) = core() else {
+        return;
+    };
+    let general = channel_id("general");
+    let bob = account(&core, "bob");
+    let week_ago = chrono::Utc::now().timestamp() - 8 * 24 * 3600;
+    let form = [
+        ("anchor", "oldest"),
+        ("num_before", "0"),
+        ("num_after", "50"),
+        ("allow_empty_topic_name", "true"),
+        (
+            "narrow",
+            &format!(r#"[{{"operator":"channel","operand":{general}}}]"#),
+        ),
+    ];
+    let answer = api("bob", "GET", "messages", &form);
+    let old = answer["messages"].as_array().unwrap().iter().find(|m| {
+        let topic = m["subject"].as_str().unwrap();
+        !topic.is_empty() && !topic.starts_with('✔') && m["timestamp"].as_i64() < Some(week_ago)
+    });
+    let topic = old.expect("the seed has old threads")["subject"]
+        .as_str()
+        .unwrap();
+    let mut pane = Pane::open(
+        &core,
+        bob,
+        TimelineTarget::Topic {
+            channel_id: general,
+            topic: topic.into(),
+        },
+    );
+    let renamed = core.rename_thread(bob, general, topic.into(), unique("New"));
+    let problem = block_on(renamed).unwrap_err().message();
+    assert!(
+        problem.contains("only have permission to move"),
+        "{problem}"
+    );
+
+    let resolved = format!("✔ {topic}");
+    let is_called = |pane: &mut Pane, name: &str| {
+        pane.wait(
+            |pane| matches!(&pane.target, TimelineTarget::Topic { topic, .. } if topic == name),
+        );
+    };
+    block_on(core.resolve_thread(bob, general, topic.into(), true)).unwrap();
+    is_called(&mut pane, &resolved);
+    // at once, so that the server takes its notice back
+    block_on(core.resolve_thread(bob, general, resolved, false)).unwrap();
+    is_called(&mut pane, topic);
+}
+
 /// Bob answers Alice, who then does everything there is to do with a thread.
 #[test]
 fn live_thread_lists_and_actions() {
@@ -580,6 +644,23 @@ fn live_thread_lists_and_actions() {
     level(ThreadLevel::Followed);
     wait("back", &mut || find(&mut lists[0], &topic).is_some());
 
+    for (name, problem) in [
+        (
+            "General Chat",
+            "Zulip uses this name for messages outside of threads.",
+        ),
+        (
+            "(no topic)",
+            "Zulip uses this name for messages outside of threads.",
+        ),
+        (
+            &*other_topic(general, &topic),
+            "There is already a thread with this name.",
+        ),
+    ] {
+        let renamed = core.rename_thread(alice, general, topic.clone(), name.to_uppercase());
+        assert_eq!(block_on(renamed).unwrap_err().message(), problem);
+    }
     let name = unique("Another name");
     let renamed = core.rename_thread(alice, general, topic.clone(), format!(" {name} "));
     block_on(renamed).unwrap();

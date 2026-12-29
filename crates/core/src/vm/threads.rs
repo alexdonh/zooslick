@@ -23,6 +23,7 @@ use crate::{
     AbortOnDrop, Core, Error, Result, content,
     store::{Conversation, Count, Store, TopicKey, outbox},
     sync::Live,
+    thread::name::new_name,
 };
 
 const RESOLVED: &str = "✔ ";
@@ -724,7 +725,8 @@ impl Core {
         self.rename_topic(account_id, channel_id, topic, new).await
     }
 
-    /// A resolved thread stays resolved. An empty name changes nothing.
+    /// A resolved thread stays resolved. An empty name changes nothing; that of another thread
+    /// is refused.
     pub async fn rename_thread(
         &self,
         account_id: i64,
@@ -732,16 +734,20 @@ impl Core {
         topic: String,
         name: String,
     ) -> Result<()> {
-        // an empty topic would put the messages into the channel
-        let (name, _) = split_name(name.trim());
-        if name.is_empty() {
-            return Ok(());
+        let client = self.client(account_id)?;
+        let topics = self.run(async move { Ok(client.topics(channel_id).await?) });
+        let topics = topics.await?.into_iter();
+        let topics: Vec<_> = topics.map(|topic| TopicKey::new(topic.name)).collect();
+        let new = self.read_live(account_id, |live| {
+            let realm = &live.store.as_ref().ok_or(Error::NotConnected)?.realm;
+            let max_length = realm.limits.max_topic_length;
+            let empty_topic = &realm.settings.realm_empty_topic_display_name;
+            new_name(&topic, &name, &topics, max_length, empty_topic)
+        })??;
+        match new {
+            Some(new) => self.rename_topic(account_id, channel_id, topic, new).await,
+            None => Ok(()),
         }
-        let new = match split_name(&topic) {
-            (_, true) => format!("{RESOLVED}{name}"),
-            _ => name.to_owned(),
-        };
-        self.rename_topic(account_id, channel_id, topic, new).await
     }
 
     async fn rename_topic(
@@ -756,7 +762,7 @@ impl Core {
         }
         let client = self.client(account_id)?;
         self.run(async move {
-            // any message will do, but only a new one is always young enough
+            // any message will do; how old the others may be is up to the server
             let narrow = Narrow::default().channel(channel_id).topic(&topic);
             let range = Range {
                 anchor: Anchor::Newest,

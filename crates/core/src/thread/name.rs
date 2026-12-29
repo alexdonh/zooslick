@@ -3,6 +3,7 @@
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::{
+    Error,
     content::{self, Block, Image, Inline},
     store::TopicKey,
 };
@@ -36,9 +37,8 @@ pub(crate) fn thread_name(source: &Source, existing: &[TopicKey]) -> String {
             false => String::new(),
         },
     ];
-    let reserved = ["(no topic)", source.empty_topic].map(TopicKey::new);
     let is_good = |name: &String, limit| {
-        !name.is_empty() && !reserved.contains(&TopicKey::new(cut(name, limit)))
+        !name.is_empty() && !is_reserved(&cut(name, limit), source.empty_topic)
     };
     let wanted = Some(clean(source.wanted)).filter(|name| is_good(name, source.max_length));
     if wanted.is_some() {
@@ -65,6 +65,46 @@ pub(crate) fn thread_name(source: &Source, existing: &[TopicKey]) -> String {
         unique = cut(&name, limit.saturating_sub(end.len())) + &end;
     }
     unique
+}
+
+/// The server takes these for no topic at all.
+fn is_reserved(name: &str, empty_topic: &str) -> bool {
+    let name = TopicKey::new(name);
+    ["(no topic)", empty_topic]
+        .map(TopicKey::new)
+        .contains(&name)
+}
+
+/// What the topic is called after a person gave it another name; `None` if there is nothing to
+/// do. A resolved thread stays resolved. Refuses names that would put the messages into the
+/// channel or into another thread, as nobody could take them apart again.
+pub(crate) fn new_name(
+    topic: &str,
+    wanted: &str,
+    existing: &[TopicKey],
+    max_length: usize,
+    empty_topic: &str,
+) -> Result<Option<String>, Error> {
+    let own = without_mark(topic);
+    let mark = if topic.starts_with("✔ ") {
+        "✔ "
+    } else {
+        ""
+    };
+    let limit = max_length.saturating_sub(mark.chars().count());
+    let name = cut(without_mark(&clean(wanted)), limit);
+    if name.is_empty() {
+        return Ok(None);
+    }
+    if is_reserved(&name, empty_topic) {
+        return Err(Error::ReservedName);
+    }
+    let key = TopicKey::new(&*name);
+    let others = existing.iter().map(|topic| without_mark(&topic.name));
+    if key != TopicKey::new(own) && others.map(TopicKey::new).any(|other| other == key) {
+        return Err(Error::NameTaken);
+    }
+    Ok(Some(format!("{mark}{name}")).filter(|name| name != topic))
 }
 
 #[derive(Default)]
@@ -187,6 +227,30 @@ fn cut(text: &str, limit: usize) -> String {
 mod tests {
     use super::*;
     use crate::content::parse;
+
+    #[test]
+    fn renaming_never_joins_or_dissolves_threads() {
+        let existing = ["Lunch", "✔ Retro", "Plan", ""].map(TopicKey::new);
+        let new = |topic: &str, wanted: &str| {
+            let name = new_name(topic, wanted, &existing, 12, "general chat");
+            name.map_err(|e| e.to_string())
+        };
+        let to = |name: &str| Ok(Some(name.to_owned()));
+        assert_eq!(new("Lunch", " Dinner\n now "), to("Dinner now"));
+        assert_eq!(new("Lunch", "lunch"), to("lunch"));
+        assert_eq!(new("✔ Retro", "Review"), to("✔ Review"));
+        assert_eq!(new("Lunch", "✔ Dinner"), to("Dinner"));
+        for same in ["", " ", "✔ ", "Lunch"] {
+            assert_eq!(new("Lunch", same), Ok(None), "{same:?}");
+        }
+        for (topic, taken) in [("Lunch", "plan"), ("Lunch", "retro"), ("✔ Retro", "LUNCH")] {
+            assert_eq!(new(topic, taken), Err(Error::NameTaken.to_string()));
+        }
+        for reserved in ["General chat", "(no topic)"] {
+            assert_eq!(new("Lunch", reserved), Err(Error::ReservedName.to_string()));
+        }
+        assert_eq!(new("✔ Retro", "a very long name"), to("✔ a very…"));
+    }
 
     fn name_with(html: &str, existing: &[&str]) -> String {
         let realm = "https://chat.example.com".parse().unwrap();

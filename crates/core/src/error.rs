@@ -20,6 +20,10 @@ pub enum Error {
     NotConnected,
     #[error("the thread has no messages any more")]
     EmptyThread,
+    #[error("another thread has this name")]
+    NameTaken,
+    #[error("this name means no topic")]
+    ReservedName,
     #[error("no such emoji")]
     UnknownEmoji,
     #[error("not a link for the browser")]
@@ -74,6 +78,8 @@ impl Error {
             Self::UnsafeLink => "Zoolip does not open links of this kind.",
             Self::NoPendingLogin => "This sign-in link was used already. Start again.",
             Self::WrongRealm => "This sign-in link belongs to another organization.",
+            Self::NameTaken => "There is already a thread with this name.",
+            Self::ReservedName => "Zulip uses this name for messages outside of threads.",
             Self::EmptyThread => "This thread has no messages any more.",
             Self::InvalidLoginLink => "This is not a sign-in link. It starts with zulip://login.",
         };

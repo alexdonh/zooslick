@@ -168,7 +168,10 @@ impl ThreadPane {
 
     fn start_rename(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
         let input = cx.new(|cx| InputState::new(window, cx).default_value(name.to_owned()));
-        input.read(cx).focus_handle(cx).focus(window, cx);
+        input.update(cx, |input, cx| {
+            input.focus(window, cx);
+            input.set_selected_range(0..name.len(), cx);
+        });
         let events = cx.subscribe_in(&input, window, |this, input, event, window, cx| {
             if let InputEvent::PressEnter { .. } = event {
                 let name = input.read(cx).value().to_string();
