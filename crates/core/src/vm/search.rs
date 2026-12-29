@@ -391,6 +391,17 @@ fn cut(page: MessagePage, wanted: &Wanted) -> (Vec<Message>, Option<u64>) {
 }
 
 fn hit(store: &Store, realm: &Url, message: &Message) -> Option<SearchHit> {
+    let marked = message.match_content.as_ref();
+    let content = parse(marked.unwrap_or(&message.content), realm);
+    hit_with(store, realm, message, Arc::new(content))
+}
+
+pub(super) fn hit_with(
+    store: &Store,
+    realm: &Url,
+    message: &Message,
+    content: Arc<Vec<Block>>,
+) -> Option<SearchHit> {
     let target = match Conversation::of(message, store.user_id).ok()? {
         Conversation::Topic(channel_id, topic) => TimelineTarget::Topic {
             channel_id,
@@ -417,7 +428,6 @@ fn hit(store: &Store, realm: &Url, message: &Message) -> Option<SearchHit> {
             mark: None,
         }])],
     };
-    let content = message.match_content.as_ref().unwrap_or(&message.content);
     Some(SearchHit {
         message_id: message.id,
         place,
@@ -427,7 +437,7 @@ fn hit(store: &Store, realm: &Url, message: &Message) -> Option<SearchHit> {
         sender_muted: store.users.muted.contains(&message.sender_id),
         timestamp: message.timestamp,
         is_me_message: message.is_me_message,
-        content: Arc::new(parse(content, realm)),
+        content,
         target,
     })
 }

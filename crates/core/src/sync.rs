@@ -28,6 +28,7 @@ use crate::{
         composer::Composers,
         diff::Listener,
         emoji::{EmojiUse, emoji_depend_on},
+        message_list::MessageListState,
         renames, sidebar,
         threads::{ThreadListState, follow_ours},
     },
@@ -78,6 +79,7 @@ impl Drop for Connection {
         live.timelines.clear();
         live.sidebars.clear();
         live.thread_lists.clear();
+        live.message_lists.clear();
         live.is_closed = true;
         live.accounts.set(live.account_id, None);
         live.composers.publish(live.account_id, None);
@@ -112,6 +114,7 @@ pub(crate) struct LiveData {
     /// The open ones, by a number of our own.
     pub timelines: HashMap<u64, TimelineState>,
     pub thread_lists: HashMap<u64, ThreadListState>,
+    pub message_lists: HashMap<u64, MessageListState>,
     /// Threads that started from main messages, with these: channel, topic, messages.
     pub started: Vec<(u64, String, Vec<u64>)>,
     started_some: Arc<Notify>,
@@ -146,6 +149,7 @@ impl Live {
             emoji_watchers: vec![],
             timelines: HashMap::new(),
             thread_lists: HashMap::new(),
+            message_lists: HashMap::new(),
             started: vec![],
             started_some: Arc::default(),
             sidebars: vec![],
@@ -166,6 +170,7 @@ impl LiveData {
             outbox,
             timelines,
             thread_lists,
+            message_lists,
             composers,
             ..
         } = self;
@@ -175,6 +180,7 @@ impl LiveData {
                 if *state == ConnectionState::Live {
                     timelines.values_mut().for_each(TimelineState::retry);
                     thread_lists.values_mut().for_each(ThreadListState::retry);
+                    message_lists.values_mut().for_each(MessageListState::retry);
                     outbox.wake();
                 }
             }
@@ -189,6 +195,9 @@ impl LiveData {
                 outbox.new_queue();
                 timelines.values_mut().for_each(TimelineState::reload);
                 thread_lists.values_mut().for_each(ThreadListState::reload);
+                message_lists
+                    .values_mut()
+                    .for_each(MessageListState::reload);
                 self.emoji_changed();
             }
             Update::Event(event) => {
@@ -200,6 +209,9 @@ impl LiveData {
                     timeline.apply(&event.data, store);
                 }
                 for list in thread_lists.values_mut() {
+                    list.apply(&event.data, store);
+                }
+                for list in message_lists.values_mut() {
                     list.apply(&event.data, store);
                 }
                 self.look_for_ours(&event.data);
@@ -238,6 +250,9 @@ impl LiveData {
                 timeline.publish(store, &self.outbox);
             }
             for list in self.thread_lists.values_mut() {
+                list.publish(store);
+            }
+            for list in self.message_lists.values_mut() {
                 list.publish(store);
             }
         }

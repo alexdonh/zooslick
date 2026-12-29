@@ -443,6 +443,50 @@ async fn load(client: Client, live: Arc<Live>, id: u64, wanted: Arc<Notify>) {
     }
 }
 
+pub(super) fn reactions(realm: &Url, reactions: &[Reaction], store: &Store) -> Vec<ReactionRow> {
+    let name = |id| person(store, realm, id, "Someone", None).0;
+    let mut groups: Vec<ReactionRow> = vec![];
+    for r in reactions {
+        let mine = r.user_id == store.user_id;
+        let known = groups
+            .iter_mut()
+            .find(|group| group.kind == r.reaction_type && group.code == r.emoji_code);
+        if let Some(group) = known {
+            group.user_ids.push(r.user_id);
+            group.names.push(name(r.user_id));
+            group.mine |= mine;
+            continue;
+        }
+        let image = match r.reaction_type {
+            ReactionType::RealmEmoji => {
+                let emoji = store.realm.emoji.get(&r.emoji_code);
+                emoji.map(|e| absolute(realm, &e.source_url))
+            }
+            // the only one there is
+            ReactionType::ZulipExtraEmoji => Some(absolute(
+                realm,
+                &format!(
+                    "/static/generated/emoji/images/emoji/unicode/{}.png",
+                    r.emoji_code
+                ),
+            )),
+            ReactionType::UnicodeEmoji | ReactionType::Unknown => None,
+        };
+        let unicode = r.reaction_type == ReactionType::UnicodeEmoji;
+        groups.push(ReactionRow {
+            kind: r.reaction_type,
+            name: r.emoji_name.clone(),
+            code: r.emoji_code.clone(),
+            emoji: unicode.then(|| emoji_from_code(&r.emoji_code)).flatten(),
+            image_url: image,
+            user_ids: vec![r.user_id],
+            names: vec![name(r.user_id)],
+            mine,
+        });
+    }
+    groups
+}
+
 pub(super) async fn fetch(
     client: &Client,
     narrow: &Narrow,
@@ -1525,7 +1569,7 @@ impl TimelineState {
                     show_header,
                     content: item.content.clone(),
                     is_me_message: message.is_me_message,
-                    reactions: self.reactions(&message.reactions, store),
+                    reactions: reactions(&self.realm, &message.reactions, store),
                     edited: message.last_edit_timestamp.is_some(),
                     starred: item.has("starred"),
                     unread: !item.has("read"),
@@ -1592,50 +1636,6 @@ impl TimelineState {
             people: people.collect(),
             unread: thread.unread,
         }
-    }
-
-    fn reactions(&self, reactions: &[Reaction], store: &Store) -> Vec<ReactionRow> {
-        let name = |id| person(store, &self.realm, id, "Someone", None).0;
-        let mut groups: Vec<ReactionRow> = vec![];
-        for r in reactions {
-            let mine = r.user_id == store.user_id;
-            let known = groups
-                .iter_mut()
-                .find(|group| group.kind == r.reaction_type && group.code == r.emoji_code);
-            if let Some(group) = known {
-                group.user_ids.push(r.user_id);
-                group.names.push(name(r.user_id));
-                group.mine |= mine;
-                continue;
-            }
-            let image = match r.reaction_type {
-                ReactionType::RealmEmoji => {
-                    let emoji = store.realm.emoji.get(&r.emoji_code);
-                    emoji.map(|e| absolute(&self.realm, &e.source_url))
-                }
-                // the only one there is
-                ReactionType::ZulipExtraEmoji => Some(absolute(
-                    &self.realm,
-                    &format!(
-                        "/static/generated/emoji/images/emoji/unicode/{}.png",
-                        r.emoji_code
-                    ),
-                )),
-                ReactionType::UnicodeEmoji | ReactionType::Unknown => None,
-            };
-            let unicode = r.reaction_type == ReactionType::UnicodeEmoji;
-            groups.push(ReactionRow {
-                kind: r.reaction_type,
-                name: r.emoji_name.clone(),
-                code: r.emoji_code.clone(),
-                emoji: unicode.then(|| emoji_from_code(&r.emoji_code)).flatten(),
-                image_url: image,
-                user_ids: vec![r.user_id],
-                names: vec![name(r.user_id)],
-                mine,
-            });
-        }
-        groups
     }
 
     /// Sends what changed since the last call, and starts requests that are wanted.

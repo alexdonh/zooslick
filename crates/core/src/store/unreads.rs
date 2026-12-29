@@ -322,11 +322,11 @@ fn has_read(flags: &[String]) -> bool {
     flags.iter().any(|f| f == "read")
 }
 
-fn has_mention(flags: &[String]) -> bool {
+pub(crate) fn has_mention(flags: &[String]) -> bool {
     flags.iter().any(|f| is_mention(f))
 }
 
-fn is_mention(flag: &str) -> bool {
+pub(crate) fn is_mention(flag: &str) -> bool {
     matches!(
         flag,
         "mentioned" | "stream_wildcard_mentioned" | "topic_wildcard_mentioned"

@@ -23,7 +23,7 @@ pub(crate) use emoji::EmojiNames;
 pub(crate) use groups::Groups;
 pub(crate) use realm::{Limits, RealmStore};
 pub(crate) use thread_roots::ThreadRoots;
-pub(crate) use unreads::{Conversation, Count, Counts, Unreads};
+pub(crate) use unreads::{Conversation, Count, Counts, Unreads, has_mention, is_mention};
 pub(crate) use users::Users;
 
 /// An error means that events and state do not fit together and a new snapshot is needed.
