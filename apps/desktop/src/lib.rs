@@ -2,6 +2,7 @@
 
 mod account_view;
 pub mod accounts;
+mod channel_tabs;
 pub mod composer;
 pub mod content;
 mod emoji_picker;
@@ -19,6 +20,7 @@ mod status;
 pub mod theme;
 mod thread_footer;
 mod thread_pane;
+mod threads_view;
 pub mod timeline;
 mod window_bounds;
 pub mod workspace;
@@ -167,6 +169,7 @@ pub fn init(core: Arc<Core>, cx: &mut App) {
     sidebar::init(cx);
     timeline::init(cx);
     thread_pane::init(cx);
+    threads_view::init(cx);
     composer::init(cx);
     init_menus(cx);
 }

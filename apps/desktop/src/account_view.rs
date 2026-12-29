@@ -11,7 +11,7 @@ use gpui_kit::{
 };
 use zoolip_core::{
     Result,
-    vm::{TimelineStart, TimelineTarget},
+    vm::{ThreadScope, TimelineStart, TimelineTarget},
 };
 
 use crate::{
@@ -20,6 +20,7 @@ use crate::{
     core, log_error,
     sidebar::{Sidebar, SidebarEvent},
     thread_pane::{ThreadEvent, ThreadPane},
+    threads_view::{OpenThread, ThreadsView},
     timeline::{TimelineEvent, TimelineView},
 };
 
@@ -34,6 +35,8 @@ pub struct AccountView {
     sidebar_width: Pixels,
     thread: Option<(Entity<ThreadPane>, Subscription)>,
     thread_width: Pixels,
+    /// In place of a conversation.
+    threads: Option<(Entity<ThreadsView>, Subscription)>,
     /// Of what is open.
     parts: Option<Parts>,
     _sidebar_events: Subscription,
@@ -60,6 +63,7 @@ impl AccountView {
                 sidebar_width,
                 thread: None,
                 thread_width: px(0.),
+                threads: None,
                 parts: None,
             }
         }))
@@ -76,6 +80,7 @@ impl AccountView {
             SidebarEvent::Open(target) => {
                 self.open(target.clone(), TimelineStart::FirstUnread, window, cx);
             }
+            SidebarEvent::OpenThreads => self.open_threads(window, cx),
             SidebarEvent::Collapse(section, is_collapsed) => {
                 log_error(core(cx).collapse_section(self.id, section, *is_collapsed));
             }
@@ -94,6 +99,9 @@ impl AccountView {
         let current = self.parts.as_ref().map(|parts| parts.timeline.read(cx));
         let is_open = current.is_some_and(|view| *view.target() == target);
         if is_open && start == TimelineStart::FirstUnread {
+            if self.threads.take().is_some() {
+                self.close_thread(window, cx);
+            }
             return;
         }
         let mut open = || {
@@ -113,6 +121,28 @@ impl AccountView {
             Ok(parts) => {
                 self.parts = Some(parts);
                 self.thread = None;
+                self.threads = None;
+            }
+            Err(e) => Accounts::notify(&e, cx),
+        }
+        cx.notify();
+    }
+
+    fn open_threads(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sidebar
+            .update(cx, |sidebar, cx| sidebar.show_threads(cx));
+        if self.threads.is_some() {
+            return;
+        }
+        match ThreadsView::open(self.id, ThreadScope::Followed, cx) {
+            Ok(view) => {
+                view.focus_handle(cx).focus(window, cx);
+                let events = cx.subscribe_in(&view, window, |this, _, event, window, cx| {
+                    let OpenThread(target) = event;
+                    this.open_thread(target.clone(), window, cx);
+                });
+                self.threads = Some((view, events));
+                self.thread = None;
             }
             Err(e) => Accounts::notify(&e, cx),
         }
@@ -127,9 +157,11 @@ impl AccountView {
         cx: &mut Context<Self>,
     ) {
         match event {
-            TimelineEvent::Moved(target) => self
+            // it can be behind the threads
+            TimelineEvent::Moved(target) if self.threads.is_none() => self
                 .sidebar
                 .update(cx, |sidebar, cx| sidebar.show_open(target, cx)),
+            TimelineEvent::Moved(_) => {}
             TimelineEvent::Discarded(text) => {
                 if let Some(parts) = &self.parts {
                     parts
@@ -139,6 +171,7 @@ impl AccountView {
             }
             TimelineEvent::Open(target, start) => self.open(target.clone(), *start, window, cx),
             TimelineEvent::OpenThread(target) => self.open_thread(target.clone(), window, cx),
+            TimelineEvent::Tab => cx.notify(),
         }
     }
 
@@ -167,7 +200,14 @@ impl AccountView {
 
     fn close_thread(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.thread = None;
-        if let Some(parts) = &self.parts {
+        let parts = self.parts.as_ref().map(|parts| {
+            let threads = parts.timeline.read(cx).threads.as_ref();
+            (parts, threads.map(|(view, _)| view))
+        });
+        let threads = self.threads.as_ref().map(|(view, _)| view);
+        if let Some(threads) = threads.or(parts.and_then(|(_, threads)| threads)) {
+            threads.focus_handle(cx).focus(window, cx);
+        } else if let Some((parts, _)) = parts {
             parts.composer.focus_handle(cx).focus(window, cx);
         }
         cx.notify();
@@ -204,10 +244,16 @@ impl Render for AccountView {
         };
         let content = match &self.parts {
             _ if instead.is_some() => div().size_full().children(instead).into_any_element(),
+            _ if self.threads.is_some() => div()
+                .size_full()
+                .children(self.threads.as_ref().map(|(view, _)| view.clone()))
+                .into_any_element(),
             Some(parts) => v_flex()
                 .size_full()
                 .child(div().flex_1().min_h_0().child(parts.timeline.clone()))
-                .child(parts.composer.clone())
+                .when(parts.timeline.read(cx).threads.is_none(), |view| {
+                    view.child(parts.composer.clone())
+                })
                 .into_any_element(),
             None => v_flex()
                 .size_full()

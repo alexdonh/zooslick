@@ -33,6 +33,7 @@ use crate::{
     icons::IconName,
     key,
     lightbox::{Lightbox, LightboxEvent},
+    threads_view::ThreadsView,
 };
 
 actions!(timeline, [Previous, Next, PageUp, PageDown, Newest]);
@@ -64,6 +65,8 @@ pub enum TimelineEvent {
     Open(TimelineTarget, TimelineStart),
     /// To read or start the thread of a message.
     OpenThread(TimelineTarget),
+    /// The threads take the place of the messages, or the other way round.
+    Tab,
 }
 
 pub struct TimelineView {
@@ -99,6 +102,9 @@ pub struct TimelineView {
     pub(crate) is_pane: bool,
     /// The thread was made with a quote.
     pub(crate) is_linked: bool,
+    pub(crate) new_replies: u32,
+    /// Shown in place of the messages.
+    pub(crate) threads: Option<(Entity<ThreadsView>, Subscription)>,
     lightbox: Option<(Entity<Lightbox>, Subscription)>,
     focus: FocusHandle,
     _tasks: [Task<()>; 2],
@@ -200,6 +206,8 @@ impl TimelineView {
             },
             is_pane: false,
             is_linked: false,
+            new_replies: 0,
+            threads: None,
             lightbox: None,
             focus: cx.focus_handle(),
             _tasks: [rows, names],
@@ -241,6 +249,7 @@ impl TimelineView {
             self.close_popups();
         }
         self.is_linked = update.is_linked;
+        self.new_replies = update.new_replies;
         if update.target != self.target {
             self.target = update.target.clone();
             cx.emit(TimelineEvent::Moved(update.target));
@@ -870,7 +879,7 @@ impl Render for TimelineView {
             let row = cx.processor(|this, index, window, cx| this.row(index, window, cx));
             list(self.list.clone(), row).size_full().into_any_element()
         };
-        v_flex()
+        let view = v_flex()
             .id("timeline")
             .test_support()
             .key_context(CONTEXT)
@@ -885,19 +894,26 @@ impl Render for TimelineView {
             .on_action(cx.listener(|this, _: &Newest, _, cx| this.go_to_newest(cx)))
             .size_full()
             .children(self.lightbox.as_ref().map(|(lightbox, _)| lightbox.clone()))
-            .when(!self.is_pane, |view| view.child(self.header(cx)))
-            .child(
-                div()
-                    .relative()
-                    .flex_1()
-                    .min_h_0()
-                    .child(content)
-                    .vertical_scrollbar(&self.list)
-                    .when(!is_at_end, |div| {
-                        let place = h_flex().absolute().bottom_3().left_0().w_full();
-                        div.child(place.justify_center().child(newest))
-                    }),
-            )
-            .child(self.typing(cx))
+            .when(!self.is_pane, |view| {
+                view.child(self.header(cx))
+                    .children(self.tabs(cx))
+                    .children(self.new_replies_bar(cx))
+            });
+        if let Some((threads, _)) = &self.threads {
+            return view.child(div().flex_1().min_h_0().child(threads.clone()));
+        }
+        view.child(
+            div()
+                .relative()
+                .flex_1()
+                .min_h_0()
+                .child(content)
+                .vertical_scrollbar(&self.list)
+                .when(!is_at_end, |div| {
+                    let place = h_flex().absolute().bottom_3().left_0().w_full();
+                    div.child(place.justify_center().child(newest))
+                }),
+        )
+        .child(self.typing(cx))
     }
 }

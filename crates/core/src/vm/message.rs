@@ -230,7 +230,7 @@ impl Core {
         })?
     }
 
-    fn client(&self, account_id: i64) -> Result<Client> {
+    pub(super) fn client(&self, account_id: i64) -> Result<Client> {
         let connections = self.connections.lock();
         let connection = connections.get(&account_id).ok_or(Error::NotConnected)?;
         Ok(connection.client.clone())

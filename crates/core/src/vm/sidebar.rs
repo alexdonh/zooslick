@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use url::Url;
 use zoolip_api::Channel;
 
-use super::{ListDiff, diff::Listener, person};
+use super::{ListDiff, diff::Listener, person, threads::followed_with_unread};
 use crate::{
     Core, Result,
     store::{Count, Counts, Store},
@@ -11,6 +11,11 @@ use crate::{
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SidebarRow {
+    /// The list of followed threads.
+    Threads {
+        /// Threads, not messages.
+        unread: u32,
+    },
     /// The rows up to the next section belong to it. Empty sections are left out.
     Section {
         section: Section,
@@ -106,6 +111,7 @@ impl Core {
 /// Tells rows apart, whatever they show.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum SidebarKey {
+    Threads,
     Section(String),
     Channel(u64),
     Dm(Vec<u64>),
@@ -125,6 +131,7 @@ impl Section {
 impl SidebarRow {
     pub fn key(&self) -> SidebarKey {
         match self {
+            Self::Threads { .. } => SidebarKey::Threads,
             Self::Section { section, .. } => SidebarKey::Section(section.key()),
             Self::Channel(row) => SidebarKey::Channel(row.id),
             Self::Dm(row) => SidebarKey::Dm(row.user_ids.clone()),
@@ -159,7 +166,9 @@ pub(crate) fn rows(
         section.push(channel_row(store, counts, channel));
     }
 
-    let mut out = vec![];
+    let mut out = vec![SidebarRow::Threads {
+        unread: followed_with_unread(store),
+    }];
     let mut add = |section: Section, mut rows: Vec<ChannelRow>| {
         if !rows.is_empty() {
             rows.sort_by_cached_key(|row| (row.is_muted, row.name.to_lowercase(), row.id));
@@ -288,8 +297,11 @@ mod tests {
             (0, 0) => String::new(),
             _ => format!(" {unread}/{mentions}"),
         };
+        // the first row is the threads
         rows.into_iter()
+            .skip(1)
             .map(|row| match row {
+                SidebarRow::Threads { .. } => unreachable!(),
                 SidebarRow::Section { section, .. } => match section {
                     Section::Folder { name, .. } => format!("= {name}"),
                     section => format!("= {section:?}"),

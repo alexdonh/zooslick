@@ -32,6 +32,7 @@ use super::{
     absolute,
     diff::{ListDiff, diff},
     person,
+    threads::{self, ThreadLevel},
 };
 use crate::{
     AbortOnDrop,
@@ -115,6 +116,10 @@ pub struct TimelineUpdate {
     /// The message that this thread started from could not be moved, so the thread is a new
     /// topic with a quote of it.
     pub is_linked: bool,
+    /// Of a thread.
+    pub level: ThreadLevel,
+    /// In a channel: threads with replies that are unread.
+    pub new_replies: u32,
     /// Changes when the whole topic is renamed or moved.
     pub target: TimelineTarget,
     pub diffs: Vec<ListDiff<Row>>,
@@ -438,13 +443,25 @@ async fn load(client: Client, live: Arc<Live>, id: u64, wanted: Arc<Notify>) {
     }
 }
 
-async fn fetch(client: &Client, narrow: &Narrow, range: &Range) -> Result<MessagePage, Error> {
+pub(super) async fn fetch(
+    client: &Client,
+    narrow: &Narrow,
+    range: &Range,
+) -> Result<MessagePage, Error> {
+    waiting_out_limits(|| client.messages(narrow, range)).await
+}
+
+pub(super) async fn waiting_out_limits<T, F: Future<Output = Result<T, Error>>>(
+    request: impl Fn() -> F,
+) -> Result<T, Error> {
     loop {
-        match client.messages(narrow, range).await {
+        match request().await {
             Err(Error::RateLimited { retry_after }) => {
-                sleep(retry_after.unwrap_or(Duration::from_secs(1))).await;
+                // lists come after what the person does, which shares the limit
+                let wait = retry_after.unwrap_or_default();
+                sleep(wait.max(Duration::from_secs(1))).await;
             }
-            page => return page,
+            answer => return answer,
         }
     }
 }
@@ -731,7 +748,8 @@ pub(crate) struct TimelineState {
     day: fn(i64) -> i32,
 
     entries: Vec<Entry>,
-    sent_target: Option<TimelineTarget>,
+    /// With [`TimelineUpdate::level`] and `new_replies`.
+    sent: Option<(TimelineTarget, ThreadLevel, u32)>,
     updates: async_channel::Sender<TimelineUpdate>,
     wanted: Arc<Notify>,
 }
@@ -772,7 +790,7 @@ impl TimelineState {
             last_version: 0,
             day: local_day,
             entries: vec![],
-            sent_target: None,
+            sent: None,
             updates,
             wanted: Arc::default(),
         }
@@ -784,10 +802,12 @@ impl TimelineState {
             return self.publish(store, outbox);
         }
         self.entries = vec![Entry::Top(End::Loading)];
-        self.sent_target = Some(self.target.clone());
+        self.sent = Some((self.target.clone(), ThreadLevel::Default, 0));
         // fails only when nobody listens
         let _ = self.updates.try_send(TimelineUpdate {
             is_linked: self.is_linked,
+            level: ThreadLevel::Default,
+            new_replies: 0,
             target: self.target.clone(),
             diffs: vec![ListDiff::Reset(vec![Row::Loading])],
         });
@@ -1631,13 +1651,22 @@ impl TimelineState {
         let make = |entry: &Entry| self.row(entry, store, &unsent);
         let diffs = diff(&self.entries, &entries, Entry::id, make);
         self.entries = entries;
-        if diffs.is_empty() && self.sent_target.as_ref() == Some(&self.target) {
+        let level = match &place {
+            Conversation::Topic(channel, topic) => threads::level(store, *channel, topic),
+            _ => ThreadLevel::Default,
+        };
+        let channel = self.target.channel();
+        let new_replies = channel.map_or(0, |id| threads::with_new_replies(store, id));
+        let now = Some((self.target.clone(), level, new_replies));
+        if diffs.is_empty() && self.sent == now {
             return;
         }
-        self.sent_target = Some(self.target.clone());
+        self.sent = now;
         // fails only when nobody listens
         let _ = self.updates.try_send(TimelineUpdate {
             is_linked: self.is_linked,
+            level,
+            new_replies,
             target: self.target.clone(),
             diffs,
         });

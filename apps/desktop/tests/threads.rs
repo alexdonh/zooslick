@@ -3,7 +3,10 @@ mod common;
 use std::{prelude::v1::test, sync::Arc}; // not the one of gpui_kit
 
 use common::{act, has, is_live, open_workspace, start, wait};
-use gpui_kit::{test::TestWindowExt, *};
+use gpui_kit::{
+    test::{TestEventExt, TestWindowExt},
+    *,
+};
 use zoolip_core::{
     Core,
     vm::{self, MessageRow, Row, Timeline, TimelineStart, TimelineTarget},
@@ -11,6 +14,8 @@ use zoolip_core::{
 use zoolip_desktop::accounts::Accounts;
 
 const GENERAL: u64 = 3;
+/// `inherit-policy`. Opening `general` takes a third of the requests that Alice has per minute.
+const QUIET: u64 = 4;
 
 struct Reader {
     timeline: Timeline,
@@ -18,12 +23,9 @@ struct Reader {
 }
 
 impl Reader {
-    fn new(core: &Core, account: i64, topic: &str) -> Self {
+    fn new(core: &Core, account: i64, channel_id: u64, topic: &str) -> Self {
         let topic = topic.to_owned();
-        let target = TimelineTarget::Topic {
-            channel_id: GENERAL,
-            topic,
-        };
+        let target = TimelineTarget::Topic { channel_id, topic };
         let timeline = core.timeline(account, target, TimelineStart::Newest);
         Self {
             timeline: timeline.unwrap(),
@@ -71,7 +73,7 @@ fn live_reply_in_thread(cx: &mut TestAppContext) {
 
     let now = format!("{:?}", std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos());
     let (text, name) = (format!("Parent {now}"), format!("Named {now}"));
-    let mut main = Reader::new(&core, bob.id, "");
+    let mut main = Reader::new(&core, bob.id, GENERAL, "");
     act(cx, window, |window, cx| window.input(&text, cx));
     act(cx, window, |window, cx| window.press("enter", cx));
     let mut parent = 0;
@@ -130,7 +132,7 @@ fn live_reply_in_thread(cx: &mut TestAppContext) {
         copy > 0
     });
 
-    let mut there = Reader::new(&core, bob.id, &name);
+    let mut there = Reader::new(&core, bob.id, GENERAL, &name);
     let mut reply = 0;
     wait(cx, window, "reply", |_, _| {
         let found = there.find(|row| is_text(row, "half a thought"));
@@ -139,5 +141,131 @@ fn live_reply_in_thread(cx: &mut TestAppContext) {
     });
     for id in [parent, reply, copy] {
         runtime.block_on(core.delete_message(alice.id, id)).unwrap();
+    }
+}
+
+/// Bob answers Alice, who finds that in all the places it should be.
+#[gpui_kit::test]
+fn live_threads_view(cx: &mut TestAppContext) {
+    if !is_live() {
+        return;
+    }
+    let core: Arc<Core> = start(cx);
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let sign_in = |name: &str| {
+        let name = format!("{name}@zoolip.test");
+        let login = core.login_password(common::SERVER.into(), name, common::PASSWORD.into());
+        runtime.block_on(login).unwrap()
+    };
+    let (bob, alice) = (sign_in("bob"), sign_in("alice"));
+    let _states = core.connect(bob.id).unwrap();
+    let (window, _) = open_workspace(cx);
+    cx.update(|cx| Accounts::global(cx).update(cx, |all, cx| all.signed_in(&alice, cx)));
+    cx.simulate_window_resize(window, size(px(1280.), px(820.)));
+    wait(cx, window, "sidebar", has(("channel", QUIET)));
+
+    let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos();
+    let text = format!("Question {now}");
+    let mut main = Reader::new(&core, bob.id, QUIET, "");
+    let send = |account: i64, target: TimelineTarget, text: &str| {
+        let composer = core.composer(account, target).unwrap();
+        composer.edit(text);
+        assert!(composer.send(false).unwrap());
+    };
+    let topic = |topic: &str| TimelineTarget::Topic {
+        channel_id: QUIET,
+        topic: topic.into(),
+    };
+    send(alice.id, topic(""), &text);
+    let mut parent = 0;
+    wait(cx, window, "main message", |_, _| {
+        parent = main.find(|row| is_text(row, &text)).map_or(0, |row| row.id);
+        parent > 0
+    });
+    let thread = TimelineTarget::NewThread {
+        channel_id: QUIET,
+        message_id: parent,
+        name: String::new(),
+    };
+    send(bob.id, thread, "an answer");
+
+    // the threads of everyone
+    act(cx, window, |window, cx| window.click("threads", cx));
+    let row = |topic: &str| ElementId::Name(format!("thread-{QUIET}-{topic}").into());
+    wait(cx, window, "row", has(row(&text)));
+    let label = act(cx, window, |window, _| {
+        window.find(row(&text)).label().unwrap().to_string()
+    });
+    let wanted = format!("{text} in inherit-policy, 1 unread, Bob: an answer");
+    assert_eq!(label, wanted);
+
+    // of the channel
+    act(cx, window, |window, cx| {
+        window.click(("channel", QUIET), cx)
+    });
+    wait(cx, window, "bar", has("new-replies"));
+    act(cx, window, |window, cx| window.click("new-replies", cx));
+    wait(cx, window, "row of the channel", has(row(&text)));
+    assert!(!act(cx, window, has("composer")));
+    act(cx, window, |window, cx| window.click(row(&text), cx));
+    wait(cx, window, "pane", has("thread-topic"));
+
+    let menu = |cx: &mut TestAppContext, entry: &str| {
+        act(cx, window, |window, cx| window.click("thread-menu", cx));
+        act(cx, window, |window, cx| {
+            let entry = window.within("popup-menu").find_by_label(entry);
+            let at = entry.bounds().center();
+            window.pointer_move(at, None, cx);
+            window.pointer_down(at, MouseButton::Left, cx);
+            window.pointer_up(at, MouseButton::Left, cx);
+        });
+    };
+    let is_followed = |followed: bool| {
+        let state = core.thread_state(alice.id, &topic(&text)).unwrap().unwrap();
+        (state.level == vm::ThreadLevel::Followed) == followed
+    };
+    menu(cx, "Unfollow thread");
+    wait(cx, window, "end of following", |_, _| is_followed(false));
+    menu(cx, "Follow thread");
+    wait(cx, window, "following", |_, _| is_followed(true));
+
+    menu(cx, "Rename thread…");
+    wait(cx, window, "name", has("rename-thread"));
+    act(cx, window, |window, cx| window.press("escape", cx));
+    assert!(!act(cx, window, has("rename-thread")));
+    assert!(act(cx, window, has("thread-pane")));
+    menu(cx, "Rename thread…");
+    act(cx, window, |window, cx| {
+        window.press("end", cx);
+        window.input(" again", cx);
+        window.press("enter", cx);
+    });
+    let name = format!("{text} again");
+    wait(cx, window, "new name", has(row(&name)));
+    menu(cx, "Mark as resolved");
+    let name = format!("✔ {name}");
+    wait(cx, window, "resolved", has(row(&name)));
+    let title =
+        |window: &mut Window, _: &mut App| window.find("thread-topic").label().unwrap() == name;
+    wait(cx, window, "title", title);
+
+    act(cx, window, |window, cx| window.click("tab-messages", cx));
+    assert!(!act(cx, window, has("thread-list")));
+    let mut there = Reader::new(&core, bob.id, QUIET, &name);
+    wait(cx, window, "all messages", |_, _| {
+        there.find(|_| true);
+        there
+            .rows
+            .iter()
+            .filter(|row| matches!(row, Row::Message(_)))
+            .count()
+            == 3
+    });
+    for row in &there.rows {
+        if let Row::Message(row) = row {
+            runtime
+                .block_on(core.delete_message(alice.id, row.id))
+                .unwrap();
+        }
     }
 }

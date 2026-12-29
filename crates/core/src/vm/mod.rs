@@ -6,6 +6,7 @@ pub(crate) mod diff;
 mod message;
 pub(crate) mod sidebar;
 mod switcher;
+pub(crate) mod threads;
 mod timeline;
 
 use url::Url;
@@ -19,6 +20,9 @@ pub use diff::{ListDiff, apply};
 pub use message::{Opening, Title};
 pub use sidebar::{ChannelRow, DmRow, Section, SidebarKey, SidebarRow};
 pub use switcher::SwitcherRow;
+pub use threads::{
+    ThreadItem, ThreadLevel, ThreadList, ThreadScope, ThreadState, ThreadsKey, ThreadsRow,
+};
 pub use timeline::{
     Allowed, MessageRow, OutboxRow, OutboxState, ReactionRow, Row, ThreadPerson, ThreadRow,
     Timeline, TimelineStart, TimelineTarget, TimelineUpdate,

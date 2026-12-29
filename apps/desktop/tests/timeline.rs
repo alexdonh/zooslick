@@ -60,6 +60,8 @@ fn send(updates: &Sender<TimelineUpdate>, diffs: Vec<ListDiff<Row>>) {
     updates
         .try_send(TimelineUpdate {
             is_linked: false,
+            level: Default::default(),
+            new_replies: 0,
             target,
             diffs,
         })
@@ -315,6 +317,8 @@ fn follows_a_renamed_topic(cx: &mut TestAppContext) {
     s.updates
         .try_send(TimelineUpdate {
             is_linked: false,
+            level: Default::default(),
+            new_replies: 0,
             target,
             diffs,
         })

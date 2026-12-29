@@ -1,20 +1,23 @@
 //! A thread beside its channel. Opening it changes nothing on the server: the thread starts
 //! with the first reply.
 
+use std::sync::Arc;
+
 use gpui_kit::{
     component::{
         ActiveTheme, Sizable,
         button::{Button, ButtonVariants},
         h_flex,
         input::{Input, InputEvent, InputState},
+        menu::{DropdownMenu, PopupMenuItem},
         v_flex,
     },
     prelude::*,
     *,
 };
 use zoolip_core::{
-    Result,
-    vm::{TimelineStart, TimelineTarget},
+    Core, Result,
+    vm::{ThreadLevel, TimelineStart, TimelineTarget},
 };
 
 use crate::{
@@ -33,6 +36,7 @@ pub(crate) fn init(cx: &mut App) {
     cx.bind_keys([
         key("escape", Close, Some("ThreadPane"), cx),
         key("escape", Close, Some("ThreadPane > Composer > Input"), cx),
+        key("escape", Close, Some("ThreadPane > Input"), cx),
     ]);
 }
 
@@ -50,6 +54,8 @@ pub struct ThreadPane {
     name: Entity<InputState>,
     /// Shown while that is empty.
     automatic: Option<String>,
+    /// The new name for a thread that exists.
+    rename: Option<(Entity<InputState>, Subscription)>,
     _events: [Subscription; 4],
 }
 
@@ -72,6 +78,7 @@ impl ThreadPane {
             Self {
                 account,
                 automatic: None,
+                rename: None,
                 _events: [
                     shows_sent(&timeline, &composer, cx),
                     cx.subscribe_in(&timeline, window, Self::timeline_event),
@@ -128,17 +135,113 @@ impl ThreadPane {
                 cx.emit(ThreadEvent::Open(target.clone(), *start));
             }
             // it is this one
-            TimelineEvent::OpenThread(_) => {}
+            TimelineEvent::OpenThread(_) | TimelineEvent::Tab => {}
         }
     }
 
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.rename.take().is_some() {
+            self.focus(window, cx);
+            return cx.notify();
+        }
         let stopped = self
             .timeline
             .update(cx, |timeline, cx| timeline.cancel_edit(window, cx));
         if !stopped {
             cx.emit(ThreadEvent::Close);
         }
+    }
+
+    /// Does something with the thread on the server and says when that fails.
+    fn perform<F: Future<Output = Result<()>> + 'static>(
+        &self,
+        cx: &mut Context<Self>,
+        work: impl FnOnce(Arc<Core>, i64, u64, String) -> F + 'static,
+    ) {
+        let TimelineTarget::Topic { channel_id, topic } = self.target(cx).clone() else {
+            return;
+        };
+        self.timeline.update(cx, |timeline, cx| {
+            timeline.perform(|core, account| work(core, account, channel_id, topic), cx);
+        });
+    }
+
+    fn start_rename(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let input = cx.new(|cx| InputState::new(window, cx).default_value(name.to_owned()));
+        input.read(cx).focus_handle(cx).focus(window, cx);
+        let events = cx.subscribe_in(&input, window, |this, input, event, window, cx| {
+            if let InputEvent::PressEnter { .. } = event {
+                let name = input.read(cx).value().to_string();
+                this.perform(cx, |core, account, channel, topic| async move {
+                    core.rename_thread(account, channel, topic, name).await
+                });
+                this.close(window, cx);
+            }
+        });
+        self.rename = Some((input, events));
+        cx.notify();
+    }
+
+    fn menu(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let this = cx.entity();
+        Button::new("thread-menu")
+            .ghost()
+            .small()
+            .icon(IconName::Ellipsis)
+            .accessibility_label("Thread options")
+            .tooltip("Thread options")
+            .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, cx| {
+                let pane = this.read(cx);
+                let state = core(cx).thread_state(pane.account, pane.target(cx));
+                let Some(state) = state.ok().flatten() else {
+                    return menu;
+                };
+                let level = |label: &'static str, level: ThreadLevel| {
+                    let this = this.clone();
+                    PopupMenuItem::new(label).on_click(move |_, _, cx| {
+                        this.update(cx, |this, cx| {
+                            this.perform(cx, move |core, account, channel, topic| async move {
+                                core.set_thread_level(account, channel, topic, level).await
+                            });
+                        });
+                    })
+                };
+                let follow = match state.level {
+                    ThreadLevel::Followed => level("Unfollow thread", ThreadLevel::Default),
+                    _ => level("Follow thread", ThreadLevel::Followed),
+                };
+                let mute = match state.level {
+                    ThreadLevel::Muted => level("Unmute thread", ThreadLevel::Default),
+                    _ => level("Mute thread", ThreadLevel::Muted),
+                };
+                let (is_resolved, name) = (state.is_resolved, state.name);
+                let resolve = PopupMenuItem::new(match is_resolved {
+                    true => "Mark as not resolved",
+                    false => "Mark as resolved",
+                });
+                let (for_resolve, for_rename) = (this.clone(), this.clone());
+                menu.item(follow)
+                    .item(mute)
+                    .when(state.can_resolve || state.can_rename, |menu| {
+                        menu.separator()
+                    })
+                    .when(state.can_resolve, |menu| {
+                        menu.item(resolve.on_click(move |_, _, cx| {
+                            for_resolve.update(cx, |this, cx| {
+                                this.perform(cx, move |core, account, channel, topic| async move {
+                                    core.resolve_thread(account, channel, topic, !is_resolved)
+                                        .await
+                                });
+                            });
+                        }))
+                    })
+                    .when(state.can_rename, |menu| {
+                        let rename = PopupMenuItem::new("Rename thread…");
+                        menu.item(rename.on_click(move |_, window, cx| {
+                            for_rename.update(cx, |this, cx| this.start_rename(&name, window, cx));
+                        }))
+                    })
+            })
     }
 
     fn header(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
@@ -179,6 +282,7 @@ impl ThreadPane {
                             .text_color(theme.muted_foreground)
                             .child(format!("#{channel}")),
                     )
+                    .when(!is_new, |line| line.child(self.menu(cx)))
                     .child(close),
             )
             .child(
@@ -194,6 +298,15 @@ impl ThreadPane {
                             .child("Name"),
                     )
                     .child(match (is_new, topic) {
+                        _ if self.rename.is_some() => div()
+                            .flex_1()
+                            .children(self.rename.as_ref().map(|(name, _)| {
+                                Input::new(name)
+                                    .id("rename-thread")
+                                    .small()
+                                    .aria_label("New name of the thread")
+                            }))
+                            .into_any_element(),
                         (true, _) => Input::new(&self.name)
                             .id("thread-name")
                             .small()

@@ -191,6 +191,20 @@ impl Client {
         self.get("messages", params).await
     }
 
+    /// Those that exist and that we may see.
+    pub async fn messages_by_id(&self, ids: &[u64]) -> Result<Vec<Message>> {
+        #[derive(Deserialize)]
+        struct Response {
+            messages: Vec<Message>,
+        }
+        let params = Params::new()
+            .json("message_ids", ids)
+            .raw("client_gravatar", false)
+            .raw("allow_empty_topic_name", true);
+        let response: Response = self.get("messages", params).await?;
+        Ok(response.messages)
+    }
+
     pub async fn message(&self, id: u64) -> Result<Message> {
         self.one_message(id, true).await
     }
@@ -376,6 +390,9 @@ mod tests {
         assert_eq!(sent.content, "<p><strong>first</strong></p>");
         assert_eq!(sent.stream_id, Some(general));
         assert!(sent.flags.contains(&"read".into()));
+        let by_id = bob.messages_by_id(&[id, u32::MAX.into()]).await.unwrap();
+        assert_eq!(by_id.len(), 1);
+        assert_eq!((by_id[0].id, &*by_id[0].subject), (id, ""));
 
         // edit
         bob.edit_message(id, "second").await.unwrap();

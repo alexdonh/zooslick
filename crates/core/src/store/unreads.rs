@@ -241,6 +241,15 @@ impl Unreads {
             .copied()
     }
 
+    /// Also of muted places.
+    pub fn count(&self, place: &Conversation) -> Count {
+        let ids = self.by_conversation.get(place).into_iter().flatten();
+        ids.fold(Count::default(), |count, id| Count {
+            unread: count.unread + 1,
+            mentions: count.mentions + u32::from(self.mentions.contains(id)),
+        })
+    }
+
     /// All conversations with unread messages, and the newest of these.
     pub fn places(&self) -> impl Iterator<Item = (&Conversation, u64)> {
         let all = self.by_conversation.iter();

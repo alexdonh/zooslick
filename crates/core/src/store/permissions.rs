@@ -93,6 +93,13 @@ impl Store {
         !channel.is_archived && permitted && in_time
     }
 
+    /// Whether we may mark a topic as resolved. At any time, unlike other names.
+    pub fn can_resolve(&self, channel: &Channel) -> bool {
+        !channel.is_archived
+            && (self.allowed(&self.realm.settings.realm_can_resolve_topics_group)
+                || self.allowed(&channel.can_resolve_topics_group))
+    }
+
     /// Whether we may change the text of a message. Times are Unix seconds.
     pub fn can_edit(&self, sender_id: u64, sent: i64, now: i64) -> bool {
         let realm = &self.realm.settings;

@@ -57,6 +57,7 @@ fn follows_updates_and_the_keyboard(cx: &mut TestAppContext) {
                 }
                 SidebarEvent::Open(TimelineTarget::NewThread { .. }) => unreachable!(),
                 SidebarEvent::Open(TimelineTarget::Dm { user_ids }) => format!("dm {user_ids:?}"),
+                SidebarEvent::OpenThreads => "threads".into(),
                 SidebarEvent::Collapse(section, to) => format!("{section:?} {to}"),
             });
         })

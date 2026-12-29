@@ -31,6 +31,7 @@ pub(crate) fn init(cx: &mut App) {
 
 pub enum SidebarEvent {
     Open(TimelineTarget),
+    OpenThreads,
     Collapse(Section, bool),
 }
 
@@ -88,6 +89,12 @@ impl Sidebar {
         cx.notify();
     }
 
+    pub fn show_threads(&mut self, cx: &mut Context<Self>) {
+        self.cursor = Some(SidebarKey::Threads);
+        self.open = Some(SidebarKey::Threads);
+        cx.notify();
+    }
+
     fn cursor_index(&self) -> Option<usize> {
         let cursor = self.cursor.as_ref()?;
         self.rows.iter().position(|row| row.key() == *cursor)
@@ -119,6 +126,7 @@ impl Sidebar {
                 is_collapsed,
             } => SidebarEvent::Collapse(section.clone(), collapse.unwrap_or(!is_collapsed)),
             _ if collapse.is_some() => return,
+            SidebarRow::Threads { .. } => SidebarEvent::OpenThreads,
             SidebarRow::Channel(row) => SidebarEvent::Open(TimelineTarget::Topic {
                 channel_id: row.id,
                 topic: String::new(),
@@ -145,6 +153,13 @@ impl Sidebar {
             let is_open = self.open.as_ref() == Some(&key);
             let has_cursor = has_focus && self.cursor.as_ref() == Some(&key);
             let (id, label, content, is_unread, is_muted) = match row {
+                SidebarRow::Threads { unread } => (
+                    "threads".into(),
+                    label("Threads", *unread, 0, false),
+                    threads_content(*unread),
+                    *unread > 0,
+                    false,
+                ),
                 SidebarRow::Section {
                     section,
                     is_collapsed,
@@ -248,6 +263,15 @@ fn section_content(section: &Section, is_collapsed: bool) -> Div {
         .text_size(px(14.))
         .child(Icon::new(icon).small())
         .child(name(section_name(section)))
+}
+
+fn threads_content(unread: u32) -> Div {
+    h_flex()
+        .size_full()
+        .gap_2()
+        .child(Icon::new(IconName::MessageSquareText).small())
+        .child(name("Threads"))
+        .when(unread > 0, |div| div.child(badge(unread)))
 }
 
 fn channel_content(row: &ChannelRow) -> Div {

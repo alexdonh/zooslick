@@ -18,6 +18,8 @@ pub enum Error {
     /// Call `Core::connect` first.
     #[error("this account is not connected")]
     NotConnected,
+    #[error("the thread has no messages any more")]
+    EmptyThread,
     #[error("no such emoji")]
     UnknownEmoji,
     #[error("not a link for the browser")]
@@ -72,6 +74,7 @@ impl Error {
             Self::UnsafeLink => "Zoolip does not open links of this kind.",
             Self::NoPendingLogin => "This sign-in link was used already. Start again.",
             Self::WrongRealm => "This sign-in link belongs to another organization.",
+            Self::EmptyThread => "This thread has no messages any more.",
             Self::InvalidLoginLink => "This is not a sign-in link. It starts with zulip://login.",
         };
         text.into()

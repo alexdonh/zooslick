@@ -11,8 +11,8 @@ use serde_json::Value;
 use zoolip_core::{
     Core, Result, SecretStore,
     vm::{
-        Blocked, ListDiff, MessageRow, OutboxRow, Row, Timeline, TimelineStart, TimelineTarget,
-        apply,
+        Blocked, ListDiff, MessageRow, OutboxRow, Row, ThreadLevel, ThreadList, ThreadScope,
+        ThreadsRow, Timeline, TimelineStart, TimelineTarget, apply,
     },
 };
 
@@ -512,4 +512,97 @@ fn live_replies_follow_their_thread() {
     sent.sort_unstable();
     sent.dedup();
     delete(sent);
+}
+
+/// Bob answers Alice, who then does everything there is to do with a thread.
+#[test]
+fn live_thread_lists_and_actions() {
+    let Some(core) = core() else {
+        return;
+    };
+    let general = channel_id("general");
+    let (alice, bob) = (account(&core, "alice"), account(&core, "bob"));
+    let mut lists = [
+        (alice, ThreadScope::Followed),
+        (alice, ThreadScope::Channel(general)),
+        (bob, ThreadScope::Channel(general)),
+    ]
+    .map(|(account, scope)| (core.threads(account, scope).unwrap(), vec![]));
+    let find = |(list, rows): &mut (ThreadList, Vec<ThreadsRow>), topic: &str| {
+        while let Ok(diffs) = list.updates().try_recv() {
+            apply(rows, diffs);
+        }
+        rows.iter().find_map(|row| match row {
+            ThreadsRow::Thread(row) if row.topic == topic => Some(row.clone()),
+            _ => None,
+        })
+    };
+    let wait = |what: &str, done: &mut dyn FnMut() -> bool| {
+        let start = Instant::now();
+        while !done() {
+            assert!(start.elapsed() < Duration::from_secs(20), "{what}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+
+    let text = unique("List");
+    let parent = post(general, &text);
+    let mut pane = Pane::open(&core, bob, new_thread(general, parent));
+    reply(&core, bob, &pane.target.clone(), "an answer");
+    let topic = pane.topic(2);
+    wait("followed by its author", &mut || {
+        policy("alice", &topic) == 3
+    });
+    for list in &mut lists {
+        wait("in all lists", &mut || {
+            find(list, &topic)
+                .is_some_and(|row| (&*row.sender_name, &*row.text) == ("Bob", "an answer"))
+        });
+    }
+    let row = find(&mut lists[0], &topic).unwrap();
+    assert!(row.unread >= 1);
+    assert_eq!(row.channel_name, "general");
+    // it is the newest
+    assert!(matches!(&lists[0].1[0], ThreadsRow::Thread(row) if row.topic == topic));
+
+    let state = core.thread_state(alice, &row.target()).unwrap().unwrap();
+    assert_eq!(state.level, ThreadLevel::Followed);
+    assert!(state.can_rename && state.can_resolve);
+
+    let level = |level| {
+        block_on(core.set_thread_level(alice, general, topic.clone(), level)).unwrap();
+    };
+    level(ThreadLevel::Muted);
+    assert_eq!(policy("alice", &topic), 1);
+    wait("gone", &mut || find(&mut lists[0], &topic).is_none());
+    level(ThreadLevel::Default);
+    assert_eq!(policy("alice", &topic), 0);
+    level(ThreadLevel::Followed);
+    wait("back", &mut || find(&mut lists[0], &topic).is_some());
+
+    let name = unique("Another name");
+    let renamed = core.rename_thread(alice, general, topic.clone(), format!(" {name} "));
+    block_on(renamed).unwrap();
+    let ids: Vec<_> = in_topic(general, &name).iter().map(|m| m.0).collect();
+    assert_eq!(ids.len(), 2, "no notice from a bot");
+    assert_eq!(ids[0], parent);
+    block_on(core.resolve_thread(alice, general, name.clone(), true)).unwrap();
+    let resolved = format!("✔ {name}");
+    for list in &mut lists {
+        wait("resolved everywhere", &mut || {
+            find(list, &resolved).is_some_and(|row| row.is_resolved && row.name == name)
+        });
+        assert!(find(list, &topic).is_none());
+    }
+    // stays resolved
+    let last = unique("Last name");
+    let renamed = core.rename_thread(alice, general, resolved, last.clone());
+    block_on(renamed).unwrap();
+    let resolved = format!("✔ {last}");
+    assert!(in_topic(general, &resolved).len() >= 2);
+    block_on(core.resolve_thread(alice, general, resolved, false)).unwrap();
+    let all = in_topic(general, &last);
+    assert!(all.len() >= 2);
+    delete(all.into_iter().map(|m| m.0));
+    wait("deleted", &mut || find(&mut lists[1], &last).is_none());
 }

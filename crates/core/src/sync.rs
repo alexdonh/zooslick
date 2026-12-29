@@ -12,7 +12,7 @@ use tokio::{
     time::{Instant, sleep, sleep_until},
 };
 use url::Url;
-use zoolip_api::{Client, Effect, Error, Event, Result, Snapshot};
+use zoolip_api::{Client, Effect, Error, Event, EventData, Result, Snapshot};
 
 use crate::{
     AbortOnDrop, Core, content,
@@ -26,7 +26,8 @@ use crate::{
         accounts::{Accounts, Status},
         composer::Composers,
         diff::Listener,
-        sidebar,
+        renames, sidebar,
+        threads::{ThreadListState, follow_ours},
     },
 };
 
@@ -52,7 +53,7 @@ pub enum ConnectionState {
 }
 
 pub(crate) struct Connection {
-    _tasks: [AbortOnDrop<()>; 3],
+    _tasks: [AbortOnDrop<()>; 4],
     wake: Arc<Notify>,
     pub client: Client,
     pub live: Arc<Live>,
@@ -74,6 +75,7 @@ impl Drop for Connection {
         // ends their channels
         live.timelines.clear();
         live.sidebars.clear();
+        live.thread_lists.clear();
         live.is_closed = true;
         live.accounts.set(live.account_id, None);
         live.composers.publish(live.account_id, None);
@@ -104,6 +106,10 @@ pub(crate) struct LiveData {
     pub emoji: Arc<EmojiNames>,
     /// The open ones, by a number of our own.
     pub timelines: HashMap<u64, TimelineState>,
+    pub thread_lists: HashMap<u64, ThreadListState>,
+    /// Threads that started from main messages, with these: channel, topic, messages.
+    pub started: Vec<(u64, String, Vec<u64>)>,
+    started_some: Arc<Notify>,
     pub sidebars: Vec<Listener<SidebarRow>>,
     /// Keys of sections.
     pub collapsed: HashSet<String>,
@@ -132,6 +138,9 @@ impl Live {
             emoji_wanted: Arc::default(),
             emoji: Arc::default(),
             timelines: HashMap::new(),
+            thread_lists: HashMap::new(),
+            started: vec![],
+            started_some: Arc::default(),
             sidebars: vec![],
             collapsed: HashSet::new(),
         }))
@@ -149,6 +158,7 @@ impl LiveData {
             store,
             outbox,
             timelines,
+            thread_lists,
             composers,
             ..
         } = self;
@@ -157,6 +167,7 @@ impl LiveData {
                 self.state = Some(*state);
                 if *state == ConnectionState::Live {
                     timelines.values_mut().for_each(TimelineState::retry);
+                    thread_lists.values_mut().for_each(ThreadListState::retry);
                     outbox.wake();
                 }
             }
@@ -170,6 +181,7 @@ impl LiveData {
                 self.emoji_wanted.notify_one();
                 outbox.new_queue();
                 timelines.values_mut().for_each(TimelineState::reload);
+                thread_lists.values_mut().for_each(ThreadListState::reload);
             }
             Update::Event(event) => {
                 let store = store.as_mut().ok_or("event before snapshot")?;
@@ -179,6 +191,10 @@ impl LiveData {
                 for timeline in timelines.values_mut() {
                     timeline.apply(&event.data, store);
                 }
+                for list in thread_lists.values_mut() {
+                    list.apply(&event.data, store);
+                }
+                self.look_for_ours(&event.data);
                 self.after_sending();
             }
         }
@@ -210,8 +226,35 @@ impl LiveData {
             for timeline in self.timelines.values_mut() {
                 timeline.publish(store, &self.outbox);
             }
+            for list in self.thread_lists.values_mut() {
+                list.publish(store);
+            }
         }
         self.composers.publish(self.account_id, Some(self));
+    }
+
+    /// The event does not say who wrote the messages that were moved.
+    fn look_for_ours(&mut self, event: &EventData) {
+        if let EventData::UserTopic { user_topic } = event {
+            let key = TopicKey::new(&*user_topic.topic_name);
+            self.started.retain(|(channel, topic, _)| {
+                *channel != user_topic.stream_id || TopicKey::new(&**topic) != key
+            });
+        }
+        let mut threads: HashMap<(u64, String), Vec<u64>> = HashMap::new();
+        for (from, to) in renames(event) {
+            if let (Conversation::NewThread(id), TimelineTarget::Topic { channel_id, topic }) =
+                (from, to)
+            {
+                threads.entry((channel_id, topic)).or_default().push(id);
+            }
+        }
+        for ((channel_id, topic), mut ids) in threads {
+            // ponytail: enough unless someone moves a whole channel
+            ids.truncate(100);
+            self.started.push((channel_id, topic, ids));
+            self.started_some.notify_one();
+        }
     }
 
     /// False when only the person can bring the connection back.
@@ -422,8 +465,11 @@ impl Core {
         let wanted = live.lock().emoji_wanted.clone();
         let emoji = emoji::load(client.clone(), live.clone(), wanted);
         let emoji = self.rt.spawn(emoji);
+        let started = live.lock().started_some.clone();
+        let follow = follow_ours(client.clone(), live.clone(), started);
+        let follow = self.rt.spawn(follow);
         let connection = Connection {
-            _tasks: [task, sender, emoji].map(AbortOnDrop),
+            _tasks: [task, sender, emoji, follow].map(AbortOnDrop),
             wake,
             client,
             live,
@@ -504,7 +550,7 @@ impl Core {
         data.update(&Update::State(ConnectionState::Live)).unwrap();
         drop(data);
         let connection = Connection {
-            _tasks: [(); 3].map(|()| AbortOnDrop(self.rt.spawn(async {}))),
+            _tasks: [(); 4].map(|()| AbortOnDrop(self.rt.spawn(async {}))),
             wake: Arc::default(),
             client: Client::new(realm, None).unwrap(),
             live: live.clone(),
@@ -726,7 +772,6 @@ mod tests {
     use std::collections::VecDeque;
 
     use tokio::time::timeout;
-    use zoolip_api::EventData;
 
     use super::*;
 
