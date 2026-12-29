@@ -291,7 +291,10 @@ impl LiveData {
         self.accounts.set(self.account_id, Some(status));
         if let Some(store) = &self.store {
             if !self.sidebars.is_empty() {
-                let rows = { sidebar::rows(store, &counts, &self.realm, &self.collapsed) };
+                let rows = {
+                    let drafts = self.drafts.count(store);
+                    sidebar::rows(store, &counts, &self.realm, &self.collapsed, drafts)
+                };
                 let sidebars = &mut self.sidebars;
                 sidebars.retain_mut(|sidebar| sidebar.publish(&rows, SidebarRow::key));
             }

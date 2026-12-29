@@ -4,11 +4,12 @@ use std::{path::PathBuf, time::Duration};
 
 use gpui_kit::{
     component::{
-        ActiveTheme, Disableable, Icon, Sizable,
+        ActiveTheme, Disableable, Icon, Sizable, WindowExt,
         button::{Button, ButtonVariants},
         checkbox::Checkbox,
         h_flex,
         input::{Enter, InputEvent, Redo, Textarea, TextareaState, Undo},
+        menu::DropdownMenu,
         popover::Popover,
         v_flex,
     },
@@ -30,6 +31,8 @@ use crate::{
     icons::IconName,
     image_loader::Picture,
     key,
+    message_card::day_and_time,
+    when::time_menu,
 };
 
 actions!(
@@ -81,6 +84,8 @@ pub struct Composer {
     /// The text and the cursor that `completions` belong to.
     completed: (SharedString, usize),
     picker: Option<(Entity<EmojiPicker>, Subscription)>,
+    /// The server does not have the message yet that it sends later.
+    is_scheduling: bool,
     /// Ends the current step to undo.
     pause: Task<()>,
     _updates: Task<()>,
@@ -123,19 +128,26 @@ impl Composer {
                 dismissed: None,
                 completed: (text.clone(), text.len()),
                 picker: None,
+                is_scheduling: false,
                 pause: Task::ready(()),
-                _updates: cx.spawn(async move |this, cx| {
+                _updates: cx.spawn_in(window, async move |this, cx| {
                     while let Ok(state) = updates.recv().await {
-                        let update = |this: &mut Self, cx: &mut Context<Self>| {
+                        let update = |this: &mut Self,
+                                      window: &mut Window,
+                                      cx: &mut Context<Self>| {
                             let old = this.state.as_ref();
                             let has_new_names = old.is_some_and(|old| old.names != state.names);
+                            let has_new_text = old.map_or(0, |old| old.revision) != state.revision;
                             this.state = Some(state);
+                            if has_new_text {
+                                this.show_text(window, cx);
+                            }
                             if has_new_names && this.completions.is_none() {
                                 this.look_up(cx);
                             }
                             cx.notify();
                         };
-                        if this.update(cx, update).is_err() {
+                        if this.update_in(cx, update).is_err() {
                             break;
                         }
                     }
@@ -161,6 +173,23 @@ impl Composer {
 
     pub fn set_thread_name(&self, name: &str) {
         self.composer.set_thread_name(name);
+    }
+
+    /// Keeps the draft at once.
+    pub fn save(&self) {
+        self.composer.save();
+    }
+
+    /// The draft was changed elsewhere, or the message is scheduled now.
+    fn show_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.composer.text();
+        self.input.update(cx, |input, cx| {
+            let end = text.len();
+            input.set_value(text, window, cx);
+            input.set_selected_range(end..end, cx);
+        });
+        self.new_undo_step(cx);
+        self.complete(cx);
     }
 
     /// Puts a text back that was not sent.
@@ -300,6 +329,9 @@ impl Composer {
     }
 
     fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_scheduling {
+            return;
+        }
         match self.composer.send(self.also_in_channel) {
             Ok(true) => {
                 cx.emit(ComposerEvent::Sent);
@@ -313,6 +345,58 @@ impl Composer {
             Ok(false) => {}
             Err(e) => Accounts::notify(&e, cx),
         }
+    }
+
+    fn schedule(&mut self, at: i64, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_scheduling {
+            return;
+        }
+        self.is_scheduling = true;
+        let scheduled = self.composer.schedule(at);
+        cx.spawn_in(window, async move |this, cx| {
+            // the answer matters even if the person is somewhere else by now
+            let scheduled = scheduled.await;
+            let _ = this.update(cx, |this, cx| {
+                this.is_scheduling = false;
+                cx.notify();
+            });
+            let _ = cx.update(|window, cx| match scheduled {
+                Ok(true) => {
+                    let text = format!("Your message will be sent: {}", day_and_time(at));
+                    window.push_notification(text, cx);
+                }
+                Ok(false) => {}
+                Err(e) => Accounts::notify(&e, cx),
+            });
+        })
+        .detach();
+        self.focus_handle(cx).focus(window, cx);
+        cx.notify();
+    }
+
+    /// Beside Send. Says why it cannot be used, unless that is easy to see.
+    fn schedule_button(&self, can_send: bool, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let can_schedule = self.state.as_ref().is_some_and(|state| state.can_schedule);
+        let label = match (can_schedule, self.also_in_channel) {
+            (false, _) => "Only a thread that exists can get a message later",
+            (_, true) => "A reply that also goes to the channel cannot be sent later",
+            _ => "Send later",
+        };
+        let is_ready = can_send && can_schedule && !self.also_in_channel;
+        let this = cx.weak_entity();
+        let button = Button::new("schedule")
+            .ghost()
+            .small()
+            .icon(IconName::CalendarClock)
+            .accessibility_label(label)
+            .tooltip(label)
+            .disabled(!is_ready);
+        button.dropdown_menu_with_anchor(Anchor::BottomRight, move |menu, _, _| {
+            let this = this.clone();
+            time_menu(menu, "Send later", move |at, window, cx| {
+                let _ = this.update(cx, |this, cx| this.schedule(at, window, cx));
+            })
+        })
     }
 
     fn attach_files(&self, paths: &[PathBuf]) {
@@ -531,6 +615,7 @@ impl Composer {
                 popover.content(move |_, _, _| view.clone())
             });
         let can_send = self.state.as_ref().is_some_and(|s| s.blocked.is_none());
+        let can_send = can_send && !self.is_scheduling;
         h_flex()
             .gap_1()
             .child(
@@ -553,6 +638,7 @@ impl Composer {
             ))
             .child(format("code", IconName::Code, "Code", Format::Code))
             .child(div().flex_1())
+            .child(self.schedule_button(can_send, cx))
             .child(
                 Button::new("send")
                     .primary()

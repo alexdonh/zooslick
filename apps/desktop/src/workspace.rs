@@ -20,6 +20,7 @@ use crate::{
     accounts::{Accounts, Connected},
     core,
     keymap::*,
+    list_page::Page,
     login::Login,
     rail::Rail,
     shortcuts_window, status,
@@ -74,6 +75,14 @@ impl Workspace {
                 }),
                 cx.observe_window_appearance(window, |_, window, cx| {
                     Theme::sync_system_appearance(Some(window), cx)
+                }),
+                // a button can go away with its row, and shortcuts work only with a focus
+                cx.on_focus_lost(window, |this, window, cx| {
+                    // a dialog that just opens has the focus before it is drawn
+                    if let Some((_, view)) = this.view(cx).filter(|_| !window.has_active_dialog(cx))
+                    {
+                        view.read(cx).focus_handle(cx).focus(window, cx);
+                    }
                 }),
                 cx.on_release(|this, cx| this.save_bounds(cx)),
                 cx.on_app_quit(|this, cx| {
@@ -227,6 +236,9 @@ impl Render for Workspace {
             }))
             .on_action(cx.listener(|this, _: &OpenThreads, window, cx| {
                 this.with_view(cx, |view, cx| view.open_threads(window, cx));
+            }))
+            .on_action(cx.listener(|this, _: &OpenActivity, window, cx| {
+                this.with_view(cx, |view, cx| view.open_page(Page::Activity, window, cx));
             }))
             .on_action(cx.listener(|this, _: &Back, window, cx| {
                 this.with_view(cx, |view, cx| view.travel(true, window, cx));

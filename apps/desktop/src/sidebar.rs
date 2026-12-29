@@ -11,7 +11,7 @@ use gpui_kit::{
 use zoolip_core::vm::TimelineTarget;
 use zoolip_core::vm::{self, ChannelRow, DmRow, ListDiff, Section, SidebarKey, SidebarRow};
 
-use crate::{icons::IconName, image_loader::Picture, key, rail::badge};
+use crate::{icons::IconName, image_loader::Picture, key, list_page::Page, rail::badge};
 
 actions!(sidebar, [Previous, Next, Open, Collapse, Expand]);
 
@@ -32,6 +32,7 @@ pub(crate) fn init(cx: &mut App) {
 pub enum SidebarEvent {
     Open(TimelineTarget),
     OpenThreads,
+    OpenPage(Page),
     Collapse(Section, bool),
 }
 
@@ -95,9 +96,10 @@ impl Sidebar {
         cx.notify();
     }
 
-    pub fn show_threads(&mut self, cx: &mut Context<Self>) {
-        self.cursor = Some(SidebarKey::Threads);
-        self.open = Some(SidebarKey::Threads);
+    /// Marks a row that is no conversation.
+    pub fn show_list(&mut self, key: SidebarKey, cx: &mut Context<Self>) {
+        self.cursor = Some(key.clone());
+        self.open = Some(key);
         cx.notify();
     }
 
@@ -138,6 +140,9 @@ impl Sidebar {
             } => SidebarEvent::Collapse(section.clone(), collapse.unwrap_or(!is_collapsed)),
             _ if collapse.is_some() => return,
             SidebarRow::Threads { .. } => SidebarEvent::OpenThreads,
+            SidebarRow::Activity { .. } => SidebarEvent::OpenPage(Page::Activity),
+            SidebarRow::Later => SidebarEvent::OpenPage(Page::Later),
+            SidebarRow::Outgoing { .. } => SidebarEvent::OpenPage(Page::Outgoing),
             row => match row.target() {
                 Some(target) => SidebarEvent::Open(target),
                 None => return,
@@ -164,8 +169,29 @@ impl Sidebar {
                 SidebarRow::Threads { unread } => (
                     "threads".into(),
                     label("Threads", *unread, 0, false),
-                    threads_content(*unread),
+                    list_content(IconName::MessageSquareText, "Threads", *unread),
                     *unread > 0,
+                    false,
+                ),
+                SidebarRow::Activity { unread } => (
+                    "activity".into(),
+                    label("Activity", *unread, 0, false),
+                    list_content(IconName::AtSign, "Activity", *unread),
+                    *unread > 0,
+                    false,
+                ),
+                SidebarRow::Later => (
+                    "later".into(),
+                    "Later".into(),
+                    list_content(IconName::Bookmark, "Later", 0),
+                    false,
+                    false,
+                ),
+                SidebarRow::Outgoing { drafts, has_failed } => (
+                    "outgoing".into(),
+                    outgoing_label(*drafts, *has_failed),
+                    outgoing_content(*drafts, has_failed.then_some(theme.danger)),
+                    false,
                     false,
                 ),
                 SidebarRow::Section {
@@ -273,13 +299,34 @@ fn section_content(section: &Section, is_collapsed: bool) -> Div {
         .child(name(section_name(section)))
 }
 
-fn threads_content(unread: u32) -> Div {
+fn list_content(icon: IconName, title: &'static str, unread: u32) -> Div {
     h_flex()
         .size_full()
         .gap_2()
-        .child(Icon::new(IconName::MessageSquareText).small())
-        .child(name("Threads"))
+        .child(Icon::new(icon).small())
+        .child(name(title))
         .when(unread > 0, |div| div.child(badge(unread)))
+}
+
+fn outgoing_label(drafts: u32, has_failed: bool) -> SharedString {
+    let mut label = match drafts {
+        0 => "Drafts & sent".to_owned(),
+        1 => "Drafts & sent, 1 draft".to_owned(),
+        _ => format!("Drafts & sent, {drafts} drafts"),
+    };
+    if has_failed {
+        label += ", a scheduled message could not be sent";
+    }
+    label.into()
+}
+
+/// Drafts are not news, so their number has no badge. `failed` is the color of the mark.
+fn outgoing_content(drafts: u32, failed: Option<Hsla>) -> Div {
+    list_content(IconName::FilePen, "Drafts & sent", 0)
+        .when(drafts > 0, |div| {
+            div.child(gpui_kit::div().text_size(px(12.)).child(drafts.to_string()))
+        })
+        .children(failed.map(|color| Icon::new(IconName::TriangleAlert).small().text_color(color)))
 }
 
 pub(crate) fn channel_content(row: &ChannelRow) -> Div {

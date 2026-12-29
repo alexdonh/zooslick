@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use gpui_kit::{
     component::{
-        ActiveTheme, Disableable, Sizable,
+        ActiveTheme, Disableable, Sizable, WindowExt,
         button::{Button, ButtonVariants},
         h_flex,
         input::{Escape, Textarea},
@@ -28,8 +28,11 @@ use crate::{
     emoji_picker::{completion_image, emoji_image},
     icons::IconName,
     image_loader::Picture,
-    key, theme,
+    key,
+    message_card::day_and_time,
+    theme,
     timeline::{Editing, TimelineEvent, TimelineView},
+    when::time_menu,
 };
 
 const AVATAR: Pixels = px(36.);
@@ -312,6 +315,21 @@ impl TimelineView {
         }
     }
 
+    fn remind(&self, id: u64, at: i64, window: &mut Window, cx: &mut Context<Self>) {
+        let (core, account) = (core(cx), self.account);
+        cx.spawn_in(window, async move |_, cx| {
+            let result = core.remind(account, id, at).await;
+            let _ = cx.update(|window, cx| match result {
+                Ok(()) => {
+                    let text = format!("Zulip will remind you: {}", day_and_time(at));
+                    window.push_notification(text, cx);
+                }
+                Err(e) => Accounts::notify(&e, cx),
+            });
+        })
+        .detach();
+    }
+
     fn menu_button(&self, id: u64, cx: &Context<Self>) -> impl IntoElement + use<> {
         let this = cx.entity();
         let button = Button::new(("more", id))
@@ -321,7 +339,7 @@ impl TimelineView {
             .accessibility_label("More")
             .tooltip("More");
         button
-            .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, cx| {
+            .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, window, cx| {
                 let allowed = this.read(cx).allowed(id);
                 type Act = fn(&mut TimelineView, u64, &mut Window, &mut Context<TimelineView>);
                 let item = |label: &'static str, act: Act| {
@@ -344,6 +362,18 @@ impl TimelineView {
                 .item(item("Mark unread from here", |this, id, _, cx| {
                     this.mark_unread_from(id, cx);
                 }))
+                .submenu("Remind me about this", window, cx, {
+                    let this = this.clone();
+                    move |menu, _, _| {
+                        let this = this.clone();
+                        time_menu(menu, "Remind me at", move |at, window, cx| {
+                            this.update(cx, |this, cx| {
+                                this.menu = None;
+                                this.remind(id, at, window, cx);
+                            });
+                        })
+                    }
+                })
                 .when(allowed.delete, |menu| {
                     let delete = item("Delete message…", |this, id, window, cx| {
                         this.confirm_delete(id, window, cx);

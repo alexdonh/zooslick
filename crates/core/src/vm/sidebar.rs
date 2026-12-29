@@ -16,6 +16,19 @@ pub enum SidebarRow {
         /// Threads, not messages.
         unread: u32,
     },
+    /// Mentions, and reactions to our messages.
+    Activity {
+        /// Mentions in messages that we did not read.
+        unread: u32,
+    },
+    /// Saved messages and reminders.
+    Later,
+    /// Drafts, scheduled and sent messages.
+    Outgoing {
+        drafts: u32,
+        /// The server could not send a scheduled message.
+        has_failed: bool,
+    },
     /// The rows up to the next section belong to it. Empty sections are left out.
     Section {
         section: Section,
@@ -112,6 +125,9 @@ impl Core {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum SidebarKey {
     Threads,
+    Activity,
+    Later,
+    Outgoing,
     Section(String),
     Channel(u64),
     Dm(Vec<u64>),
@@ -132,6 +148,9 @@ impl SidebarRow {
     pub fn key(&self) -> SidebarKey {
         match self {
             Self::Threads { .. } => SidebarKey::Threads,
+            Self::Activity { .. } => SidebarKey::Activity,
+            Self::Later => SidebarKey::Later,
+            Self::Outgoing { .. } => SidebarKey::Outgoing,
             Self::Section { section, .. } => SidebarKey::Section(section.key()),
             Self::Channel(row) => SidebarKey::Channel(row.id),
             Self::Dm(row) => SidebarKey::Dm(row.user_ids.clone()),
@@ -143,7 +162,11 @@ impl SidebarRow {
     /// What a click opens, if that is a conversation.
     pub fn target(&self) -> Option<TimelineTarget> {
         match self {
-            Self::Threads { .. } | Self::Section { .. } => None,
+            Self::Threads { .. }
+            | Self::Activity { .. }
+            | Self::Later
+            | Self::Outgoing { .. }
+            | Self::Section { .. } => None,
             Self::Channel(row) => Some(TimelineTarget::Topic {
                 channel_id: row.id,
                 topic: String::new(),
@@ -156,9 +179,9 @@ impl SidebarRow {
 
     fn is_unread(&self) -> bool {
         match self {
-            Self::Threads { .. } | Self::Section { .. } => false,
             Self::Channel(row) => row.unread > 0 || row.mentions > 0,
             Self::Dm(row) => row.unread > 0,
+            _ => false,
         }
     }
 }
@@ -193,6 +216,7 @@ pub(crate) fn rows(
     counts: &Counts,
     realm: &Url,
     collapsed: &HashSet<String>,
+    drafts: u32,
 ) -> Vec<SidebarRow> {
     let mut folders: Vec<_> = store.channels.folders.values().collect();
     folders.retain(|folder| !folder.is_archived);
@@ -214,9 +238,19 @@ pub(crate) fn rows(
         section.push(channel_row(store, counts, channel));
     }
 
-    let mut out = vec![SidebarRow::Threads {
-        unread: followed_with_unread(store),
-    }];
+    let mut out = vec![
+        SidebarRow::Threads {
+            unread: followed_with_unread(store),
+        },
+        SidebarRow::Activity {
+            unread: counts.all.mentions,
+        },
+        SidebarRow::Later,
+        SidebarRow::Outgoing {
+            drafts,
+            has_failed: store.scheduled.values().any(|message| message.failed),
+        },
+    ];
     let mut add = |section: Section, mut rows: Vec<ChannelRow>| {
         if !rows.is_empty() {
             rows.sort_by_cached_key(|row| (row.is_muted, row.name.to_lowercase(), row.id));
@@ -340,16 +374,15 @@ mod tests {
     }
 
     fn shown_with(store: &Store, collapsed: &HashSet<String>) -> Vec<String> {
-        let rows = rows(store, &store.counts(), &realm(), collapsed);
+        let rows = rows(store, &store.counts(), &realm(), collapsed, 0);
         let counts = |unread, mentions| match (unread, mentions) {
             (0, 0) => String::new(),
             _ => format!(" {unread}/{mentions}"),
         };
-        // the first row is the threads
+        // the first rows are always there
         rows.into_iter()
-            .skip(1)
+            .skip(4)
             .map(|row| match row {
-                SidebarRow::Threads { .. } => unreachable!(),
                 SidebarRow::Section { section, .. } => match section {
                     Section::Folder { name, .. } => format!("= {name}"),
                     section => format!("= {section:?}"),
@@ -359,6 +392,7 @@ mod tests {
                     format!("{}{muted}{}", c.name, counts(c.unread, c.mentions))
                 }
                 SidebarRow::Dm(d) => format!("{}{}", d.name, counts(d.unread, d.mentions)),
+                _ => unreachable!(),
             })
             .collect()
     }
@@ -602,7 +636,7 @@ mod tests {
                 _ => message(id as u64, to, &[["mentioned", "x"][below(2)]]),
             };
             store.apply(event(json)).unwrap();
-            let rows = rows(&store, &store.counts(), &realm(), &HashSet::new());
+            let rows = rows(&store, &store.counts(), &realm(), &HashSet::new(), 0);
             assert!(listener.publish(&rows, SidebarRow::key));
             while let Ok(diffs) = updates.try_recv() {
                 assert!(!diffs.is_empty());

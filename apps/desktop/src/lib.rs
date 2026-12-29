@@ -12,10 +12,14 @@ mod icons;
 pub mod image_loader;
 mod keymap;
 mod keys;
+mod later;
 pub mod lightbox;
+mod list_page;
 pub mod login;
 mod message_card;
 mod message_row;
+mod messages_view;
+mod outgoing;
 mod rail;
 mod search;
 mod shortcuts_window;
@@ -28,6 +32,7 @@ mod thread_footer;
 mod thread_pane;
 mod threads_view;
 pub mod timeline;
+mod when;
 mod window_bounds;
 pub mod workspace;
 
@@ -179,6 +184,7 @@ pub fn init(core: Arc<Core>, cx: &mut App) {
     lightbox::init(cx);
     message_row::init(cx);
     threads_view::init(cx);
+    messages_view::init(cx);
     composer::init(cx);
     switcher::init(cx);
     search::init(cx);
@@ -270,6 +276,7 @@ fn init_menus(cx: &mut App) {
             MenuItem::action("Forward", keymap::Forward),
             MenuItem::separator(),
             MenuItem::action("Threads", keymap::OpenThreads),
+            MenuItem::action("Activity", keymap::OpenActivity),
         ]),
         Menu::new("Window").items([
             MenuItem::action("Minimize", Minimize),

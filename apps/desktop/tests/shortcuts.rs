@@ -60,7 +60,7 @@ fn name(label: &str) -> &str {
 }
 
 fn is_unread(label: &str) -> bool {
-    label.contains(" unread") && name(label) != "Threads"
+    label.contains(" unread") && !["Threads", "Activity"].contains(&name(label))
 }
 
 fn assert_open(cx: &mut TestAppContext, window: AnyWindowHandle, wanted: &str) {

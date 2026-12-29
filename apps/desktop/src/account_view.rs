@@ -11,13 +11,15 @@ use gpui_kit::{
 };
 use zoolip_core::{
     Result,
-    vm::{ThreadScope, TimelineStart, TimelineTarget},
+    vm::{SidebarKey, ThreadScope, TimelineStart, TimelineTarget},
 };
 
 use crate::{
     accounts::Accounts,
     composer::{Composer, ComposerEvent},
-    core, log_error,
+    core,
+    list_page::{ListPage, Page, PageEvent, Source},
+    log_error,
     search::{SearchEvent, SearchView},
     sidebar::{Sidebar, SidebarEvent},
     thread_pane::{ThreadEvent, ThreadPane},
@@ -51,6 +53,7 @@ pub struct AccountView {
 enum Place {
     Conversation(TimelineTarget),
     Threads,
+    Page(Page),
     /// With what it found.
     Search(Entity<SearchView>),
 }
@@ -58,6 +61,7 @@ enum Place {
 enum Instead {
     Threads(Entity<ThreadsView>, #[expect(dead_code)] Subscription),
     Search(Entity<SearchView>, #[expect(dead_code)] Subscription),
+    Page(Entity<ListPage>, #[expect(dead_code)] Subscription),
 }
 
 struct Parts {
@@ -101,6 +105,7 @@ impl AccountView {
                 self.open(target.clone(), TimelineStart::FirstUnread, window, cx);
             }
             SidebarEvent::OpenThreads => self.open_threads(window, cx),
+            SidebarEvent::OpenPage(page) => self.open_page(*page, window, cx),
             SidebarEvent::Collapse(section, is_collapsed) => {
                 log_error(core(cx).collapse_section(self.id, section, *is_collapsed));
             }
@@ -153,7 +158,7 @@ impl AccountView {
     pub fn open_threads(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.remember(Place::Threads);
         self.sidebar
-            .update(cx, |sidebar, cx| sidebar.show_threads(cx));
+            .update(cx, |sidebar, cx| sidebar.show_list(SidebarKey::Threads, cx));
         if let Some(Instead::Threads(..)) = self.instead {
             return;
         }
@@ -172,13 +177,78 @@ impl AccountView {
         cx.notify();
     }
 
+    pub fn open_page(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
+        self.remember(Place::Page(page));
+        self.sidebar
+            .update(cx, |sidebar, cx| sidebar.show_list(page.key(), cx));
+        if matches!(&self.instead, Some(Instead::Page(view, _)) if view.read(cx).page == page) {
+            return;
+        }
+        match ListPage::open(self.id, page, cx) {
+            Ok(view) => {
+                view.focus_handle(cx).focus(window, cx);
+                let events = cx.subscribe_in(&view, window, |this, _, event, window, cx| {
+                    this.page_event(event, window, cx);
+                });
+                self.instead = Some(Instead::Page(view, events));
+                self.thread = None;
+            }
+            Err(e) => Accounts::notify(&e, cx),
+        }
+        cx.notify();
+    }
+
+    fn page_event(&mut self, event: &PageEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let (target, start) = match event {
+            PageEvent::Open(target, start) => (target, *start),
+            PageEvent::Write { target, .. } => (target, TimelineStart::FirstUnread),
+        };
+        // only beside its channel
+        if let TimelineTarget::NewThread { channel_id, .. } = target {
+            let channel = TimelineTarget::Topic {
+                channel_id: *channel_id,
+                topic: String::new(),
+            };
+            self.open(channel, start, window, cx);
+            return self.open_thread(target.clone(), window, cx);
+        }
+        self.open(target.clone(), start, window, cx);
+        let PageEvent::Write { text, source, .. } = event else {
+            return;
+        };
+        let parts = self.parts.as_ref().filter(|_| self.instead.is_none());
+        let Some(parts) = parts.filter(|p| p.timeline.read(cx).target() == target) else {
+            return;
+        };
+        // first kept here, so that nothing can lose it
+        parts.composer.update(cx, |composer, cx| {
+            composer.restore(text, window, cx);
+            composer.save();
+        });
+        let (core, account) = (core(cx), self.id);
+        let source = source.clone();
+        cx.spawn(async move |_, cx| {
+            let deleted = match source {
+                Source::Draft(id) => core.delete_draft(account, &id),
+                Source::Scheduled(id) => core.delete_scheduled(account, id).await,
+            };
+            if let Err(e) = deleted {
+                cx.update(|cx| Accounts::notify(&e, cx));
+            }
+        })
+        .detach();
+    }
+
     /// In the open conversation, or everywhere.
     pub fn search(&mut self, here: bool, window: &mut Window, cx: &mut Context<Self>) {
-        // a list of threads has many places
-        let open = self.parts.as_ref().filter(|_| {
-            let is_threads = matches!(self.instead, Some(Instead::Threads(..)));
-            here && !is_threads
-        });
+        // a list has many places
+        let is_shown = match &self.instead {
+            None => true,
+            // it can go from one conversation to another
+            Some(Instead::Search(..)) => true,
+            Some(Instead::Threads(..) | Instead::Page(..)) => false,
+        };
+        let open = self.parts.as_ref().filter(|_| here && is_shown);
         let scope = open.map(|parts| parts.timeline.read(cx).target().clone());
         if let Some(Instead::Search(view, _)) = &self.instead {
             return view.update(cx, |view, cx| view.search_in(scope, window, cx));
@@ -281,6 +351,7 @@ impl AccountView {
         });
         match (&self.instead, parts) {
             (Some(Instead::Search(view, _)), _) => view.focus_handle(cx),
+            (Some(Instead::Page(view, _)), _) => view.focus_handle(cx),
             (Some(Instead::Threads(view, _)), _) | (None, Some((_, Some(view)))) => {
                 view.focus_handle(cx)
             }
@@ -312,6 +383,7 @@ impl AccountView {
                 self.open(target, TimelineStart::FirstUnread, window, cx);
             }
             Place::Threads => self.open_threads(window, cx),
+            Place::Page(page) => self.open_page(page, window, cx),
             Place::Search(view) => self.show_search(view, window, cx),
         }
     }
@@ -410,6 +482,7 @@ impl Render for AccountView {
         let list = self.instead.as_ref().map(|instead| match instead {
             Instead::Threads(view, _) => view.clone().into_any_element(),
             Instead::Search(view, _) => view.clone().into_any_element(),
+            Instead::Page(view, _) => view.clone().into_any_element(),
         });
         let instead = instead.map(IntoElement::into_any_element).or(list);
         let content = match &self.parts {

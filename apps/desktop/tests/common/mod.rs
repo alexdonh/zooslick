@@ -28,13 +28,18 @@ impl SecretStore for Keys {
     }
 }
 
+/// The core of an app with an empty database in memory.
+pub fn device() -> Arc<Core> {
+    Arc::new(Core::new(Path::new(":memory:"), Arc::new(Keys::default())).unwrap())
+}
+
 /// Prepares the app with an empty database in memory.
 pub fn start(cx: &mut TestAppContext) -> Arc<Core> {
     // the documented `ZOOLIP_DEV_CA` is relative to the repository
     std::env::set_current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).unwrap();
     // the core answers from its own threads
     cx.executor().allow_parking();
-    let core = Arc::new(Core::new(Path::new(":memory:"), Arc::new(Keys::default())).unwrap());
+    let core = device();
     cx.update(|cx| zoolip_desktop::init(core.clone(), cx));
     core
 }
