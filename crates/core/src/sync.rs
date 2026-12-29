@@ -290,7 +290,10 @@ impl LiveData {
         // a full channel tells them already
         self.emoji_watchers
             .retain(|watcher| !matches!(watcher.try_send(()), Err(TrySendError::Closed(_))));
-        self.composers.publish(self.account_id, Some(self));
+        // the list of names can still arrive after the end
+        if !self.is_closed {
+            self.composers.publish(self.account_id, Some(self));
+        }
     }
 
     pub fn emoji_url(&self) -> &str {
