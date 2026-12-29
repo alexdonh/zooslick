@@ -5,16 +5,33 @@ use std::{
     sync::{Mutex, MutexGuard},
 };
 
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use rusqlite_migration::{M, Migrations};
 
-use crate::Result;
+use crate::{Core, Result};
 
 const MIGRATIONS: &[M<'_>] = &[
     M::up(include_str!("migrations/1_accounts.sql")),
     M::up(include_str!("migrations/2_outbox.sql")),
     M::up(include_str!("migrations/3_drafts.sql")),
+    M::up(include_str!("migrations/4_settings.sql")),
 ];
+
+impl Core {
+    /// A setting of the app on this device, such as the size of its window.
+    pub fn setting(&self, key: &str) -> Result<Option<String>> {
+        let db = self.session.db.lock();
+        let sql = "SELECT value FROM settings WHERE key = ?1";
+        Ok(db.query_row(sql, [key], |row| row.get(0)).optional()?)
+    }
+
+    pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {
+        let sql = "INSERT INTO settings (key, value) VALUES (?1, ?2)
+            ON CONFLICT (key) DO UPDATE SET value = excluded.value";
+        self.session.db.lock().execute(sql, [key, value])?;
+        Ok(())
+    }
+}
 
 pub(crate) struct Db(Mutex<Connection>);
 
@@ -51,5 +68,14 @@ mod tests {
     #[test]
     fn migrations_are_valid() {
         Migrations::from_slice(MIGRATIONS).validate().unwrap();
+    }
+
+    #[test]
+    fn the_last_value_of_a_setting_stays() {
+        let core = crate::tests::core_with(Default::default());
+        assert_eq!(core.setting("window").unwrap(), None);
+        core.set_setting("window", "1").unwrap();
+        core.set_setting("window", "2").unwrap();
+        assert_eq!(core.setting("window").unwrap().as_deref(), Some("2"));
     }
 }
