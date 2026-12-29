@@ -20,6 +20,8 @@ pub(crate) struct Limits {
     /// In code points.
     pub max_message_length: usize,
     pub max_topic_length: usize,
+    pub max_stream_name_length: usize,
+    pub max_stream_description_length: usize,
     /// 0 when uploads are switched off.
     pub max_file_upload_size_mib: u64,
     pub server_typing_started_expiry_period_milliseconds: u64,

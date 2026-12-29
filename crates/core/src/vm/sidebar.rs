@@ -252,7 +252,8 @@ pub(crate) fn rows(
         },
     ];
     let mut add = |section: Section, mut rows: Vec<ChannelRow>| {
-        if !rows.is_empty() {
+        // new ones come in from its row
+        if !rows.is_empty() || section == Section::Channels {
             rows.sort_by_cached_key(|row| (row.is_muted, row.name.to_lowercase(), row.id));
             let is_collapsed = collapsed.contains(&section.key());
             if is_collapsed {

@@ -161,13 +161,22 @@ impl Channels {
                 patch(channel, changes)?;
             }
             EventData::SubscriptionsAdded { subscriptions } => {
-                for subscription in subscriptions {
+                for mut subscription in subscriptions {
+                    // the count was taken before we came in, the list after
+                    if let Some(all) = &subscription.subscribers {
+                        subscription.channel.subscriber_count = all.len() as u32;
+                    }
                     self.subscribe(subscription);
                 }
             }
             EventData::SubscriptionsRemoved { subscriptions } => {
                 for channel in subscriptions {
-                    self.subscribed.remove(&channel.stream_id);
+                    let was_in = self.subscribed.remove(&channel.stream_id).is_some();
+                    if let Some(channel) = self.by_id.get_mut(&channel.stream_id) {
+                        // the event for people who come and go is only for the others
+                        let count = channel.subscriber_count;
+                        channel.subscriber_count = count.saturating_sub(u32::from(was_in));
+                    }
                 }
             }
             EventData::SubscriptionChanged {
@@ -185,6 +194,9 @@ impl Channels {
                 user_ids,
             } => {
                 for id in stream_ids {
+                    if let Some(channel) = self.by_id.get_mut(&id) {
+                        channel.subscriber_count += user_ids.len() as u32;
+                    }
                     if let Some(channel) = self.subscribed.get_mut(&id) {
                         channel.subscribers.extend(&user_ids);
                     }
@@ -195,6 +207,10 @@ impl Channels {
                 user_ids,
             } => {
                 for id in stream_ids {
+                    if let Some(channel) = self.by_id.get_mut(&id) {
+                        let count = channel.subscriber_count;
+                        channel.subscriber_count = count.saturating_sub(user_ids.len() as u32);
+                    }
                     if let Some(channel) = self.subscribed.get_mut(&id) {
                         channel.subscribers.retain(|id| !user_ids.contains(id));
                     }

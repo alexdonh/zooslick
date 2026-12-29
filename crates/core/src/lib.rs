@@ -96,6 +96,16 @@ pub(crate) mod tests {
         Core::with_db(Db::in_memory(), secrets)
     }
 
+    /// Signs in to the server of `dev/zulip`.
+    pub fn live_account(core: &Core, name: &str) -> i64 {
+        let login = core.login_password(
+            "zulip.localhost:8443".into(),
+            format!("{name}@zoolip.test"),
+            "zoolip-dev-password".into(),
+        );
+        futures_executor::block_on(login).unwrap().id
+    }
+
     fn core() -> Core {
         core_with(Default::default())
     }

@@ -85,6 +85,7 @@ impl Drop for Connection {
         live.drafts.close();
         live.thread_lists.clear();
         live.message_lists.clear();
+        live.watchers.clear();
         live.is_closed = true;
         live.accounts.set(live.account_id, None);
         live.composers.publish(live.account_id, None);
@@ -118,6 +119,8 @@ pub(crate) struct LiveData {
     pub emoji_use: EmojiUse,
     /// Those who show emoji to choose from.
     pub emoji_watchers: Vec<async_channel::Sender<()>>,
+    /// See [`Core::changes`].
+    watchers: Vec<async_channel::Sender<()>>,
     /// The open ones, by a number of our own.
     pub timelines: HashMap<u64, TimelineState>,
     pub thread_lists: HashMap<u64, ThreadListState>,
@@ -157,6 +160,7 @@ impl Live {
             emoji: Arc::default(),
             emoji_use: EmojiUse::default(),
             emoji_watchers: vec![],
+            watchers: vec![],
             timelines: HashMap::new(),
             thread_lists: HashMap::new(),
             message_lists: HashMap::new(),
@@ -173,6 +177,11 @@ impl Live {
     pub fn lock(&self) -> MutexGuard<'_, LiveData> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+/// Those who want to know. A full channel tells them already.
+fn tell(watchers: &mut Vec<async_channel::Sender<()>>) {
+    watchers.retain(|watcher| !matches!(watcher.try_send(()), Err(TrySendError::Closed(_))));
 }
 
 impl LiveData {
@@ -249,6 +258,18 @@ impl LiveData {
             self.reconcile_drafts();
         }
         self.withdraw_notices();
+        let is_frequent = matches!(
+            update,
+            Update::Event(Event {
+                data: EventData::Heartbeat { .. }
+                    | EventData::TypingStarted { .. }
+                    | EventData::TypingStopped { .. },
+                ..
+            })
+        );
+        if !is_frequent {
+            tell(&mut self.watchers);
+        }
         self.publish();
         Ok(())
     }
@@ -363,9 +384,7 @@ impl LiveData {
     }
 
     pub fn emoji_changed(&mut self) {
-        // a full channel tells them already
-        self.emoji_watchers
-            .retain(|watcher| !matches!(watcher.try_send(()), Err(TrySendError::Closed(_))));
+        tell(&mut self.emoji_watchers);
         // the list of names can still arrive after the end
         if !self.is_closed {
             self.composers.publish(self.account_id, Some(self));
@@ -591,6 +610,16 @@ impl Core {
         let connection = connection.ok_or(crate::Error::NotConnected)?;
         let (client, live) = (connection.client.clone(), connection.live.clone());
         Ok(Timeline::open(&self.rt, client, live, target, start))
+    }
+
+    /// Says so after everything that happened, for views that ask anew instead of following a
+    /// list. Ends when the account is disconnected or connected again.
+    pub fn changes(&self, account_id: i64) -> crate::Result<async_channel::Receiver<()>> {
+        let (sender, receiver) = async_channel::bounded(1);
+        self.with_live(account_id, |live| {
+            live.watchers.push(sender);
+            Ok(receiver)
+        })
     }
 
     /// For questions, which can come with every key.

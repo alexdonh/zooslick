@@ -1,6 +1,7 @@
 //! View models: rows that the apps only have to draw.
 
 pub(crate) mod accounts;
+mod channels;
 pub(crate) mod composer;
 pub(crate) mod diff;
 pub(crate) mod drafts;
@@ -17,6 +18,7 @@ mod timeline;
 use url::Url;
 
 pub use accounts::AccountRow;
+pub use channels::{ChannelDetails, ChannelItem, ChannelLevel, PersonRow};
 pub use composer::{
     Attachment, AttachmentState, Blocked, Completion, CompletionKind, Completions, Composer,
     ComposerState, Edit, Format, UploadError, toggle_format,

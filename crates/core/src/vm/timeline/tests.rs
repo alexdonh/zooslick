@@ -8,13 +8,12 @@ use zoolip_api::{
 
 use super::*;
 use crate::{
-    Core,
     store::{
         ThreadRoots,
         outbox::tests::{echo, session},
         tests::snapshot,
     },
-    tests::core_with,
+    tests::{core_with, live_account},
     vm::diff::tests::{apply, random},
 };
 
@@ -1070,15 +1069,6 @@ fn ids(rows: &[Row]) -> Vec<u64> {
         _ => None,
     });
     ids.collect()
-}
-
-fn live_account(core: &Core, name: &str) -> i64 {
-    let login = core.login_password(
-        "zulip.localhost:8443".into(),
-        format!("{name}@zoolip.test"),
-        "zoolip-dev-password".into(),
-    );
-    block_on(login).unwrap().id
 }
 
 /// Bob reads what Alice writes.

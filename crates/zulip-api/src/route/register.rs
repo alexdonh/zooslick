@@ -24,6 +24,8 @@ pub struct Snapshot {
     /// In code points.
     pub max_topic_length: usize,
     pub max_message_length: usize,
+    pub max_stream_name_length: usize,
+    pub max_stream_description_length: usize,
     pub max_file_upload_size_mib: u64,
     pub event_queue_longpoll_timeout_seconds: u64,
     pub server_emoji_data_url: String,

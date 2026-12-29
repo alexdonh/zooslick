@@ -129,6 +129,58 @@ impl Store {
             && in_time(realm.realm_message_content_delete_limit_seconds, sent, now)
     }
 
+    /// Whether we may read a channel, which is what joining takes.
+    pub fn can_join(&self, channel: &Channel) -> bool {
+        !channel.is_archived
+            && (channel.is_web_public
+                || self.channels.subscribed.contains_key(&channel.stream_id)
+                || self.can_return(channel))
+    }
+
+    /// Whether we could join again after leaving.
+    pub fn can_return(&self, channel: &Channel) -> bool {
+        channel.is_web_public
+            || self.role() != Role::Guest
+                && (!channel.invite_only
+                    || self.allowed(&channel.can_add_subscribers_group)
+                    || self.allowed(&channel.can_subscribe_group))
+    }
+
+    pub fn can_administer(&self, channel: &Channel) -> bool {
+        self.is_admin()
+            || self.role() != Role::Guest && self.allowed(&channel.can_administer_channel_group)
+    }
+
+    pub fn can_add_members(&self, channel: &Channel) -> bool {
+        self.can_join(channel)
+            && self.role() != Role::Guest
+            && (self.can_administer(channel)
+                || self.allowed(&self.realm.settings.realm_can_add_subscribers_group)
+                || self.allowed(&channel.can_add_subscribers_group))
+    }
+
+    pub fn can_remove_members(&self, channel: &Channel) -> bool {
+        !channel.is_archived
+            && self.role() != Role::Guest
+            && (self.can_administer(channel) || self.allowed(&channel.can_remove_subscribers_group))
+    }
+
+    pub fn can_create_channel(&self, is_private: bool) -> bool {
+        let realm = &self.realm.settings;
+        self.role() != Role::Guest
+            && self.allowed(match is_private {
+                true => &realm.realm_can_create_private_channel_group,
+                false => &realm.realm_can_create_public_channel_group,
+            })
+    }
+
+    /// To public or private.
+    pub fn can_change_privacy(&self, channel: &Channel) -> bool {
+        self.can_administer(channel)
+            && self.can_join(channel)
+            && self.can_create_channel(!channel.invite_only)
+    }
+
     pub fn can_add_emoji(&self) -> bool {
         // guests cannot, even when they are in the group
         self.role() != Role::Guest

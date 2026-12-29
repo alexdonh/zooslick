@@ -12,6 +12,25 @@ pub struct Topic {
     pub max_id: u64,
 }
 
+/// People get what the organization allows by default for all else.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NewChannel {
+    pub name: String,
+    /// In markdown.
+    pub description: String,
+    pub is_private: bool,
+    /// Who is in it from the start.
+    pub user_ids: Vec<u64>,
+}
+
+/// What is `None` stays.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ChannelChanges {
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub is_private: Option<bool>,
+}
+
 impl Client {
     /// Newest first.
     pub async fn topics(&self, stream_id: u64) -> Result<Vec<Topic>> {
@@ -62,6 +81,38 @@ impl Client {
         self.run(method, "users/me/subscriptions", params).await
     }
 
+    /// The id of the new channel. Fails if the name is taken.
+    pub async fn create_channel(&self, channel: &NewChannel) -> Result<u64> {
+        #[derive(Deserialize)]
+        struct Response {
+            id: u64,
+        }
+        let params = Params::new()
+            .raw("name", &channel.name)
+            .raw("description", &channel.description)
+            .json("invite_only", &channel.is_private)
+            .json("subscribers", &channel.user_ids);
+        let response: Response = self.post("channels/create", params).await?;
+        Ok(response.id)
+    }
+
+    pub async fn change_channel(&self, stream_id: u64, changes: &ChannelChanges) -> Result<()> {
+        let mut params = Params::new()
+            .raw_opt("new_name", changes.name.as_ref())
+            .raw_opt("description", changes.description.as_ref());
+        if let Some(is_private) = changes.is_private {
+            params = params.json("is_private", &is_private);
+        }
+        self.run(Method::PATCH, &format!("streams/{stream_id}"), params)
+            .await
+    }
+
+    /// Nobody can write there any more. The messages stay.
+    pub async fn archive_channel(&self, stream_id: u64) -> Result<()> {
+        let path = format!("streams/{stream_id}");
+        self.run(Method::DELETE, &path, Params::new()).await
+    }
+
     /// `property` is a field of [`crate::SubscriptionSettings`], such as `pin_to_top`.
     pub async fn set_subscription_property(
         &self,
@@ -91,6 +142,7 @@ impl Client {
 
 #[cfg(test)]
 mod tests {
+    use super::{ChannelChanges, NewChannel};
     use crate::{
         Destination, NewMessage,
         live::{self, snapshot, unique},
@@ -138,6 +190,44 @@ mod tests {
             assert_eq!(found, policy);
         }
         alice.delete_message(id).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn live_new_channel() {
+        let Some(alice) = live::user("alice").await else {
+            return;
+        };
+        let me = snapshot(&alice).await.user_id;
+        let name = unique("new");
+        let channel = NewChannel {
+            name: name.clone(),
+            description: "**a** & b".into(),
+            is_private: true,
+            user_ids: vec![me],
+        };
+        let id = alice.create_channel(&channel).await.unwrap();
+        assert!(alice.create_channel(&channel).await.is_err());
+        let find = async || {
+            let channels = snapshot(&alice).await.streams;
+            channels.into_iter().find(|c| c.stream_id == id)
+        };
+        let new = find().await.unwrap();
+        assert_eq!((new.name, new.description), (name, "**a** & b".into()));
+        assert_eq!((new.invite_only, new.subscriber_count), (true, 1));
+        let changes = ChannelChanges {
+            name: Some(unique("changed")),
+            description: Some(String::new()),
+            is_private: Some(false),
+        };
+        alice.change_channel(id, &changes).await.unwrap();
+        let new = find().await.unwrap();
+        assert_eq!(
+            (Some(new.name), Some(new.description)),
+            (changes.name, changes.description)
+        );
+        assert!(!new.invite_only);
+        alice.archive_channel(id).await.unwrap();
+        assert!(find().await.is_none_or(|c| c.is_archived));
     }
 
     #[tokio::test]
