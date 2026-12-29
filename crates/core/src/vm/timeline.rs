@@ -11,14 +11,20 @@ use std::{
         Arc,
         atomic::{AtomicU64, Ordering},
     },
+    time::Duration,
 };
 
 use chrono::{Datelike, TimeZone};
 use serde::{Deserialize, Serialize};
-use tokio::{runtime::Runtime, sync::Notify, time::sleep};
+use tokio::{
+    runtime::Runtime,
+    sync::{Notify, mpsc},
+    time::{Instant, sleep},
+};
 use url::Url;
 use zoolip_api::{
-    Anchor, Client, Error, EventData, Message, MessagePage, Narrow, Range, Reaction, ReactionType,
+    Anchor, Client, Error, EventData, FlagOp, Message, MessagePage, Narrow, Range, Reaction,
+    ReactionType,
 };
 
 use super::{
@@ -31,7 +37,7 @@ use crate::{
     content::{Block, emoji_from_code, mark_alert_words, parse},
     store::{
         Conversation, Store,
-        outbox::{Outbox, Step, Unsent},
+        outbox::{self, Outbox, Step, Unsent},
     },
     sync::Live,
 };
@@ -40,6 +46,7 @@ use crate::{
 const PAGE: u32 = if cfg!(test) { 5 } else { 100 };
 /// Messages by one person within this many seconds share a header.
 const GROUP: i64 = 5 * 60;
+const SEEN_DELAY: Duration = Duration::from_millis(500);
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TimelineTarget {
@@ -54,6 +61,15 @@ impl TimelineTarget {
         match self {
             Self::Topic { channel_id, topic } => Conversation::topic(*channel_id, &**topic),
             Self::Dm { user_ids } => Conversation::dm(user_ids.clone(), self_id),
+        }
+    }
+
+    pub(crate) fn narrow(&self, self_id: u64) -> Narrow {
+        let all = Narrow::default();
+        match self {
+            Self::Topic { channel_id, topic } => all.channel(*channel_id).topic(topic),
+            Self::Dm { user_ids } if user_ids.is_empty() => all.dm(&[self_id]),
+            Self::Dm { user_ids } => all.dm(user_ids),
         }
     }
 }
@@ -146,6 +162,7 @@ pub enum OutboxState {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReactionRow {
+    pub kind: ReactionType,
     pub name: String,
     pub code: String,
     /// The character, unless it is an image.
@@ -153,6 +170,8 @@ pub struct ReactionRow {
     pub image_url: Option<String>,
     /// In the order they reacted.
     pub user_ids: Vec<u64>,
+    /// The names of the same people.
+    pub names: Vec<String>,
     /// We are one of them.
     pub mine: bool,
 }
@@ -162,7 +181,16 @@ pub struct Timeline {
     id: u64,
     live: Arc<Live>,
     updates: async_channel::Receiver<TimelineUpdate>,
-    _task: AbortOnDrop<()>,
+    typing: async_channel::Receiver<Vec<String>>,
+    seen: mpsc::UnboundedSender<u64>,
+    _tasks: [AbortOnDrop<()>; 3],
+}
+
+/// What the person may do with a message right now. The server has the final word.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Allowed {
+    pub edit: bool,
+    pub delete: bool,
 }
 
 impl Timeline {
@@ -178,23 +206,69 @@ impl Timeline {
         let (sender, updates) = async_channel::unbounded();
         let mut state = TimelineState::new(client.realm().clone(), target, start, sender);
         let wanted = state.wanted.clone();
+        let typing_changed = state.typing_changed.clone();
         {
             let mut live = live.lock();
             state.start(live.store.as_ref().map(|store| (store, &live.outbox)));
             live.timelines.insert(id, state);
         }
-        let task = rt.spawn(load(client, live.clone(), id, wanted));
+        let (names, typing) = async_channel::unbounded();
+        let (seen, ids) = mpsc::unbounded_channel();
+        let tasks = [
+            rt.spawn(load(client.clone(), live.clone(), id, wanted)),
+            rt.spawn(report_typing(live.clone(), id, typing_changed, names)),
+            rt.spawn(mark_seen(client, live.clone(), id, ids)),
+        ];
         Self {
             id,
             live,
             updates,
-            _task: AbortOnDrop(task),
+            typing,
+            seen,
+            _tasks: tasks.map(AbortOnDrop),
         }
     }
 
     /// The first update holds the first rows. For one listener only.
     pub fn updates(&self) -> async_channel::Receiver<TimelineUpdate> {
         self.updates.clone()
+    }
+
+    /// The names of the others who are typing, whenever that changes. For one listener only.
+    pub fn typing(&self) -> async_channel::Receiver<Vec<String>> {
+        self.typing.clone()
+    }
+
+    /// Call this with the messages in view, as often as you like. They are marked as read a
+    /// moment later, but not again after the person marked them as unread.
+    pub fn seen(&self, ids: impl IntoIterator<Item = u64>) {
+        let live = &mut *self.live.lock();
+        let Some(state) = live.timelines.get_mut(&self.id) else {
+            return;
+        };
+        for id in ids {
+            let unread = |at: usize| !state.items[at].has("read");
+            if state.find(id).is_ok_and(unread) && state.seen.insert(id) {
+                let _ = self.seen.send(id);
+            }
+        }
+    }
+
+    pub fn allowed(&self, message_id: u64) -> Allowed {
+        let live = self.live.lock();
+        let allowed = || {
+            let (store, state) = (live.store.as_ref()?, live.timelines.get(&self.id)?);
+            let message = &state.items[state.find(message_id).ok()?].message;
+            let (sender, sent, now) = (message.sender_id, message.timestamp, outbox::now());
+            Some(Allowed {
+                edit: store.can_edit(sender, sent, now),
+                delete: store.can_delete(message.stream_id, sender, sent, now),
+            })
+        };
+        allowed().unwrap_or(Allowed {
+            edit: false,
+            delete: false,
+        })
     }
 
     pub fn load_older(&self) {
@@ -247,7 +321,7 @@ async fn load(client: Client, live: Arc<Live>, id: u64, wanted: Arc<Notify>) {
         let page = loop {
             match client.messages(&load.narrow, &load.range).await {
                 Err(Error::RateLimited { retry_after }) => {
-                    sleep(retry_after.unwrap_or(std::time::Duration::from_secs(1))).await;
+                    sleep(retry_after.unwrap_or(Duration::from_secs(1))).await;
                 }
                 page => break page,
             }
@@ -261,6 +335,69 @@ async fn load(client: Client, live: Arc<Live>, id: u64, wanted: Arc<Notify>) {
         if let (Some(state), Some(store)) = (live.timelines.get_mut(&id), &live.store) {
             state.finish(load.part, page, store);
             state.publish(store, &live.outbox);
+        }
+    }
+}
+
+async fn report_typing(
+    live: Arc<Live>,
+    id: u64,
+    changed: Arc<Notify>,
+    names: async_channel::Sender<Vec<String>>,
+) {
+    let mut last = vec![];
+    loop {
+        let next = {
+            let live = &mut *live.lock();
+            let Some(state) = live.timelines.get_mut(&id) else {
+                return;
+            };
+            let now = Instant::now();
+            state.typing.retain(|(_, until)| *until > now);
+            let people = state.typing.iter().map(|(user, _)| *user);
+            let typing: Vec<_> = match &live.store {
+                Some(store) => people
+                    .map(|user| person(store, &state.realm, user, "Someone", None).0)
+                    .collect(),
+                None => vec![],
+            };
+            if typing != last {
+                last.clone_from(&typing);
+                let _ = names.try_send(typing);
+            }
+            state.typing.iter().map(|(_, until)| *until).min()
+        };
+        match next {
+            Some(until) => tokio::select! {
+                () = changed.notified() => {}
+                () = tokio::time::sleep_until(until) => {}
+            },
+            None => changed.notified().await,
+        }
+    }
+}
+
+/// Collects for a moment, because scrolling brings many messages into view.
+async fn mark_seen(
+    client: Client,
+    live: Arc<Live>,
+    id: u64,
+    mut seen: mpsc::UnboundedReceiver<u64>,
+) {
+    while let Some(first) = seen.recv().await {
+        sleep(SEEN_DELAY).await;
+        let mut ids = vec![first];
+        while let Ok(id) = seen.try_recv() {
+            ids.push(id);
+        }
+        if let Err(e) = client.update_flags(&ids, FlagOp::Add, "read").await {
+            tracing::warn!("cannot mark messages as read: {e}");
+            // the next draw asks again
+            if let Some(state) = live.lock().timelines.get_mut(&id) {
+                ids.iter().for_each(|id| {
+                    state.seen.remove(id);
+                });
+            }
         }
     }
 }
@@ -413,6 +550,11 @@ pub(crate) struct TimelineState {
     during_load: Vec<EventData>,
 
     first_unread: Option<u64>,
+    /// Those that need no marking as read: it is under way, or the person made them unread.
+    seen: HashSet<u64>,
+    /// The others who type, and until when to believe it.
+    typing: Vec<(u64, Instant)>,
+    typing_changed: Arc<Notify>,
     last_version: u64,
     day: fn(i64) -> i32,
 
@@ -448,6 +590,9 @@ impl TimelineState {
             newer: Idle,
             during_load: vec![],
             first_unread: None,
+            seen: HashSet::new(),
+            typing: vec![],
+            typing_changed: Arc::default(),
             last_version: 0,
             day: local_day,
             entries: vec![],
@@ -530,15 +675,7 @@ impl TimelineState {
             Part::Older => (edge(self.oldest), PAGE, 0),
             Part::Newer => (edge(self.newest), 0, PAGE),
         };
-        let narrow = match &self.target {
-            TimelineTarget::Topic { channel_id, topic } => {
-                Narrow::default().channel(*channel_id).topic(topic)
-            }
-            TimelineTarget::Dm { user_ids } if user_ids.is_empty() => {
-                Narrow::default().dm(&[store.user_id])
-            }
-            TimelineTarget::Dm { user_ids } => Narrow::default().dm(user_ids),
-        };
+        let narrow = self.target.narrow(store.user_id);
         Some(Load {
             part,
             narrow,
@@ -647,6 +784,7 @@ impl TimelineState {
 
     /// `store` has seen the event already.
     pub fn apply(&mut self, event: &EventData, store: &Store) {
+        self.watch_typing(event, store);
         if [self.all, self.older, self.newer].contains(&Running) {
             self.during_load.push(event.clone());
         }
@@ -656,6 +794,59 @@ impl TimelineState {
             // the first request must ask for the right topic
             self.follow_move(event, store);
         }
+    }
+
+    fn watch_typing(&mut self, event: &EventData, store: &Store) {
+        let (user_id, place, starts) = match event {
+            EventData::TypingStarted {
+                sender,
+                recipients,
+                stream_id,
+                topic,
+            }
+            | EventData::TypingStopped {
+                sender,
+                recipients,
+                stream_id,
+                topic,
+            } => {
+                let place = match (recipients, stream_id, topic) {
+                    (Some(all), ..) => {
+                        let all = all.iter().map(|user| user.user_id).collect();
+                        Conversation::dm(all, store.user_id)
+                    }
+                    (None, Some(channel), Some(topic)) => Conversation::topic(*channel, &**topic),
+                    _ => return,
+                };
+                let starts = matches!(event, EventData::TypingStarted { .. });
+                (sender.user_id, place, starts)
+            }
+            // sent, so no longer typing
+            EventData::Message { message, .. } => match Conversation::of(message, store.user_id) {
+                Ok(place) => (message.sender_id, place, false),
+                Err(_) => return,
+            },
+            _ => return,
+        };
+        if place != self.place(store)
+            || user_id == store.user_id
+            || store.users.muted.contains(&user_id)
+        {
+            return;
+        }
+        let limits = &store.realm.limits;
+        let expiry = limits.server_typing_started_expiry_period_milliseconds;
+        let until = Instant::now() + Duration::from_millis(expiry);
+        let known = self.typing.iter().position(|(id, _)| *id == user_id);
+        match (known, starts) {
+            (Some(at), true) => self.typing[at].1 = until,
+            (Some(at), false) => {
+                self.typing.remove(at);
+            }
+            (None, true) => self.typing.push((user_id, until)),
+            (None, false) => return,
+        }
+        self.typing_changed.notify_one();
     }
 
     fn change(&mut self, event: &EventData, store: &Store) {
@@ -729,6 +920,7 @@ impl TimelineState {
                 self.each(messages, |item| item.message.flags.retain(|f| f != flag));
                 // "mark as unread from here"
                 if flag == "read" {
+                    self.seen.extend(messages);
                     let ours = messages.iter().filter(|id| self.find(**id).is_ok());
                     self.first_unread = ours.min().copied().or(self.first_unread);
                 }
@@ -750,7 +942,9 @@ impl TimelineState {
             // names, pictures, and who is muted
             EventData::UserChanged { person } => {
                 let theirs = self.items.iter().map(|i| &i.message);
-                let theirs = theirs.filter(|m| m.sender_id == person.user_id);
+                let id = person.user_id;
+                let theirs = theirs
+                    .filter(|m| m.sender_id == id || m.reactions.iter().any(|r| r.user_id == id));
                 let ids: Vec<_> = theirs.map(|m| m.id).collect();
                 self.each(&ids, |_| {});
             }
@@ -945,14 +1139,16 @@ impl TimelineState {
     }
 
     fn reactions(&self, reactions: &[Reaction], store: &Store) -> Vec<ReactionRow> {
-        let mut groups: Vec<(ReactionType, ReactionRow)> = vec![];
+        let name = |id| person(store, &self.realm, id, "Someone", None).0;
+        let mut groups: Vec<ReactionRow> = vec![];
         for r in reactions {
             let mine = r.user_id == store.user_id;
             let known = groups
                 .iter_mut()
-                .find(|(kind, group)| *kind == r.reaction_type && group.code == r.emoji_code);
-            if let Some((_, group)) = known {
+                .find(|group| group.kind == r.reaction_type && group.code == r.emoji_code);
+            if let Some(group) = known {
                 group.user_ids.push(r.user_id);
+                group.names.push(name(r.user_id));
                 group.mine |= mine;
                 continue;
             }
@@ -972,17 +1168,18 @@ impl TimelineState {
                 ReactionType::UnicodeEmoji | ReactionType::Unknown => None,
             };
             let unicode = r.reaction_type == ReactionType::UnicodeEmoji;
-            let group = ReactionRow {
+            groups.push(ReactionRow {
+                kind: r.reaction_type,
                 name: r.emoji_name.clone(),
                 code: r.emoji_code.clone(),
                 emoji: unicode.then(|| emoji_from_code(&r.emoji_code)).flatten(),
                 image_url: image,
                 user_ids: vec![r.user_id],
+                names: vec![name(r.user_id)],
                 mine,
-            };
-            groups.push((r.reaction_type, group));
+            });
         }
-        groups.into_iter().map(|(_, group)| group).collect()
+        groups
     }
 
     /// Sends what changed since the last call, and starts requests that are wanted.

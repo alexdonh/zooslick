@@ -167,7 +167,7 @@ impl Context<'_> {
         let mut rows = match query {
             Query::Mention { name, silent } => self.mentions(&fold(name), silent),
             Query::Channel(name) => self.channels(&fold(name)),
-            Query::Emoji(name) => self.emoji(name),
+            Query::Emoji(name) => find_emoji(self.store, self.realm, self.emoji, name),
             Query::Command(name) => commands(name),
         };
         // but not before a comma or a bracket
@@ -319,70 +319,73 @@ impl Context<'_> {
             })
             .collect()
     }
+}
 
-    fn emoji(&self, query: &str) -> Vec<Completion> {
-        let adjust = |name: &str| fold(name).replace([' ', '-'], "_");
-        let query = adjust(query);
-        let inner = format!("_{query}");
-        // popular ones, custom ones and others, by how the name matches
-        let rank = |name: &str, kind: usize| {
-            let name = adjust(name);
-            if name == query {
-                Some(0)
-            } else if name.starts_with(&query) {
-                Some([1, 3, 5][kind])
-            } else if name.contains(&inner) {
-                Some([2, 4, 6][kind])
-            } else if !query.contains('_') && name.contains(&query) {
-                Some([8, 7, 8][kind])
-            } else {
-                None
-            }
-        };
-        let custom = self.store.realm.emoji.values().filter(|e| !e.deactivated);
-        let custom: HashMap<_, _> = custom.map(|e| (&*e.name, &*e.source_url)).collect();
-        let mut found = vec![];
-        for (name, url) in &custom {
-            if let Some(rank) = rank(name, 1) {
-                found.push(((rank, POPULAR.len(), name.len(), *name), None, Some(*url)));
-            }
+pub(crate) fn find_emoji(
+    store: &Store,
+    realm: &Url,
+    emoji: &EmojiNames,
+    query: &str,
+) -> Vec<Completion> {
+    let adjust = |name: &str| fold(name).replace([' ', '-'], "_");
+    let query = adjust(query);
+    let inner = format!("_{query}");
+    // popular ones, custom ones and others, by how the name matches
+    let rank = |name: &str, kind: usize| {
+        let name = adjust(name);
+        if name == query {
+            Some(0)
+        } else if name.starts_with(&query) {
+            Some([1, 3, 5][kind])
+        } else if name.contains(&inner) {
+            Some([2, 4, 6][kind])
+        } else if !query.contains('_') && name.contains(&query) {
+            Some([8, 7, 8][kind])
+        } else {
+            None
         }
-        if !custom.contains_key("zulip")
-            && let Some(rank) = rank("zulip", 1)
-        {
-            let url = "/static/generated/emoji/images/emoji/unicode/zulip.png";
-            found.push(((rank, POPULAR.len(), 5, "zulip"), None, Some(url)));
+    };
+    let custom = store.realm.emoji.values().filter(|e| !e.deactivated);
+    let custom: HashMap<_, _> = custom.map(|e| (&*e.name, &*e.source_url)).collect();
+    let mut found = vec![];
+    for (name, url) in &custom {
+        if let Some(rank) = rank(name, 1) {
+            found.push(((rank, POPULAR.len(), name.len(), *name), None, Some(*url)));
         }
-        for (code, names) in &self.emoji.code_to_names {
-            // a custom one takes the name over
-            let names = names.iter().filter(|name| !custom.contains_key(&***name));
-            let popular = POPULAR.iter().position(|popular| popular == code);
-            let kind = if popular.is_some() { 0 } else { 2 };
-            let popular = popular.unwrap_or(POPULAR.len());
-            let ranks = names.clone();
-            let best = ranks
-                .filter_map(|name| Some((rank(name, kind)?, name.len())))
-                .min();
-            let main = names.clone().next();
-            if let (Some((rank, len)), Some(main), Some(emoji)) =
-                (best, main, emoji_from_code(code))
-            {
-                found.push(((rank, popular, len, main.as_str()), Some(emoji), None));
-            }
-        }
-        found.sort_unstable_by_key(|(key, ..)| *key);
-        let found = found.into_iter().take(LIMIT);
-        found
-            .map(|((.., name), emoji, url)| Completion {
-                insert: format!(":{name}:"),
-                kind: CompletionKind::Emoji {
-                    name: name.to_owned(),
-                    emoji,
-                    image_url: url.map(|url| absolute(self.realm, url)),
-                },
-            })
-            .collect()
     }
+    if !custom.contains_key("zulip")
+        && let Some(rank) = rank("zulip", 1)
+    {
+        let url = "/static/generated/emoji/images/emoji/unicode/zulip.png";
+        found.push(((rank, POPULAR.len(), 5, "zulip"), None, Some(url)));
+    }
+    for (code, names) in &emoji.code_to_names {
+        // a custom one takes the name over
+        let names = names.iter().filter(|name| !custom.contains_key(&***name));
+        let popular = POPULAR.iter().position(|popular| popular == code);
+        let kind = if popular.is_some() { 0 } else { 2 };
+        let popular = popular.unwrap_or(POPULAR.len());
+        let ranks = names.clone();
+        let best = ranks
+            .filter_map(|name| Some((rank(name, kind)?, name.len())))
+            .min();
+        let main = names.clone().next();
+        if let (Some((rank, len)), Some(main), Some(emoji)) = (best, main, emoji_from_code(code)) {
+            found.push(((rank, popular, len, main.as_str()), Some(emoji), None));
+        }
+    }
+    found.sort_unstable_by_key(|(key, ..)| *key);
+    let found = found.into_iter().take(LIMIT);
+    found
+        .map(|((.., name), emoji, url)| Completion {
+            insert: format!(":{name}:"),
+            kind: CompletionKind::Emoji {
+                name: name.to_owned(),
+                emoji,
+                image_url: url.map(|url| absolute(realm, url)),
+            },
+        })
+        .collect()
 }
 
 fn commands(query: &str) -> Vec<Completion> {

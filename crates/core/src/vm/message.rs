@@ -1,0 +1,387 @@
+//! What a person can do with a message, a link or a conversation.
+
+use url::Url;
+use zoolip_api::{Anchor, Client, Emoji, FlagOp, Range, ReactionType};
+
+use super::{Completion, ReactionRow, TimelineTarget, composer::find_emoji, person};
+use crate::{
+    Core, Error, Result,
+    content::{Destination, address, destination},
+    store::{EmojiNames, Store},
+};
+
+/// Messages per request when marking as unread.
+const STEP: u32 = 1000;
+
+/// What to call a conversation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Title {
+    /// Of the channel, or of the people.
+    pub name: String,
+    /// `None` for main messages and direct messages.
+    pub topic: Option<String>,
+    pub is_direct: bool,
+    pub is_private: bool,
+}
+
+impl Core {
+    pub fn title(&self, account_id: i64, target: &TimelineTarget) -> Result<Title> {
+        self.read_live(account_id, |live| {
+            let store = live.store.as_ref().ok_or(Error::NotConnected)?;
+            Ok(title(store, live.realm(), target))
+        })?
+    }
+
+    /// Adds our reaction, or takes it back.
+    pub async fn toggle_reaction(
+        &self,
+        account_id: i64,
+        message_id: u64,
+        reaction: ReactionRow,
+    ) -> Result<()> {
+        let client = self.client(account_id)?;
+        self.run(async move {
+            let emoji = Emoji {
+                name: &reaction.name,
+                code: &reaction.code,
+                reaction_type: reaction.kind,
+            };
+            match reaction.mine {
+                true => client.remove_reaction(message_id, emoji).await?,
+                false => client.add_reaction(message_id, emoji).await?,
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    /// `name` as in [`Core::find_emoji`].
+    pub async fn add_reaction(&self, account_id: i64, message_id: u64, name: String) -> Result<()> {
+        let client = self.client(account_id)?;
+        let emoji = self.read_live(account_id, |live| {
+            emoji_code(live.store.as_ref()?, &live.emoji, &name)
+        })?;
+        self.run(async move {
+            let (code, reaction_type) = emoji.ok_or(Error::UnknownEmoji)?;
+            let emoji = Emoji {
+                name: &name,
+                code: &code,
+                reaction_type,
+            };
+            Ok(client.add_reaction(message_id, emoji).await?)
+        })
+        .await
+    }
+
+    /// The best first. Without a query, the popular ones come first.
+    pub fn find_emoji(&self, account_id: i64, query: &str) -> Result<Vec<Completion>> {
+        self.read_live(account_id, |live| match &live.store {
+            Some(store) => find_emoji(store, live.realm(), &live.emoji, query),
+            None => vec![],
+        })
+    }
+
+    /// The markdown of a message, to edit it.
+    pub async fn message_source(&self, account_id: i64, message_id: u64) -> Result<String> {
+        let client = self.client(account_id)?;
+        self.run(async move { Ok(client.message_source(message_id).await?) })
+            .await
+    }
+
+    pub async fn edit_message(&self, account_id: i64, message_id: u64, text: String) -> Result<()> {
+        let client = self.client(account_id)?;
+        self.run(async move { Ok(client.edit_message(message_id, &text).await?) })
+            .await
+    }
+
+    pub async fn delete_message(&self, account_id: i64, message_id: u64) -> Result<()> {
+        let client = self.client(account_id)?;
+        self.run(async move { Ok(client.delete_message(message_id).await?) })
+            .await
+    }
+
+    pub async fn star_message(&self, account_id: i64, message_id: u64, star: bool) -> Result<()> {
+        let client = self.client(account_id)?;
+        let op = if star { FlagOp::Add } else { FlagOp::Remove };
+        self.run(async move { Ok(client.update_flags(&[message_id], op, "starred").await?) })
+            .await
+    }
+
+    /// This message and all after it in the conversation.
+    pub async fn mark_unread_from(
+        &self,
+        account_id: i64,
+        target: TimelineTarget,
+        message_id: u64,
+    ) -> Result<()> {
+        let client = self.client(account_id)?;
+        let self_id = self.session.user_id(account_id)?;
+        self.run(async move {
+            let narrow = target.narrow(self_id);
+            let mut range = Range {
+                anchor: Anchor::Id(message_id),
+                include_anchor: true,
+                num_before: 0,
+                num_after: STEP,
+            };
+            loop {
+                let done = client
+                    .update_flags_for_narrow(&narrow, &range, FlagOp::Remove, "read")
+                    .await?;
+                match done.last_processed_id {
+                    Some(last) if !done.found_newest => {
+                        range.anchor = Anchor::Id(last);
+                        range.include_anchor = false;
+                    }
+                    _ => return Ok(()),
+                }
+            }
+        })
+        .await
+    }
+
+    /// Where in the app a link leads. `None` means it is for the browser.
+    pub fn destination(&self, account_id: i64, url: &str) -> Result<Option<Destination>> {
+        self.read_live(account_id, |live| {
+            let channels = &live.store.as_ref()?.channels;
+            destination(url, live.realm(), channels)
+        })
+    }
+
+    /// The address of a message, for others in the organization.
+    pub fn message_link(
+        &self,
+        account_id: i64,
+        target: &TimelineTarget,
+        message_id: u64,
+    ) -> Result<String> {
+        self.read_live(account_id, |live| {
+            let store = live.store.as_ref().ok_or(Error::NotConnected)?;
+            let place = target.place(store.user_id);
+            Ok(address(
+                live.realm(),
+                &store.channels,
+                store.user_id,
+                &place,
+                message_id,
+            ))
+        })?
+    }
+
+    /// An address of an upload that other programs can open, for about a minute.
+    pub async fn upload_url(&self, account_id: i64, path: String) -> Result<Url> {
+        let client = self.client(account_id)?;
+        self.run(async move {
+            let url = format!("/user_uploads/{path}");
+            Ok(client.temporary_url(&url).await?)
+        })
+        .await
+    }
+
+    fn client(&self, account_id: i64) -> Result<Client> {
+        let connections = self.connections.lock();
+        let connection = connections.get(&account_id).ok_or(Error::NotConnected)?;
+        Ok(connection.client.clone())
+    }
+}
+
+fn title(store: &Store, realm: &Url, target: &TimelineTarget) -> Title {
+    let name = |id: &u64| person(store, realm, *id, "Unknown", None).0;
+    match target {
+        TimelineTarget::Topic { channel_id, topic } => {
+            let channel = store.channels.by_id.get(channel_id);
+            Title {
+                name: channel.map_or("Unknown channel", |c| &c.name).to_owned(),
+                topic: Some(topic.clone()).filter(|topic| !topic.is_empty()),
+                is_direct: false,
+                is_private: channel.is_some_and(|c| c.invite_only),
+            }
+        }
+        TimelineTarget::Dm { user_ids } => Title {
+            name: match &user_ids[..] {
+                [] => name(&store.user_id),
+                ids => ids.iter().map(name).collect::<Vec<_>>().join(", "),
+            },
+            topic: None,
+            is_direct: true,
+            is_private: true,
+        },
+    }
+}
+
+/// What the server knows an emoji by.
+fn emoji_code(store: &Store, names: &EmojiNames, name: &str) -> Option<(String, ReactionType)> {
+    let mut custom = store.realm.emoji.values();
+    // custom ones take the names of others over
+    if let Some(emoji) = custom.find(|e| !e.deactivated && e.name == name) {
+        return Some((emoji.id.clone(), ReactionType::RealmEmoji));
+    }
+    if name == "zulip" {
+        return Some((name.into(), ReactionType::ZulipExtraEmoji));
+    }
+    let mut unicode = names.code_to_names.iter();
+    let (code, _) = unicode.find(|(_, names)| names.iter().any(|n| n == name))?;
+    Some((code.clone(), ReactionType::UnicodeEmoji))
+}
+
+#[cfg(test)]
+mod tests {
+    use futures_executor::block_on;
+
+    use super::*;
+    use crate::{
+        store::tests::snapshot,
+        tests::core_with,
+        vm::{Allowed, MessageRow, Row, Timeline, TimelineStart, apply},
+    };
+
+    #[test]
+    fn emoji_by_name() {
+        let mut s = snapshot();
+        s.realm_emoji = serde_json::from_value(serde_json::json!({
+            "1": {"id": "1", "name": "tada", "source_url": "/a.png", "deactivated": true,
+                  "author_id": 8, "still_url": null},
+            "2": {"id": "2", "name": "party", "source_url": "/b.png", "deactivated": false,
+                  "author_id": 8, "still_url": null},
+        }))
+        .unwrap();
+        let store = Store::new(s);
+        let names = serde_json::json!({"code_to_names": {
+            "1f389": ["tada", "party"], "1f44d": ["+1", "thumbs_up"],
+        }});
+        let names: EmojiNames = serde_json::from_value(names).unwrap();
+        let code = |name| emoji_code(&store, &names, name);
+        let unicode = |code: &str| Some((code.to_owned(), ReactionType::UnicodeEmoji));
+        assert_eq!(code("tada"), unicode("1f389"), "the custom one is gone");
+        assert_eq!(code("thumbs_up"), unicode("1f44d"));
+        assert_eq!(code("party"), Some(("2".into(), ReactionType::RealmEmoji)));
+        assert_eq!(
+            code("zulip"),
+            Some(("zulip".into(), ReactionType::ZulipExtraEmoji))
+        );
+        assert_eq!(code("x"), None);
+    }
+
+    /// Alice acts, Bob watches.
+    #[test]
+    fn live_actions_reach_others() {
+        if std::env::var("ZULIP_LIVE").as_deref() != Ok("1") {
+            return;
+        }
+        let core = core_with(Default::default());
+        let sign_in = |name: &str| {
+            let (server, name) = ("zulip.localhost:8443", format!("{name}@zoolip.test"));
+            let password = "zoolip-dev-password".into();
+            block_on(core.login_password(server.into(), name, password)).unwrap()
+        };
+        let (alice, bob) = (sign_in("alice"), sign_in("bob"));
+        let _states = [alice.id, bob.id].map(|id| core.connect(id).unwrap());
+        let to_bob = TimelineTarget::Dm {
+            user_ids: vec![bob.user_id],
+        };
+        let to_alice = TimelineTarget::Dm {
+            user_ids: vec![alice.user_id],
+        };
+        let open = |id, target: &TimelineTarget| {
+            let timeline = core.timeline(id, target.clone(), TimelineStart::Newest);
+            timeline.unwrap()
+        };
+        let (sent, received) = (open(alice.id, &to_bob), open(bob.id, &to_alice));
+        let (mut ours, mut theirs) = (vec![], vec![]);
+        // until the last message is as wanted
+        let wait =
+            |timeline: &Timeline, rows: &mut Vec<Row>, want: &dyn Fn(&MessageRow) -> bool| {
+                let start = std::time::Instant::now();
+                loop {
+                    while let Ok(update) = timeline.updates().try_recv() {
+                        apply(rows, update.diffs);
+                    }
+                    match rows.last() {
+                        Some(Row::Message(last)) if want(last) => return last.clone(),
+                        last => assert!(start.elapsed().as_secs() < 20, "{last:?}"),
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+            };
+        wait(&sent, &mut ours, &|_| true);
+        wait(&received, &mut theirs, &|_| true);
+
+        let composer = core.composer(alice.id, to_bob.clone()).unwrap();
+        let text = format!("actions {}", crate::store::outbox::now());
+        let start = std::time::Instant::now();
+        // the first ones can come before Alice is connected
+        while received.typing().is_empty() {
+            assert!(start.elapsed().as_secs() < 20, "nobody types");
+            composer.edit("");
+            composer.edit(&text);
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+        assert_eq!(received.typing().try_recv().unwrap(), ["Alice"]);
+        assert!(composer.send().unwrap());
+        let message = wait(&received, &mut theirs, &|m| {
+            format!("{:?}", m.content).contains(&text)
+        });
+        assert!(message.unread);
+        let id = message.id;
+        let start = std::time::Instant::now();
+        loop {
+            if received
+                .typing()
+                .try_recv()
+                .is_ok_and(|names| names.is_empty())
+            {
+                break;
+            }
+            assert!(start.elapsed().as_secs() < 5, "still typing");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+
+        received.seen([id]);
+        wait(&received, &mut theirs, &|m| !m.unread);
+        block_on(core.mark_unread_from(bob.id, to_alice, id)).unwrap();
+        wait(&received, &mut theirs, &|m| m.unread);
+        // the person made it unread, so it stays that way
+        received.seen([id]);
+
+        wait(&sent, &mut ours, &|m| m.id == id);
+        let allowed = Allowed {
+            edit: true,
+            delete: true,
+        };
+        assert_eq!(sent.allowed(id), allowed);
+        assert!(!received.allowed(id).edit);
+        let start = std::time::Instant::now();
+        while core.find_emoji(bob.id, "tada").unwrap().is_empty() {
+            assert!(start.elapsed().as_secs() < 20, "no emoji");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        block_on(core.add_reaction(bob.id, id, "tada".into())).unwrap();
+        let row = wait(&sent, &mut ours, &|m| !m.reactions.is_empty());
+        let mut reaction = row.reactions[0].clone();
+        assert_eq!(reaction.names, ["Bob"]);
+        assert!(!reaction.mine);
+        block_on(core.toggle_reaction(alice.id, id, reaction.clone())).unwrap();
+        wait(&received, &mut theirs, &|m| {
+            m.reactions[0].names == ["Bob", "Alice"]
+        });
+        reaction.mine = true;
+        block_on(core.toggle_reaction(alice.id, id, reaction)).unwrap();
+        wait(&received, &mut theirs, &|m| m.reactions[0].names == ["Bob"]);
+
+        assert_eq!(block_on(core.message_source(alice.id, id)).unwrap(), text);
+        block_on(core.edit_message(alice.id, id, "changed".into())).unwrap();
+        let row = wait(&received, &mut theirs, &|m| m.edited);
+        assert!(row.unread);
+        assert!(format!("{:?}", row.content).contains("changed"));
+        block_on(core.star_message(bob.id, id, true)).unwrap();
+        wait(&received, &mut theirs, &|m| m.starred);
+
+        let link = core.message_link(alice.id, &to_bob, id).unwrap();
+        let found = core.destination(alice.id, &link).unwrap();
+        assert!(matches!(found, Some(Destination::Dm { near: Some(n), .. }) if n == id));
+        assert_eq!(core.title(alice.id, &to_bob).unwrap().name, "Bob");
+
+        block_on(core.delete_message(alice.id, id)).unwrap();
+        wait(&received, &mut theirs, &|m| m.id < id);
+    }
+}

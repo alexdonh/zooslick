@@ -6,7 +6,7 @@ use markup5ever_rcdom::{Handle, NodeData, RcDom};
 use url::Url;
 
 use super::{parse::unix_seconds, *};
-use crate::store::{Store, tests::snapshot};
+use crate::store::{Conversation, Store, tests::snapshot};
 
 fn realm() -> Url {
     Url::parse("https://zulip.example.com").unwrap()
@@ -532,4 +532,29 @@ fn only_uploads_open_in_full() {
     let preview = "https://a.example/external_content/x";
     assert_eq!(full(preview, "https://b.example/user_uploads/1/x"), preview);
     assert_eq!(full(preview, "https://a.example/help"), preview);
+}
+
+#[test]
+fn message_addresses_lead_back() {
+    let mut snapshot = snapshot();
+    let id = snapshot.streams[0].stream_id;
+    snapshot.streams[0].name = "a & b/c".into();
+    let channels = Store::new(snapshot).channels;
+    for topic in ["", "50% done. Tiếng Việt / 東京?", "near/5"] {
+        let place = Conversation::topic(id, topic);
+        let url = address(&realm(), &channels, 8, &place, 42);
+        let expected = Destination::Topic {
+            channel_id: id,
+            topic: topic.into(),
+            near: Some(42),
+            with: None,
+        };
+        assert_eq!(
+            destination(&url, &realm(), &channels),
+            Some(expected),
+            "{url}"
+        );
+    }
+    let url = address(&realm(), &channels, 8, &Conversation::dm(vec![9, 3], 8), 42);
+    assert_eq!(url, "https://zulip.example.com/#narrow/dm/3,8,9/near/42");
 }

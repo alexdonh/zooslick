@@ -33,6 +33,7 @@ use crate::{
     },
     sync::{Connections, LiveData},
 };
+pub(crate) use complete::find_emoji;
 
 /// A crash loses at most this much typing.
 const SAVE_AFTER: Duration = Duration::from_millis(500);

@@ -3,6 +3,7 @@
 pub(crate) mod accounts;
 pub(crate) mod composer;
 pub(crate) mod diff;
+mod message;
 pub(crate) mod sidebar;
 mod switcher;
 mod timeline;
@@ -15,11 +16,12 @@ pub use composer::{
     ComposerState, UploadError,
 };
 pub use diff::{ListDiff, apply};
+pub use message::Title;
 pub use sidebar::{ChannelRow, DmRow, Section, SidebarKey, SidebarRow};
 pub use switcher::SwitcherRow;
 pub use timeline::{
-    MessageRow, OutboxRow, OutboxState, ReactionRow, Row, Timeline, TimelineStart, TimelineTarget,
-    TimelineUpdate,
+    Allowed, MessageRow, OutboxRow, OutboxState, ReactionRow, Row, Timeline, TimelineStart,
+    TimelineTarget, TimelineUpdate,
 };
 pub(crate) use timeline::{TimelineState, topic_move};
 

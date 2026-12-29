@@ -85,10 +85,41 @@ impl Store {
             || role != Role::Guest && self.allowed(&channel.can_administer_channel_group);
         let in_time = admin
             || role == Role::Moderator
-            || realm
-                .realm_move_messages_within_stream_limit_seconds
-                .is_none_or(|limit| now.saturating_sub(sent) <= limit as i64);
+            || in_time(
+                realm.realm_move_messages_within_stream_limit_seconds,
+                sent,
+                now,
+            );
         !channel.is_archived && permitted && in_time
+    }
+
+    /// Whether we may change the text of a message. Times are Unix seconds.
+    pub fn can_edit(&self, sender_id: u64, sent: i64, now: i64) -> bool {
+        let realm = &self.realm.settings;
+        realm.realm_allow_message_editing
+            && sender_id == self.user_id
+            && in_time(realm.realm_message_content_edit_limit_seconds, sent, now)
+    }
+
+    /// `channel_id` is `None` for direct messages.
+    pub fn can_delete(&self, channel_id: Option<u64>, sender_id: u64, sent: i64, now: i64) -> bool {
+        let realm = &self.realm.settings;
+        let channel = channel_id.and_then(|id| self.channels.by_id.get(&id));
+        if channel.is_some_and(|channel| channel.is_archived) {
+            return false;
+        }
+        if self.allowed(&realm.realm_can_delete_any_message_group)
+            || channel.is_some_and(|c| self.allowed(&c.can_delete_any_message_group))
+        {
+            return true;
+        }
+        let sender = self.users.by_id.get(&sender_id);
+        let is_ours = sender_id == self.user_id
+            || sender.is_some_and(|sender| sender.bot_owner_id == Some(self.user_id));
+        is_ours
+            && (self.allowed(&realm.realm_can_delete_own_message_group)
+                || channel.is_some_and(|c| self.allowed(&c.can_delete_own_message_group)))
+            && in_time(realm.realm_message_content_delete_limit_seconds, sent, now)
     }
 
     fn allowed(&self, setting: &GroupSetting) -> bool {
@@ -99,6 +130,10 @@ impl Store {
         let me = self.users.by_id.get(&self.user_id);
         me.map_or(Role::Unknown, |me| me.role)
     }
+}
+
+fn in_time(limit: Option<u64>, sent: i64, now: i64) -> bool {
+    limit.is_none_or(|limit| now.saturating_sub(sent) <= limit as i64)
 }
 
 #[cfg(test)]
@@ -348,5 +383,46 @@ mod tests {
         assert!(send(&s) && create(&s) && move_after(&s, 0));
         general(&mut s).is_archived = true;
         assert!(!send(&s) && !create(&s) && !move_after(&s, 0));
+    }
+
+    #[test]
+    fn edit_and_delete() {
+        let nobody = GroupSetting::Group(NOBODY);
+        let member = GroupSetting::Group(100);
+        let mut s = store(MEMBER);
+        let realm = &mut s.realm.settings;
+        realm.realm_allow_message_editing = true;
+        realm.realm_message_content_edit_limit_seconds = Some(600);
+        realm.realm_message_content_delete_limit_seconds = Some(300);
+        realm.realm_can_delete_any_message_group = nobody.clone();
+        realm.realm_can_delete_own_message_group = nobody.clone();
+        let channel = s.channels.by_id.get_mut(&GENERAL).unwrap();
+        channel.can_delete_any_message_group = nobody.clone();
+        channel.can_delete_own_message_group = nobody.clone();
+
+        assert!(s.can_edit(MEMBER, 0, 600));
+        assert!(!s.can_edit(MEMBER, 0, 601));
+        assert!(!s.can_edit(OWNER, 0, 0));
+        assert!(!s.can_delete(Some(GENERAL), MEMBER, 0, 0));
+
+        // in the channel only
+        let channel = s.channels.by_id.get_mut(&GENERAL).unwrap();
+        channel.can_delete_own_message_group = member.clone();
+        assert!(s.can_delete(Some(GENERAL), MEMBER, 0, 300));
+        assert!(!s.can_delete(Some(GENERAL), MEMBER, 0, 301));
+        assert!(!s.can_delete(Some(GENERAL), OWNER, 0, 0));
+        assert!(!s.can_delete(None, MEMBER, 0, 0));
+
+        s.realm.settings.realm_can_delete_own_message_group = member.clone();
+        assert!(s.can_delete(None, MEMBER, 0, 0));
+        s.users.by_id.get_mut(&GUEST).unwrap().bot_owner_id = Some(MEMBER);
+        assert!(s.can_delete(None, GUEST, 0, 0), "our bot");
+
+        s.realm.settings.realm_can_delete_any_message_group = member;
+        assert!(s.can_delete(None, OWNER, 0, i64::MAX));
+        s.realm.settings.realm_allow_message_editing = false;
+        assert!(!s.can_edit(MEMBER, 0, 0));
+        s.channels.by_id.get_mut(&GENERAL).unwrap().is_archived = true;
+        assert!(!s.can_delete(Some(GENERAL), MEMBER, 0, 0));
     }
 }

@@ -847,6 +847,37 @@ fn days_follow_the_clock_change() {
 }
 
 #[test]
+fn shows_who_types_here() {
+    let mut app = App::new(dm(&[BOB, CAROL]), TimelineStart::Newest);
+    let mut types = |sender: u64, op: &str, all: &[u64]| {
+        let all: Vec<_> = all.iter().map(|id| json!({"user_id": id})).collect();
+        let event = event(json!({
+            "type": "typing", "op": op, "message_type": "direct",
+            "sender": {"user_id": sender}, "recipients": all,
+        }));
+        app.state.apply(&event, &app.store);
+        let typing = app.state.typing.iter();
+        typing.map(|(id, _)| *id).collect::<Vec<_>>()
+    };
+    let here = [ME, BOB, CAROL];
+    assert_eq!(types(BOB, "start", &here), [BOB]);
+    assert_eq!(types(BOB, "start", &here), [BOB]);
+    assert_eq!(types(ME, "start", &here), [BOB]);
+    assert_eq!(types(CAROL, "start", &[ME, CAROL]), [BOB], "elsewhere");
+    assert_eq!(types(CAROL, "start", &here), [BOB, CAROL]);
+    assert_eq!(types(BOB, "stop", &[ME, BOB]), [BOB, CAROL], "elsewhere");
+    assert_eq!(types(BOB, "stop", &here), [CAROL]);
+    let sent = Server::message(9000, &dm(&[BOB, CAROL]), CAROL, 5);
+    let sent = EventData::Message {
+        message: sent,
+        flags: vec![],
+        local_message_id: None,
+    };
+    app.state.apply(&sent, &app.store);
+    assert!(app.state.typing.is_empty(), "sending ends it");
+}
+
+#[test]
 fn needs_a_connection() {
     let core = core_with(Default::default());
     let timeline = core.timeline(1, dm(&[]), TimelineStart::Newest);

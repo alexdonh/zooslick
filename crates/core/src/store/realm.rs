@@ -21,6 +21,7 @@ pub(crate) struct Limits {
     pub max_message_length: usize,
     /// 0 when uploads are switched off.
     pub max_file_upload_size_mib: u64,
+    pub server_typing_started_expiry_period_milliseconds: u64,
     pub server_typing_started_wait_period_milliseconds: u64,
     pub server_typing_stopped_wait_period_milliseconds: u64,
 }

@@ -54,6 +54,8 @@ impl Store {
                 limits: Limits {
                     max_message_length: s.max_message_length,
                     max_file_upload_size_mib: s.max_file_upload_size_mib,
+                    server_typing_started_expiry_period_milliseconds: s
+                        .server_typing_started_expiry_period_milliseconds,
                     server_typing_started_wait_period_milliseconds: s
                         .server_typing_started_wait_period_milliseconds,
                     server_typing_stopped_wait_period_milliseconds: s

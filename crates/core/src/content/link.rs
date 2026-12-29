@@ -4,7 +4,7 @@
 
 use url::Url;
 
-use crate::store::Channels;
+use crate::store::{Channels, Conversation};
 
 /// A place inside the app. `near` is the message to scroll to.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -38,7 +38,6 @@ pub enum Destination {
 }
 
 /// Where in the app a link leads. `None` means it is for the browser.
-#[allow(dead_code)] // opening links comes with the desktop app (P4)
 pub(crate) fn destination(url: &str, realm: &Url, channels: &Channels) -> Option<Destination> {
     let url = Url::parse(url).ok()?;
     if url.origin() != realm.origin() {
@@ -127,4 +126,44 @@ fn decode(operand: &str) -> Option<String> {
         }
     }
     String::from_utf8(out).ok()
+}
+
+/// The address of a message, as the web app writes it.
+pub(crate) fn address(
+    realm: &Url,
+    channels: &Channels,
+    self_id: u64,
+    place: &Conversation,
+    message_id: u64,
+) -> String {
+    let place = match place {
+        Conversation::Topic(id, topic) => {
+            let channel = channels.by_id.get(id);
+            let name = channel.map_or(String::new(), |c| format!("-{}", c.name.replace(' ', "-")));
+            format!(
+                "channel/{id}{}/topic/{}",
+                encode(&name),
+                encode(&topic.name)
+            )
+        }
+        Conversation::Dm(others) => {
+            let mut ids = [&others[..], &[self_id]].concat();
+            ids.sort_unstable();
+            let ids: Vec<_> = ids.iter().map(u64::to_string).collect();
+            format!("dm/{}", ids.join(","))
+        }
+    };
+    format!("{realm}#narrow/{place}/near/{message_id}")
+}
+
+/// The opposite of [`decode`].
+fn encode(text: &str) -> String {
+    let mut out = String::new();
+    for byte in text.bytes() {
+        match byte {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' => out.push(byte.into()),
+            _ => out.push_str(&format!(".{byte:02X}")),
+        }
+    }
+    out
 }
