@@ -130,6 +130,8 @@ impl ThreadPane {
             }
             // it is this one
             TimelineEvent::OpenThread(_) | TimelineEvent::Tab => {}
+            // only its header, which a pane does not have
+            TimelineEvent::Details(_) => {}
         }
     }
 

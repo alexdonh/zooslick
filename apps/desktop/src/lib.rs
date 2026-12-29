@@ -4,6 +4,7 @@ mod account_view;
 pub mod accounts;
 pub mod add_emoji;
 mod channel_tabs;
+mod channels;
 pub mod composer;
 pub mod content;
 mod emoji_picker;
@@ -279,6 +280,7 @@ fn init_menus(cx: &mut App) {
             MenuItem::separator(),
             MenuItem::action("Threads", keymap::OpenThreads),
             MenuItem::action("Activity", keymap::OpenActivity),
+            MenuItem::action("Browse Channels", keymap::BrowseChannels),
         ]),
         Menu::new("Window").items([
             MenuItem::action("Minimize", Minimize),

@@ -17,6 +17,7 @@ actions!(
         NextUnread,
         OpenThreads,
         OpenActivity,
+        BrowseChannels,
         MarkRead,
         MarkAllRead,
         Back,
@@ -87,6 +88,12 @@ pub(crate) const SHORTCUTS: &[(&str, &[Shortcut])] = &[
             shortcut!("Next unread", ["alt-shift-down"], EVERYWHERE, NextUnread),
             shortcut!("Threads", ["secondary-shift-t"], EVERYWHERE, OpenThreads),
             shortcut!("Activity", ["secondary-shift-m"], EVERYWHERE, OpenActivity),
+            shortcut!(
+                "Browse channels",
+                ["secondary-shift-l"],
+                EVERYWHERE,
+                BrowseChannels
+            ),
             shortcut!("Back", ["secondary-["], EVERYWHERE, Back),
             shortcut!("Forward", ["secondary-]"], EVERYWHERE, Forward),
             Shortcut {

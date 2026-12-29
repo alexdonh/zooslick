@@ -4,7 +4,11 @@ use std::ops::Range;
 
 use async_channel::Receiver;
 use gpui_kit::{
-    component::{ActiveTheme, Icon, Sizable, h_flex, v_flex},
+    component::{
+        ActiveTheme, Icon, Sizable,
+        button::{Button, ButtonCustomVariant, ButtonVariants},
+        h_flex, v_flex,
+    },
     prelude::*,
     *,
 };
@@ -33,6 +37,7 @@ pub enum SidebarEvent {
     Open(TimelineTarget),
     OpenThreads,
     OpenPage(Page),
+    Browse,
     Collapse(Section, bool),
 }
 
@@ -200,7 +205,8 @@ impl Sidebar {
                 } => (
                     ElementId::Name(format!("section-{}", section_name(section)).into()),
                     section_name(section),
-                    section_content(section, *is_collapsed),
+                    section_content(section, *is_collapsed)
+                        .when(*section == Section::Channels, |row| row.child(browse(cx))),
                     false,
                     false,
                 ),
@@ -297,6 +303,25 @@ fn section_content(section: &Section, is_collapsed: bool) -> Div {
         .text_size(px(14.))
         .child(Icon::new(icon).small())
         .child(name(section_name(section)))
+}
+
+/// Adds channels to the list.
+fn browse(cx: &Context<Sidebar>) -> impl IntoElement + use<> {
+    let theme = cx.theme();
+    let look = ButtonCustomVariant::new(cx)
+        .foreground(theme.sidebar_foreground)
+        .hover(theme.sidebar_border)
+        .active(theme.sidebar_border);
+    Button::new("browse")
+        .custom(look)
+        .xsmall()
+        .icon(IconName::Plus)
+        .accessibility_label("Browse channels")
+        .tooltip("Browse channels")
+        .on_click(cx.listener(|_, _, _, cx| {
+            cx.stop_propagation();
+            cx.emit(SidebarEvent::Browse);
+        }))
 }
 
 fn list_content(icon: IconName, title: &'static str, unread: u32) -> Div {

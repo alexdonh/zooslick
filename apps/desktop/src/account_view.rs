@@ -1,5 +1,7 @@
 //! Everything the window shows of one account.
 
+use std::rc::Rc;
+
 use gpui_kit::{
     component::{
         ActiveTheme, WindowExt,
@@ -10,12 +12,13 @@ use gpui_kit::{
     *,
 };
 use zoolip_core::{
-    Result,
-    vm::{SidebarKey, ThreadScope, TimelineStart, TimelineTarget},
+    Error, Result,
+    vm::{SidebarKey, ThreadScope, TimelineStart, TimelineTarget, Title},
 };
 
 use crate::{
     accounts::Accounts,
+    channels::{Browse, Details, Open, follow},
     composer::{Composer, ComposerEvent},
     core,
     list_page::{ListPage, Page, PageEvent, Source},
@@ -46,7 +49,10 @@ pub struct AccountView {
     history: Vec<Place>,
     /// Where in `history` we are.
     at: usize,
+    /// As last drawn.
+    title: Option<Title>,
     _sidebar_events: Subscription,
+    _changes: Task<()>,
 }
 
 #[derive(Clone, PartialEq)]
@@ -89,6 +95,8 @@ impl AccountView {
                 parts: None,
                 history: vec![],
                 at: 0,
+                title: None,
+                _changes: follow(id, Self::follow_channel, cx),
             }
         }))
     }
@@ -106,6 +114,7 @@ impl AccountView {
             }
             SidebarEvent::OpenThreads => self.open_threads(window, cx),
             SidebarEvent::OpenPage(page) => self.open_page(*page, window, cx),
+            SidebarEvent::Browse => self.browse_channels(window, cx),
             SidebarEvent::Collapse(section, is_collapsed) => {
                 log_error(core(cx).collapse_section(self.id, section, *is_collapsed));
             }
@@ -252,6 +261,40 @@ impl AccountView {
         .detach();
     }
 
+    pub fn browse_channels(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !window.has_active_dialog(cx) {
+            Browse::show(self.id, Self::opener(cx), window, cx);
+        }
+    }
+
+    /// For what lies over the view.
+    fn opener(cx: &Context<Self>) -> Open {
+        let this = cx.weak_entity();
+        Rc::new(move |target, start, window, cx| {
+            let _ = this.update(cx, |this, cx| this.open(target, start, window, cx));
+        })
+    }
+
+    /// The open channel can get another name, or go away.
+    fn follow_channel(&mut self, cx: &mut Context<Self>) {
+        let Some(parts) = &self.parts else {
+            return;
+        };
+        let target = parts.timeline.read(cx).target();
+        let title = core(cx).title(self.id, target).ok();
+        if let TimelineTarget::Topic { channel_id, .. }
+        | TimelineTarget::NewThread { channel_id, .. } = target
+            && let Err(Error::NoSuchChannel) = core(cx).channel_details(self.id, *channel_id)
+        {
+            self.parts = None;
+            self.thread = None;
+            cx.notify();
+        } else if title != self.title {
+            parts.timeline.update(cx, |_, cx| cx.notify());
+            self.title = title;
+        }
+    }
+
     /// In the open conversation, or everywhere.
     pub fn search(&mut self, here: bool, window: &mut Window, cx: &mut Context<Self>) {
         // a list has many places
@@ -320,6 +363,9 @@ impl AccountView {
             TimelineEvent::Open(target, start) => self.open(target.clone(), *start, window, cx),
             TimelineEvent::OpenThread(target) => self.open_thread(target.clone(), window, cx),
             TimelineEvent::Tab => cx.notify(),
+            TimelineEvent::Details(channel) => {
+                Details::show(self.id, *channel, Self::opener(cx), window, cx);
+            }
         }
     }
 

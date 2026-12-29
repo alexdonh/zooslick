@@ -68,6 +68,8 @@ pub enum TimelineEvent {
     OpenThread(TimelineTarget),
     /// The threads take the place of the messages, or the other way round.
     Tab,
+    /// Of the channel with this id.
+    Details(u64),
 }
 
 pub struct TimelineView {
@@ -783,8 +785,13 @@ impl TimelineView {
         }
     }
 
-    fn header(&self, cx: &App) -> impl IntoElement + use<> {
+    fn header(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let theme = cx.theme();
+        let channel = match self.target {
+            TimelineTarget::Topic { channel_id, .. }
+            | TimelineTarget::NewThread { channel_id, .. } => Some(channel_id),
+            TimelineTarget::Dm { .. } => None,
+        };
         let title = core(cx).title(self.account, &self.target).ok();
         let icon = title.as_ref().filter(|title| !title.is_direct);
         let icon = icon.map(|title| match title.is_private {
@@ -823,6 +830,15 @@ impl TimelineView {
                     .text_color(theme.muted_foreground)
                     .children(topic),
             )
+            .children(channel.map(|id| {
+                Button::new("channel-details")
+                    .ghost()
+                    .small()
+                    .icon(IconName::Info)
+                    .accessibility_label("Channel details")
+                    .tooltip("Channel details")
+                    .on_click(cx.listener(move |_, _, _, cx| cx.emit(TimelineEvent::Details(id))))
+            }))
             .child(
                 Button::new("search-here")
                     .ghost()

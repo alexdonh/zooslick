@@ -253,6 +253,9 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &OpenActivity, window, cx| {
                 this.with_view(cx, |view, cx| view.open_page(Page::Activity, window, cx));
             }))
+            .on_action(cx.listener(|this, _: &BrowseChannels, window, cx| {
+                this.with_view(cx, |view, cx| view.browse_channels(window, cx));
+            }))
             .on_action(cx.listener(|this, _: &Back, window, cx| {
                 this.with_view(cx, |view, cx| view.travel(true, window, cx));
             }))

@@ -59,6 +59,7 @@ fn follows_updates_and_the_keyboard(cx: &mut TestAppContext) {
                 SidebarEvent::Open(TimelineTarget::Dm { user_ids }) => format!("dm {user_ids:?}"),
                 SidebarEvent::OpenThreads => "threads".into(),
                 SidebarEvent::OpenPage(_) => "page".into(),
+                SidebarEvent::Browse => "browse".into(),
                 SidebarEvent::Collapse(section, to) => format!("{section:?} {to}"),
             });
         })
@@ -89,6 +90,8 @@ fn follows_updates_and_the_keyboard(cx: &mut TestAppContext) {
         window.press("down", cx); // the end
         window.press("enter", cx);
     });
-    let expected = ["channel 1", "channel 2", "Dms true", "dm [9]"];
+    // without folding the section it is in
+    act(cx, window, |window, cx| window.click("browse", cx));
+    let expected = ["channel 1", "channel 2", "Dms true", "dm [9]", "browse"];
     assert_eq!(*events.borrow(), expected);
 }
