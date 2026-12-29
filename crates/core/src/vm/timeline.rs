@@ -25,12 +25,13 @@ use tokio::{
 use url::Url;
 use zoolip_api::{
     Anchor, Client, Error, EventData, FlagOp, Message, MessagePage, Narrow, Range, Reaction,
-    ReactionType, Submessage, TopicsPolicy, VisibilityPolicy,
+    ReactionType, Submessage, TopicsPolicy, VisibilityPolicy, can_hide_previews,
 };
 
 use super::{
-    Poll, StatusEmoji, absolute,
+    MoveOptions, Poll, StatusEmoji, absolute,
     diff::{ListDiff, diff},
+    fold,
     people::status_emoji,
     person,
     poll::poll,
@@ -186,6 +187,10 @@ pub struct MessageRow {
     pub is_me_message: bool,
     pub reactions: Vec<ReactionRow>,
     pub edited: bool,
+    /// We want to see only its first line.
+    pub collapsed: bool,
+    /// We hid the previews of its links, which are not in `content`.
+    pub hides_previews: bool,
     pub starred: bool,
     pub unread: bool,
     /// The message mentions us, by name or with everyone else.
@@ -271,7 +276,7 @@ pub struct Timeline {
 }
 
 /// What the person may do with a message right now. The server has the final word.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Allowed {
     pub edit: bool,
     pub delete: bool,
@@ -279,6 +284,13 @@ pub struct Allowed {
     pub readers: bool,
     /// See how it was before.
     pub versions: bool,
+    /// See [`Timeline::move_options`].
+    pub relocate: bool,
+    pub report: bool,
+    pub mark_unread: bool,
+    pub collapse: bool,
+    /// It has previews of links that we can hide or show.
+    pub previews: bool,
 }
 
 impl Timeline {
@@ -346,9 +358,25 @@ impl Timeline {
         let live = self.live.lock();
         let allowed = || {
             let (store, state) = (live.store.as_ref()?, live.timelines.get(&self.id)?);
-            let message = &state.items[state.find(message_id).ok()?].message;
+            let item = &state.items[state.find(message_id).ok()?];
+            let message = &item.message;
             let (sender, sent, now) = (message.sender_id, message.timestamp, outbox::now());
+            let channel = message.stream_id;
+            let channel = channel.and_then(|id| store.channels.by_id.get(&id));
+            let has_topics = |channel| store.topics_policy(channel) != TopicsPolicy::EmptyTopicOnly;
+            let settings = &store.realm.settings;
             Some(Allowed {
+                relocate: channel.is_some_and(|channel| {
+                    has_topics(channel) && store.can_move_to_topic(channel, sent, now)
+                        || store.can_move_out(channel, sent, now)
+                }),
+                report: settings.realm_moderation_request_channel_id > 0,
+                mark_unread: channel.is_none_or(|channel| {
+                    store.channels.subscribed.contains_key(&channel.stream_id)
+                }),
+                collapse: !message.is_me_message,
+                previews: can_hide_previews(store.feature_level)
+                    && item.content.iter().any(is_preview),
                 edit: store.can_edit(sender, sent, now),
                 delete: store.can_delete(message.stream_id, sender, sent, now),
                 readers: store.realm.settings.realm_enable_read_receipts,
@@ -366,12 +394,35 @@ impl Timeline {
                 },
             })
         };
-        allowed().unwrap_or(Allowed {
-            edit: false,
-            delete: false,
-            readers: false,
-            versions: false,
+        allowed().unwrap_or_default()
+    }
+
+    /// `None` if it has to stay.
+    pub fn move_options(&self, message_id: u64) -> Option<MoveOptions> {
+        let live = self.live.lock();
+        let (store, state) = (live.store.as_ref()?, live.timelines.get(&self.id)?);
+        let message = &state.items[state.find(message_id).ok()?].message;
+        let channel = store.channels.by_id.get(&message.stream_id?)?;
+        let can_leave = store.can_move_out(channel, message.timestamp, outbox::now());
+        let channels = store.channels.by_id.values();
+        let mut channels: Vec<_> = channels
+            .filter(|c| c.stream_id == channel.stream_id || can_leave && store.can_send(c))
+            .map(|c| (c.stream_id, c.name.clone()))
+            .collect();
+        channels.sort_by_cached_key(|(_, name)| fold(name));
+        Some(MoveOptions {
+            channel_id: channel.stream_id,
+            topic: message.subject.clone(),
+            channels,
         })
+    }
+
+    /// To a message of this conversation that may not be loaded.
+    pub fn go_to(&self, message_id: u64) {
+        self.request(|state| {
+            state.reload();
+            state.anchor = Anchor::Id(message_id);
+        });
     }
 
     /// Where to answer a message in a thread. `None` where there are no threads.
@@ -1619,6 +1670,12 @@ impl TimelineState {
                 let item = &self.items[at];
                 let message = &item.message;
                 let avatar = message.avatar_url.as_deref();
+                let hides_previews =
+                    item.has("hide_link_previews") && item.content.iter().any(is_preview);
+                let mut content = item.content.clone();
+                if hides_previews {
+                    content.retain(|block| !is_preview(block));
+                }
                 let (name, avatar) = person(
                     store,
                     &self.realm,
@@ -1634,11 +1691,13 @@ impl TimelineState {
                     sender_status: status_emoji(store, &self.realm, message.sender_id),
                     timestamp: message.timestamp,
                     show_header,
-                    content: item.content.clone(),
+                    content,
                     poll: poll(message, store),
                     is_me_message: message.is_me_message,
                     reactions: reactions(&self.realm, &message.reactions, store),
                     edited: message.last_edit_timestamp.is_some(),
+                    collapsed: item.has("collapsed"),
+                    hides_previews,
                     starred: item.has("starred"),
                     unread: !item.has("read"),
                     mentions_us: [
@@ -1794,6 +1853,11 @@ pub(crate) fn renames(event: &EventData) -> Vec<(Conversation, TimelineTarget)> 
     let threads = moved.message_ids.iter();
     let threads = threads.map(|id| (Conversation::NewThread(*id), moved.to.clone()));
     threads.collect()
+}
+
+/// Of a link; the link itself stays. Not pictures, which can be all there is.
+fn is_preview(block: &Block) -> bool {
+    matches!(block, Block::LinkPreview { .. } | Block::VideoLink { .. })
 }
 
 fn same(a: &Reaction, b: &Reaction) -> bool {

@@ -9,6 +9,11 @@ use crate::{Error, MIN_FEATURE_LEVEL, Result};
 /// The feature level from which [`Client::send_message`] can be repeated.
 pub const IDEMPOTENCY_KEYS: u32 = 529;
 
+/// Whether the server knows the flag `hide_link_previews`.
+pub fn can_hide_previews(feature_level: u32) -> bool {
+    feature_level >= 510
+}
+
 pub(crate) const TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Clone)]

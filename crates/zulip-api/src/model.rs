@@ -438,6 +438,8 @@ pub struct Realm {
     pub realm_message_edit_history_visibility_policy: String,
     pub realm_enable_read_receipts: bool,
     pub realm_presence_disabled: bool,
+    /// Where reports about messages go; -1 if nobody takes them.
+    pub realm_moderation_request_channel_id: i64,
     /// Days until a new member counts as a full member.
     pub realm_waiting_period_threshold: u32,
     /// These limits are in seconds; `None` means no limit.
@@ -457,6 +459,15 @@ pub struct Realm {
     pub realm_can_resolve_topics_group: GroupSetting,
     pub realm_direct_message_initiator_group: GroupSetting,
     pub realm_direct_message_permission_group: GroupSetting,
+}
+
+/// Why someone reports a message.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ReportReason {
+    /// `other` needs an explanation.
+    pub key: String,
+    /// In the language of the person.
+    pub name: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]

@@ -884,10 +884,38 @@ fn message_rows() {
             (&Some("❤️".into()), &[ME][..], true),
         ]
     );
+    assert!(!row.collapsed && !row.hides_previews);
     // we cannot see this person
     let row = app.row(2);
     assert_eq!(row.sender_name, "Old name");
     assert_eq!(row.avatar_url, "https://zulip.example/avatar/999");
+}
+
+#[test]
+fn hides_what_we_do_not_want() {
+    let here = dm(&[BOB]);
+    let mut server = Server::default();
+    server.send(1, &here, BOB, 0);
+    server.send(2, &here, BOB, 0);
+    server.messages[0].content = r#"<p>see</p><div class="message_embed">
+        <a class="message_embed_image" href="https://a.example/" style="background-image: url(&quot;/x&quot;)"></a>
+        <div class="data-container"><div class="message_embed_title"><a href="https://a.example/">T</a></div></div></div>"#
+        .into();
+    server.events.clear();
+    let mut app = App::new(here, TimelineStart::Newest);
+    app.settle(&mut server);
+    assert_eq!(app.row(1).content.len(), 2, "{:?}", app.row(1).content);
+    server.flag(0, "hide_link_previews");
+    // there is nothing to hide here
+    server.flag(1, "hide_link_previews");
+    server.flag(1, "collapsed");
+    app.receive(&mut server, 3);
+    let row = app.row(1);
+    assert_eq!(row.content.len(), 1);
+    assert!(row.hides_previews && !row.collapsed);
+    let row = app.row(2);
+    assert_eq!(row.content.len(), 1);
+    assert!(!row.hides_previews && row.collapsed);
 }
 
 /// 8 March 2026 has only 23 hours in New York.

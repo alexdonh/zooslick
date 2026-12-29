@@ -104,18 +104,23 @@ impl Start {
 
     /// With the reply of that length it still fits into a message.
     fn quote(&self, source: &str, reply_length: usize) -> String {
-        let runs = source.split(|c| c != '`').map(str::len);
-        let fence = "`".repeat(runs.max().unwrap_or(0).max(2) + 1);
-        let whole = |source: &str| format!("{}{fence}quote\n{source}\n{fence}\n", self.head);
-        let used = whole("").chars().count() + reply_length;
-        let room = self.max_length.saturating_sub(used);
-        if source.chars().count() <= room {
-            return whole(source);
-        }
-        match room {
-            0 => self.head.clone(),
-            _ => whole(&(source.chars().take(room - 1).collect::<String>() + "…")),
-        }
+        quoted(&self.head, source, self.max_length, reply_length)
+    }
+}
+
+/// `max_length` is for the whole message, of which the rest takes `used`.
+pub(crate) fn quoted(head: &str, source: &str, max_length: usize, used: usize) -> String {
+    let runs = source.split(|c| c != '`').map(str::len);
+    let fence = "`".repeat(runs.max().unwrap_or(0).max(2) + 1);
+    let whole = |source: &str| format!("{head}{fence}quote\n{source}\n{fence}\n");
+    let used = whole("").chars().count() + used;
+    let room = max_length.saturating_sub(used);
+    if source.chars().count() <= room {
+        return whole(source);
+    }
+    match room {
+        0 => head.to_owned(),
+        _ => whole(&(source.chars().take(room - 1).collect::<String>() + "…")),
     }
 }
 

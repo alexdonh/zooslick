@@ -93,6 +93,19 @@ impl Store {
         !channel.is_archived && permitted && in_time
     }
 
+    /// Whether a message sent at `sent` may move from there to other channels, which also need
+    /// [`Self::can_send`].
+    pub fn can_move_out(&self, channel: &Channel, sent: i64, now: i64) -> bool {
+        let realm = &self.realm.settings;
+        let permitted = self.can_administer(channel)
+            || self.allowed(&realm.realm_can_move_messages_between_channels_group)
+            || self.allowed(&channel.can_move_messages_out_of_channel_group);
+        let limit = realm.realm_move_messages_between_streams_limit_seconds;
+        let in_time =
+            self.is_admin() || self.role() == Role::Moderator || in_time(limit, sent, now);
+        !channel.is_archived && permitted && in_time
+    }
+
     /// Whether we may mark a topic as resolved. At any time, unlike other names.
     pub fn can_resolve(&self, channel: &Channel) -> bool {
         !channel.is_archived
@@ -267,6 +280,28 @@ mod tests {
 
     fn setting(value: Value) -> GroupSetting {
         serde_json::from_value(value).unwrap()
+    }
+
+    #[test]
+    fn moving_to_other_channels() {
+        let can = |s: &Store, sent| s.can_move_out(&s.channels.by_id[&GENERAL], sent, LIMIT + 10);
+        for (user, in_channel, late, wanted) in [
+            (OWNER, NOBODY, true, true),
+            (MODERATOR, NOBODY, false, false),
+            (MODERATOR, 101, true, false),
+            (MEMBER, NOBODY, false, false),
+            (MEMBER, 101, false, true),
+            (MEMBER, 101, true, false),
+        ] {
+            let mut s = store(user);
+            let settings = &mut s.realm.settings;
+            settings.realm_can_move_messages_between_channels_group = GroupSetting::Group(NOBODY);
+            settings.realm_move_messages_between_streams_limit_seconds = Some(LIMIT as u64);
+            let group = GroupSetting::Group(in_channel);
+            general(&mut s).can_move_messages_out_of_channel_group = group;
+            let sent = if late { 0 } else { 10 };
+            assert_eq!(can(&s, sent), wanted, "{user} {in_channel} {late}");
+        }
     }
 
     fn send(s: &Store) -> bool {

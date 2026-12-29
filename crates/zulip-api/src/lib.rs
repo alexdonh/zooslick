@@ -9,7 +9,7 @@ mod model;
 mod narrow;
 mod route;
 
-pub use client::{Client, Credentials, IDEMPOTENCY_KEYS};
+pub use client::{Client, Credentials, IDEMPOTENCY_KEYS, can_hide_previews};
 pub use error::{Effect, Error};
 pub use event::*;
 pub use model::*;

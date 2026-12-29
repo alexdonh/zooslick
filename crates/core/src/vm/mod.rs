@@ -12,6 +12,7 @@ pub(crate) mod message_list;
 mod people;
 pub(crate) mod planned;
 mod poll;
+mod quote;
 mod search;
 pub(crate) mod sidebar;
 mod switcher;
@@ -31,7 +32,7 @@ pub use diff::{ListDiff, apply};
 pub use drafts::{DraftId, DraftRow};
 pub use emoji::{EmojiCategory, EmojiSection};
 pub(crate) use message::title;
-pub use message::{Opening, Title};
+pub use message::{MoveOptions, MoveScope, Opening, ReportOption, Title};
 pub use message_list::{ListedMessage, MessageList, MessageListRow, MessageScope};
 pub use people::{
     Availability, GroupRow, MAX_STATUS, PersonRow, Profile, ProfileRow, STATUS_CHOICES, StatusEmoji,

@@ -80,6 +80,7 @@ impl Store {
                         .server_typing_stopped_wait_period_milliseconds,
                 },
                 emoji: s.realm_emoji,
+                report_reasons: s.server_report_message_types,
                 profile_fields: s.custom_profile_fields,
                 external_accounts: s.realm_default_external_accounts,
                 presence_ping_seconds: s.server_presence_ping_interval_seconds,

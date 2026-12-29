@@ -3,7 +3,9 @@
 use std::path::PathBuf;
 
 use url::Url;
-use zoolip_api::{Anchor, Client, Emoji, FlagOp, Narrow, ReactionType};
+use zoolip_api::{
+    Anchor, Client, Emoji, FlagOp, MoveMessage, Narrow, PropagateMode, Range, ReactionType,
+};
 
 use super::{
     Completion, ReactionRow, TimelineTarget, composer::find_emoji, people::status_text, person,
@@ -42,6 +44,33 @@ pub enum Opening {
     Browser(String),
     /// Sound or video, for the player of the system.
     File(PathBuf),
+}
+
+/// Where a message can go.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MoveOptions {
+    pub channel_id: u64,
+    /// Where it is now; empty for a main message.
+    pub topic: String,
+    /// By name, with the one where it is.
+    pub channels: Vec<(u64, String)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MoveScope {
+    Message,
+    /// With all that follow in its thread.
+    Later,
+    /// The whole thread.
+    Thread,
+}
+
+/// Why someone reports a message.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReportOption {
+    pub key: String,
+    pub name: String,
+    pub needs_text: bool,
 }
 
 impl Core {
@@ -129,10 +158,131 @@ impl Core {
     }
 
     pub async fn star_message(&self, account_id: i64, message_id: u64, star: bool) -> Result<()> {
-        let client = self.client(account_id)?;
-        let op = if star { FlagOp::Add } else { FlagOp::Remove };
-        self.run(async move { Ok(client.update_flags(&[message_id], op, "starred").await?) })
+        self.flag(account_id, message_id, "starred", star).await
+    }
+
+    /// To a single line, for us only.
+    pub async fn collapse_message(
+        &self,
+        account_id: i64,
+        message_id: u64,
+        collapse: bool,
+    ) -> Result<()> {
+        self.flag(account_id, message_id, "collapsed", collapse)
             .await
+    }
+
+    /// Those of links, for us only.
+    pub async fn hide_previews(&self, account_id: i64, message_id: u64, hide: bool) -> Result<()> {
+        self.flag(account_id, message_id, "hide_link_previews", hide)
+            .await
+    }
+
+    async fn flag(
+        &self,
+        account_id: i64,
+        message_id: u64,
+        flag: &'static str,
+        add: bool,
+    ) -> Result<()> {
+        let client = self.client(account_id)?;
+        let op = if add { FlagOp::Add } else { FlagOp::Remove };
+        self.run(async move { Ok(client.update_flags(&[message_id], op, flag).await?) })
+            .await
+    }
+
+    /// `topic` is empty for the main messages of the channel. Posts no notice about it.
+    pub async fn move_message(
+        &self,
+        account_id: i64,
+        message_id: u64,
+        channel_id: u64,
+        topic: String,
+        scope: MoveScope,
+    ) -> Result<()> {
+        let client = self.client(account_id)?;
+        self.run(async move {
+            let to = MoveMessage {
+                topic: Some(topic.trim()),
+                stream_id: Some(channel_id),
+                propagate_mode: match scope {
+                    MoveScope::Message => PropagateMode::ChangeOne,
+                    MoveScope::Later => PropagateMode::ChangeLater,
+                    MoveScope::Thread => PropagateMode::ChangeAll,
+                },
+                notify_old_thread: false,
+                notify_new_thread: false,
+            };
+            Ok(client.move_message(message_id, to).await?)
+        })
+        .await
+    }
+
+    /// The names of the threads in a channel, the newest first.
+    pub async fn thread_names(&self, account_id: i64, channel_id: u64) -> Result<Vec<String>> {
+        let client = self.client(account_id)?;
+        let topics = self.run(async move { Ok(client.topics(channel_id).await?) });
+        let names = topics.await?.into_iter().map(|topic| topic.name);
+        Ok(names.filter(|name| !name.is_empty()).collect())
+    }
+
+    /// The reasons to choose from.
+    pub fn report_options(&self, account_id: i64) -> Result<Vec<ReportOption>> {
+        self.read_live(account_id, |live| {
+            let store = live.store.as_ref().ok_or(Error::NotConnected)?;
+            let reasons = store
+                .realm
+                .report_reasons
+                .iter()
+                .map(|reason| ReportOption {
+                    needs_text: reason.key == "other",
+                    key: reason.key.clone(),
+                    name: reason.name.clone(),
+                });
+            Ok(reasons.collect())
+        })?
+    }
+
+    /// Tells the moderators about a message.
+    pub async fn report_message(
+        &self,
+        account_id: i64,
+        message_id: u64,
+        reason: String,
+        text: String,
+    ) -> Result<()> {
+        let client = self.client(account_id)?;
+        self.run(async move {
+            let report = client.report_message(message_id, &reason, text.trim());
+            Ok(report.await?)
+        })
+        .await
+    }
+
+    /// The first message since then, or else the last one. `None` for a time means the very
+    /// first one. Of a channel only the main messages.
+    pub async fn message_at(
+        &self,
+        account_id: i64,
+        target: &TimelineTarget,
+        time: Option<i64>,
+    ) -> Result<Option<u64>> {
+        let client = self.client(account_id)?;
+        let narrow = target.narrow(self.session.user_id(account_id)?);
+        let date = time.and_then(|time| chrono::DateTime::from_timestamp(time, 0));
+        self.run(async move {
+            let range = Range {
+                anchor: date.map_or(Anchor::Oldest, Anchor::Date),
+                include_anchor: true,
+                num_before: 1,
+                num_after: 1,
+            };
+            let messages = client.messages(&narrow, &range).await?.messages;
+            let is_later = |timestamp| time.is_none_or(|time| timestamp >= time);
+            let first = messages.iter().find(|m| is_later(m.timestamp));
+            Ok(first.or(messages.last()).map(|message| message.id))
+        })
+        .await
     }
 
     /// This message and all after it in the conversation.
@@ -472,7 +622,10 @@ mod tests {
             edit: true,
             delete: true,
             readers: true,
-            versions: false,
+            mark_unread: true,
+            collapse: true,
+            report: true,
+            ..Allowed::default()
         };
         assert_eq!(sent.allowed(id), allowed);
         assert!(!received.allowed(id).edit);

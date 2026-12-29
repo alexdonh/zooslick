@@ -281,6 +281,15 @@ impl Client {
         self.run(Method::DELETE, &path, Params::new()).await
     }
 
+    /// To the moderators. `reason` is the key of a [`ReportReason`].
+    pub async fn report_message(&self, id: u64, reason: &str, description: &str) -> Result<()> {
+        let params = Params::new()
+            .raw("report_type", reason)
+            .raw("description", description);
+        self.run(Method::POST, &format!("messages/{id}/report"), params)
+            .await
+    }
+
     /// A step of a poll or to-do list, as JSON. The API documentation leaves this out; see
     /// `zerver/views/submessage.py`.
     pub async fn add_submessage(&self, message_id: u64, content: &str) -> Result<()> {

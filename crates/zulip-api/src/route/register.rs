@@ -42,6 +42,7 @@ pub struct Snapshot {
     pub realm_emoji: HashMap<String, RealmEmoji>,
     pub realm_default_external_accounts: HashMap<String, ExternalAccount>,
     pub custom_profile_fields: Vec<ProfileField>,
+    pub server_report_message_types: Vec<ReportReason>,
     pub realm_user_groups: Vec<UserGroup>,
     pub realm_users: Vec<User>,
     #[serde(deserialize_with = "inactive_users")]

@@ -86,6 +86,7 @@ channels = {
     "private-team": ([alice, bob], {"invite_only": True}),
     "no-moving": (team, {"can_move_messages_within_channel_group": nobody}),
     "no-new-topics": (team, {"can_create_topic_group": admins}),
+    "moderation": ([alice, carol], {"invite_only": True}),
 }
 for name, (members, settings) in channels.items():
     settings = {"can_move_messages_within_channel_group": everyone, **settings}
@@ -104,6 +105,10 @@ for name, (members, settings) in channels.items():
         send_new_subscription_messages=False,
         **settings,
     )
+
+# or nobody can report a message
+moderation = Stream.objects.get(realm=realm, name="moderation").id
+api(alice, "PATCH", "realm", moderation_request_channel_id=moderation)
 
 WORDS = "deploy review invoice login cache mobile design budget release bug customer server backup meeting".split()
 
