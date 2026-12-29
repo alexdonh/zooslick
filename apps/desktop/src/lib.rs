@@ -14,6 +14,7 @@ mod keymap;
 mod keys;
 pub mod lightbox;
 pub mod login;
+mod message_card;
 mod message_row;
 mod rail;
 mod search;

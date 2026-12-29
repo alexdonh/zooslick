@@ -1,6 +1,7 @@
 //! The messages of a channel, or its threads.
 
 use gpui_kit::{
+    base::ObservedElement,
     component::{ActiveTheme, Icon, Sizable, h_flex},
     prelude::*,
     *,
@@ -13,6 +14,52 @@ use crate::{
     threads_view::{OpenThread, ThreadsView},
     timeline::{TimelineEvent, TimelineView},
 };
+
+/// The caller adds what a click does.
+pub(crate) fn tab(
+    id: &'static str,
+    text: &'static str,
+    is_open: bool,
+    cx: &App,
+) -> ObservedElement<Stateful<Div>> {
+    let theme = cx.theme();
+    let (foreground, muted) = (theme.foreground, theme.muted);
+    div()
+        .id(id)
+        .test_support()
+        .role(Role::Tab)
+        .aria_label(text)
+        .aria_selected(is_open)
+        .tab_index(0)
+        .px_2()
+        .h_full()
+        .flex()
+        .items_center()
+        .border_b_2()
+        .border_color(transparent_black())
+        .cursor_pointer()
+        .text_size(px(13.))
+        .font_weight(FontWeight::BOLD)
+        .text_color(theme.muted_foreground)
+        .when(is_open, |tab| {
+            tab.text_color(theme.foreground).border_color(theme.primary)
+        })
+        .hover(move |style| style.text_color(foreground))
+        .focus_visible(move |style| style.bg(muted))
+        .child(text)
+}
+
+pub(crate) fn tab_bar(cx: &App) -> Stateful<Div> {
+    h_flex()
+        .id("tabs")
+        .role(Role::TabList)
+        .flex_none()
+        .h(px(34.))
+        .px_3()
+        .gap_1()
+        .border_b_1()
+        .border_color(cx.theme().border)
+}
 
 impl TimelineView {
     fn channel(&self) -> Option<u64> {
@@ -46,46 +93,14 @@ impl TimelineView {
     /// Only a channel has them.
     pub(crate) fn tabs(&self, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
         self.channel()?;
-        let theme = cx.theme();
-        let tab = |id: &'static str, text: &'static str, shows_threads: bool| {
+        let tab = |id, text, shows_threads: bool| {
             let is_open = self.threads.is_some() == shows_threads;
-            div()
-                .id(id)
-                .test_support()
-                .role(Role::Tab)
-                .aria_label(text)
-                .aria_selected(is_open)
-                .tab_index(0)
-                .px_2()
-                .h_full()
-                .flex()
-                .items_center()
-                .border_b_2()
-                .border_color(transparent_black())
-                .cursor_pointer()
-                .text_size(px(13.))
-                .font_weight(FontWeight::BOLD)
-                .text_color(theme.muted_foreground)
-                .when(is_open, |tab| {
-                    tab.text_color(theme.foreground).border_color(theme.primary)
-                })
-                .hover(|style| style.text_color(theme.foreground))
-                .focus_visible(|style| style.bg(theme.muted))
-                .child(text)
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.show_threads(shows_threads, window, cx);
-                }))
+            tab(id, text, is_open, cx).on_click(cx.listener(move |this, _, window, cx| {
+                this.show_threads(shows_threads, window, cx);
+            }))
         };
         Some(
-            h_flex()
-                .id("tabs")
-                .role(Role::TabList)
-                .flex_none()
-                .h(px(34.))
-                .px_3()
-                .gap_1()
-                .border_b_1()
-                .border_color(theme.border)
+            tab_bar(cx)
                 .child(tab("tab-messages", "Messages", false))
                 .child(tab("tab-threads", "Threads", true)),
         )

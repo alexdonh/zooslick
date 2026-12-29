@@ -16,17 +16,14 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use zoolip_core::{
-    content::{local_clock, local_day, plain_text},
-    vm::{SearchHit, SearchQuery, TimelineStart, TimelineTarget},
-};
+use zoolip_core::vm::{SearchHit, SearchQuery, TimelineStart, TimelineTarget};
 
 use crate::{
-    content::{ContentEvent, message_content},
+    content::ContentEvent,
     core,
     icons::IconName,
     key,
-    message_row::{avatar, with_name},
+    message_card::{Handler, message_card},
     timeline::open_link,
 };
 
@@ -266,106 +263,20 @@ impl SearchView {
     }
 
     fn hit(&self, index: usize, hit: &SearchHit, cx: &Context<Self>) -> impl IntoElement + use<> {
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
-        let (id, is_chosen) = (hit.message_id, self.chosen == Some(index));
-        let clock = local_clock(hit.timestamp);
-        let when = match local_day(hit.timestamp).as_str() {
-            "Today" => clock,
-            day => format!("{day}, {clock}"),
-        };
-        let name = match hit.sender_muted {
-            true => "Muted person".to_owned(),
-            false => hit.sender_name.clone(),
-        };
         let this = cx.entity();
-        let handler = Rc::new(move |event, _: &mut Window, cx: &mut App| {
+        let handler: Handler = Rc::new(move |event, _, cx| {
             this.update(cx, |this, cx| this.content_event(event, cx));
         });
-        let draw = |id: String, blocks: &[_]| {
-            let spoilers = &self.open_spoilers;
-            message_content(
-                id,
-                blocks,
-                Some(self.account),
-                spoilers,
-                handler.clone(),
-                cx,
-            )
-        };
-
-        let thread = plain_text(&hit.thread);
-        let mut label = format!("{name} in {}", hit.place.name);
-        if !thread.is_empty() {
-            label += &format!(", {thread}");
-        }
-        label += &format!(", {when}");
-        let content = if hit.sender_muted {
-            div().text_color(muted).child("You muted this person.")
-        } else {
-            label += &format!(": {}", plain_text(&hit.content));
-            let me = hit
-                .is_me_message
-                .then(|| with_name(&hit.sender_name, &hit.content));
-            draw(format!("hit-{id}"), me.as_deref().unwrap_or(&hit.content))
-        };
-
-        let icon = match (hit.place.is_direct, hit.place.is_private) {
-            (true, _) => IconName::AtSign,
-            (_, true) => IconName::Lock,
-            _ => IconName::Hash,
-        };
-        let place = h_flex()
-            .gap_1()
-            .text_color(muted)
-            .child(Icon::new(icon).xsmall())
-            .child(div().flex_none().child(hit.place.name.clone()))
-            .when(!thread.is_empty(), |line| {
-                line.child("›").child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .child(draw(format!("hit-thread-{id}"), &hit.thread)),
-                )
-            });
-        let header = h_flex()
-            .gap_2()
-            .child(div().font_weight(FontWeight::BOLD).truncate().child(name))
-            .child(
-                div()
-                    .flex_none()
-                    .text_size(px(12.))
-                    .text_color(muted)
-                    .child(when),
-            );
-        let card = v_flex()
-            .id(("hit", id))
-            .test_support()
-            .role(Role::ListBoxOption)
-            .aria_label(label)
-            .aria_selected(is_chosen)
-            .w_full()
-            .p_3()
-            .gap_1()
-            .rounded(px(8.))
-            .border_1()
-            .border_color(if is_chosen { theme.ring } else { theme.border })
-            .cursor_pointer()
-            .hover(|style| style.border_color(theme.muted_foreground))
-            .on_click(cx.listener(move |this, _, window, cx| {
+        let is_chosen = self.chosen == Some(index);
+        let spoilers = &self.open_spoilers;
+        let card = message_card(self.account, hit, is_chosen, spoilers, &handler, cx).on_click(
+            cx.listener(move |this, _, window, cx| {
                 // the end of a drag that selects text is no click
                 if !TextSelection::has_selection(window, cx) {
                     this.open(index, cx);
                 }
-            }))
-            .child(place)
-            .child(
-                h_flex()
-                    .items_start()
-                    .gap_2()
-                    .child(avatar(self.account, &hit.sender_name, &hit.avatar_url, cx))
-                    .child(v_flex().flex_1().min_w_0().child(header).child(content)),
-            );
+            }),
+        );
         div().w_full().px_5().pt_2().child(card)
     }
 
