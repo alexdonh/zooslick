@@ -9,3 +9,8 @@ Licensed under the Apache License, Version 2.0: https://www.apache.org/licenses/
 - crates/core/src/content/ast.rs, crates/core/src/content/link.rs, crates/core/src/content/parse.rs
 - crates/core/src/vm/composer/complete.rs, crates/core/src/vm/composer/complete/tests.rs
 - crates/core/src/vm/timeline.rs
+
+Inter 4.1, https://github.com/rsms/inter
+Copyright (c) 2016 The Inter Project Authors
+Licensed under the SIL Open Font License 1.1: apps/desktop/assets/fonts/Inter-LICENSE.txt
+- apps/desktop/assets/fonts/Inter-*.ttf
