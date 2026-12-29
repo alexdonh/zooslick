@@ -3,6 +3,7 @@
 pub mod content;
 mod db;
 mod error;
+mod images;
 mod secret;
 mod session;
 mod store;
@@ -20,6 +21,7 @@ pub use sync::ConnectionState;
 pub use zoolip_api as api;
 
 use db::Db;
+use images::ImageCache;
 use session::Session;
 use sync::Connections;
 use vm::{accounts::Accounts, composer::Composers};
@@ -32,6 +34,7 @@ pub struct Core {
     accounts: Arc<Accounts>,
     composers: Arc<Composers>,
     connections: Arc<Connections>,
+    images: Option<Arc<ImageCache>>,
 }
 
 impl Core {
@@ -47,6 +50,7 @@ impl Core {
             composers: Arc::new(Composers::new(session.clone())),
             session,
             connections: Arc::default(),
+            images: None,
         }
     }
 

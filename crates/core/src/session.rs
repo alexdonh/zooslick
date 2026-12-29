@@ -77,6 +77,9 @@ impl Core {
     pub fn remove_account(&self, id: i64) -> Result<()> {
         self.disconnect(id);
         self.session.remove_account(id)?;
+        if let Some(images) = &self.images {
+            images.forget(id);
+        }
         self.accounts.set(id, None);
         self.accounts.changed();
         Ok(())

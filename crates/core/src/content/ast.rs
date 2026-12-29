@@ -3,6 +3,8 @@
 // Licensed under the Apache License, Version 2.0; see NOTICE.
 // Changed: rewritten in Rust with fewer, simpler types.
 
+use url::Url;
+
 /// All URLs are absolute.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Block {
@@ -173,4 +175,21 @@ pub struct Image {
     /// The thumbnail is not ready and `url` is a spinner. An event follows when it is.
     pub loading: bool,
     pub alt: Option<String>,
+}
+
+impl Image {
+    /// What to show when the image is opened. The original of a preview can be a web page, so
+    /// only uploads are shown in full.
+    pub fn full_url(&self) -> &str {
+        let original = self.original.as_deref().unwrap_or(&self.url);
+        let is_upload = || {
+            let (shown, original) = (Url::parse(&self.url).ok()?, Url::parse(original).ok()?);
+            let same_server = shown.origin() == original.origin();
+            Some(same_server && original.path().starts_with("/user_uploads/"))
+        };
+        match is_upload() {
+            Some(true) => original,
+            _ => &self.url,
+        }
+    }
 }

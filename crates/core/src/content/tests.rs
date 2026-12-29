@@ -511,3 +511,25 @@ fn links_into_the_app() {
         );
     }
 }
+
+#[test]
+fn only_uploads_open_in_full() {
+    let full = |url: &str, original: &str| {
+        let image = Image {
+            url: url.into(),
+            original: Some(original.into()),
+            width: None,
+            height: None,
+            animated: false,
+            loading: false,
+            alt: None,
+        };
+        image.full_url().to_owned()
+    };
+    let thumbnail = "https://a.example/user_uploads/thumbnail/1/x.png/840x560.webp";
+    let upload = "https://a.example/user_uploads/1/x.png";
+    assert_eq!(full(thumbnail, upload), upload);
+    let preview = "https://a.example/external_content/x";
+    assert_eq!(full(preview, "https://b.example/user_uploads/1/x"), preview);
+    assert_eq!(full(preview, "https://a.example/help"), preview);
+}
