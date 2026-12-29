@@ -20,6 +20,8 @@ pub enum Error {
     NotConnected,
     #[error("no such emoji")]
     UnknownEmoji,
+    #[error("not a link for the browser")]
+    UnsafeLink,
     /// A login link arrived although nobody is signing in, or it was used already.
     #[error("no sign-in is waiting for this link")]
     NoPendingLogin,
@@ -67,6 +69,7 @@ impl Error {
             Self::NoAccount => "This account was removed.",
             Self::NotConnected => "Not connected.",
             Self::UnknownEmoji => "This emoji is not available here.",
+            Self::UnsafeLink => "Zoolip does not open links of this kind.",
             Self::NoPendingLogin => "This sign-in link was used already. Start again.",
             Self::WrongRealm => "This sign-in link belongs to another organization.",
             Self::InvalidLoginLink => "This is not a sign-in link. It starts with zulip://login.",

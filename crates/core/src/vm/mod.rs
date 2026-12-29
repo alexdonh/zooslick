@@ -16,7 +16,7 @@ pub use composer::{
     ComposerState, UploadError,
 };
 pub use diff::{ListDiff, apply};
-pub use message::Title;
+pub use message::{Opening, Title};
 pub use sidebar::{ChannelRow, DmRow, Section, SidebarKey, SidebarRow};
 pub use switcher::SwitcherRow;
 pub use timeline::{

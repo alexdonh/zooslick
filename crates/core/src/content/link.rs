@@ -8,7 +8,7 @@ use crate::store::{Channels, Conversation};
 
 /// A place inside the app. `near` is the message to scroll to.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Destination {
+pub(crate) enum Destination {
     Channel {
         channel_id: u64,
         near: Option<u64>,

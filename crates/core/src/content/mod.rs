@@ -4,11 +4,12 @@ mod ast;
 mod link;
 mod mark;
 mod parse;
+mod plain;
 mod time;
 
 pub use ast::*;
-pub use link::Destination;
-pub(crate) use link::{address, destination};
+pub(crate) use link::{Destination, address, destination};
+pub use plain::plain_text;
 pub use time::{local_clock, local_day, local_time};
 pub(crate) use {
     mark::mark_alert_words,

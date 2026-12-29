@@ -24,6 +24,18 @@ pub struct Title {
     pub is_private: bool,
 }
 
+/// Where a link leads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Opening {
+    /// With the message to start at.
+    Timeline {
+        target: TimelineTarget,
+        near: Option<u64>,
+    },
+    /// Safe to give to the system.
+    Browser(String),
+}
+
 impl Core {
     pub fn title(&self, account_id: i64, target: &TimelineTarget) -> Result<Title> {
         self.read_live(account_id, |live| {
@@ -140,12 +152,57 @@ impl Core {
         .await
     }
 
-    /// Where in the app a link leads. `None` means it is for the browser.
-    pub fn destination(&self, account_id: i64, url: &str) -> Result<Option<Destination>> {
-        self.read_live(account_id, |live| {
+    /// What to show for a link in a message.
+    pub async fn open_link(&self, account_id: i64, url: String) -> Result<Opening> {
+        let client = self.client(account_id)?;
+        let self_id = self.session.user_id(account_id)?;
+        let destination = self.read_live(account_id, |live| {
             let channels = &live.store.as_ref()?.channels;
-            destination(url, live.realm(), channels)
+            destination(&url, live.realm(), channels)
+        })?;
+        self.run(async move {
+            Ok(match destination {
+                Some(Destination::Channel { channel_id, near }) => Opening::Timeline {
+                    target: TimelineTarget::Topic {
+                        channel_id,
+                        topic: String::new(),
+                    },
+                    near,
+                },
+                Some(Destination::Topic {
+                    channel_id,
+                    topic,
+                    near,
+                    with,
+                }) => {
+                    let now = match with {
+                        Some(id) => client.message(id).await.ok(),
+                        None => None,
+                    };
+                    let now = now.and_then(|m| Some((m.stream_id?, m.subject)));
+                    let (channel_id, topic) = now.unwrap_or((channel_id, topic));
+                    Opening::Timeline {
+                        target: TimelineTarget::Topic { channel_id, topic },
+                        near,
+                    }
+                }
+                Some(Destination::Dm { mut user_ids, near }) => {
+                    user_ids.retain(|id| *id != self_id);
+                    Opening::Timeline {
+                        target: TimelineTarget::Dm { user_ids },
+                        near,
+                    }
+                }
+                Some(Destination::Upload { path }) => {
+                    let url = format!("/user_uploads/{path}");
+                    Opening::Browser(client.temporary_url(&url).await?.into())
+                }
+                // no views for them yet
+                Some(Destination::Mentions | Destination::Starred | Destination::Threads)
+                | None => Opening::Browser(for_browser(&url)?),
+            })
         })
+        .await
     }
 
     /// The address of a message, for others in the organization.
@@ -168,20 +225,19 @@ impl Core {
         })?
     }
 
-    /// An address of an upload that other programs can open, for about a minute.
-    pub async fn upload_url(&self, account_id: i64, path: String) -> Result<Url> {
-        let client = self.client(account_id)?;
-        self.run(async move {
-            let url = format!("/user_uploads/{path}");
-            Ok(client.temporary_url(&url).await?)
-        })
-        .await
-    }
-
     fn client(&self, account_id: i64) -> Result<Client> {
         let connections = self.connections.lock();
         let connection = connections.get(&account_id).ok_or(Error::NotConnected)?;
         Ok(connection.client.clone())
+    }
+}
+
+/// A link can start any program of the system, so only harmless kinds pass.
+fn for_browser(url: &str) -> Result<String> {
+    let url = Url::parse(url).map_err(|_| Error::UnsafeLink)?;
+    match url.scheme() {
+        "http" | "https" | "mailto" | "tel" => Ok(url.into()),
+        _ => Err(Error::UnsafeLink),
     }
 }
 
@@ -260,6 +316,20 @@ mod tests {
             Some(("zulip".into(), ReactionType::ZulipExtraEmoji))
         );
         assert_eq!(code("x"), None);
+    }
+
+    #[test]
+    fn opens_only_harmless_links() {
+        let link = "https://example.com/a?b#c";
+        assert_eq!(for_browser(link).unwrap(), link);
+        for link in [
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "x-app://run",
+            "a",
+        ] {
+            assert!(matches!(for_browser(link), Err(Error::UnsafeLink)));
+        }
     }
 
     /// Alice acts, Bob watches.
@@ -377,8 +447,11 @@ mod tests {
         wait(&received, &mut theirs, &|m| m.starred);
 
         let link = core.message_link(alice.id, &to_bob, id).unwrap();
-        let found = core.destination(alice.id, &link).unwrap();
-        assert!(matches!(found, Some(Destination::Dm { near: Some(n), .. }) if n == id));
+        let expected = Opening::Timeline {
+            target: to_bob.clone(),
+            near: Some(id),
+        };
+        assert_eq!(block_on(core.open_link(alice.id, link)).unwrap(), expected);
         assert_eq!(core.title(alice.id, &to_bob).unwrap().name, "Bob");
 
         block_on(core.delete_message(alice.id, id)).unwrap();
