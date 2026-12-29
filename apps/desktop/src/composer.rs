@@ -26,7 +26,7 @@ use zoolip_core::{
 use crate::{
     accounts::Accounts,
     core,
-    emoji_picker::{EmojiPicker, Picked, emoji_image},
+    emoji_picker::{EmojiPicker, PickerEvent, emoji_image},
     icons::IconName,
     image_loader::Picture,
     key,
@@ -240,6 +240,9 @@ impl Composer {
             return;
         };
         if let Some(row) = found.rows.get(index) {
+            if let CompletionKind::Emoji { name, .. } = &row.kind {
+                core(cx).emoji_picked(self.account, name);
+            }
             self.replace(found.start..found.end, &row.insert, window, cx);
         }
     }
@@ -355,9 +358,16 @@ impl Composer {
 
     fn show_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let view = cx.new(|cx| EmojiPicker::new(self.account, window, cx));
-        let picked = cx.subscribe_in(&view, window, |this, _, Picked(name), window, cx| {
+        let picked = cx.subscribe_in(&view, window, |this, _, event, window, cx| {
             this.picker = None;
-            this.insert(&format!(":{name}: "), window, cx);
+            match event {
+                PickerEvent::Picked(name) => {
+                    core(cx).emoji_picked(this.account, name);
+                    this.insert(&format!(":{name}: "), window, cx);
+                }
+                PickerEvent::Close => this.focus_handle(cx).focus(window, cx),
+            }
+            cx.notify();
         });
         EmojiPicker::focus_later(&view, window, cx);
         self.picker = Some((view, picked));

@@ -2,6 +2,7 @@
 
 mod account_view;
 pub mod accounts;
+pub mod add_emoji;
 mod channel_tabs;
 pub mod composer;
 pub mod content;

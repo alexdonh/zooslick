@@ -151,7 +151,7 @@ fn load(key: Key, window: &Window, cx: &mut App) -> Option<Arc<RenderImage>> {
     image
 }
 
-fn decode(file: Vec<u8>, svg: SvgRenderer) -> Option<Arc<RenderImage>> {
+pub(crate) fn decode(file: Vec<u8>, svg: SvgRenderer) -> Option<Arc<RenderImage>> {
     let image = Image::from_bytes(format(&file)?, file);
     let decoded = image.to_image_data(svg);
     decoded
@@ -160,7 +160,7 @@ fn decode(file: Vec<u8>, svg: SvgRenderer) -> Option<Arc<RenderImage>> {
 }
 
 /// Of the kinds that Zulip shows. File names and server headers can be wrong.
-fn format(file: &[u8]) -> Option<ImageFormat> {
+pub(crate) fn format(file: &[u8]) -> Option<ImageFormat> {
     match file {
         [0x89, b'P', b'N', b'G', ..] => Some(ImageFormat::Png),
         [0xFF, 0xD8, 0xFF, ..] => Some(ImageFormat::Jpeg),
@@ -277,6 +277,73 @@ mod tests {
         images.finish(key("b"), image(), size - 1);
         assert!(images.get(&key("b"), view).0.is_some());
         assert!(images.get(&key("a"), view).0.is_none());
+    }
+
+    /// Draws for real, but not on the screen.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn moving_pictures_move() {
+        use zoolip_core::content::{Block, Inline};
+
+        /// By itself, as in reactions and the picker, and in the text of a message.
+        struct Party;
+        impl Render for Party {
+            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                let text = vec![Block::Paragraph(vec![Inline::CustomEmoji {
+                    url: "party".into(),
+                    text: ":party:".into(),
+                }])];
+                let (open, handler) = (
+                    HashSet::new(),
+                    std::rc::Rc::new(|_, _: &mut _, _: &mut _| {}),
+                );
+                let text = crate::content::message_content("m", &text, Some(1), &open, handler, cx);
+                let alone = div().size(px(20.)).child(Picture::new(1, "party"));
+                div().size_full().flex().flex_col().child(alone).child(text)
+            }
+        }
+        let mut cx = HeadlessAppContext::with_platform(
+            Arc::new(NoopTextSystem::new()),
+            Arc::new(()),
+            gpui_kit::platform::current_headless_renderer,
+        );
+        let gif = include_bytes!("../tests/fixtures/party.gif").to_vec();
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            let image = decode(gif, cx.svg_renderer());
+            let (images, key) = (cx.default_global::<Images>(), (1, "party".into()));
+            images.get(&key, EntityId::from(1u64));
+            images.finish(key, image, LIMIT);
+        });
+        let area = size(px(60.), px(60.));
+        let window = cx.open_window(area, |_, cx| cx.new(|_| Party));
+        let window = window.unwrap().into();
+        let (mut alone, mut in_text) = (HashSet::new(), HashSet::new());
+        // each of the three stays for 0.3 seconds
+        for _ in 0..12 {
+            cx.update_window(window, |_, window, cx| {
+                window.activate_window();
+                window.refresh();
+                window.draw(cx).clear(cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+            let image = cx.capture_screenshot(window).unwrap();
+            // of the pixels, the strong ones are the picture
+            for (_, y, pixel) in image.enumerate_pixels() {
+                let [r, g, b, _] = pixel.0;
+                if r.max(g).max(b) - r.min(g).min(b) == 255 {
+                    let is_text = y >= image.height() / 3;
+                    if is_text { &mut in_text } else { &mut alone }.insert([r, g, b]);
+                }
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        assert_eq!(
+            (alone.len(), in_text.len()),
+            (3, 3),
+            "{alone:?} {in_text:?}"
+        );
     }
 
     #[test]

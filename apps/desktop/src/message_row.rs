@@ -25,7 +25,7 @@ use crate::{
     accounts::Accounts,
     content::message_content,
     core,
-    emoji_picker::emoji_image,
+    emoji_picker::{completion_image, emoji_image},
     icons::IconName,
     image_loader::Picture,
     theme,
@@ -234,7 +234,7 @@ impl TimelineView {
         let theme = cx.theme();
         let quick = self.quick.iter().cloned().enumerate();
         let quick = quick.filter_map(|(i, found)| {
-            let CompletionKind::Emoji { name, emoji, .. } = found.kind else {
+            let CompletionKind::Emoji { name, .. } = &found.kind else {
                 return None;
             };
             let button = Button::new(ElementId::Name(format!("quick-{i}-{id}").into()))
@@ -242,7 +242,8 @@ impl TimelineView {
                 .small()
                 .accessibility_label(format!("React with {name}"))
                 .tooltip(format!(":{name}:"))
-                .child(emoji_image(self.account, emoji.as_deref(), None, px(18.)));
+                .child(completion_image(self.account, &found, px(18.)));
+            let name = name.clone();
             Some(button.on_click(cx.listener(move |this, _, _, cx| {
                 this.react(id, name.clone(), cx);
             })))

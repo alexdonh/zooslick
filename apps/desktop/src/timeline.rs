@@ -29,7 +29,7 @@ use crate::{
     accounts::Accounts,
     content::ContentEvent,
     core,
-    emoji_picker::{EmojiPicker, Picked},
+    emoji_picker::{EmojiPicker, PickerEvent, watch_emoji},
     icons::IconName,
     key,
     lightbox::{Lightbox, LightboxEvent},
@@ -108,6 +108,7 @@ pub struct TimelineView {
     lightbox: Option<(Entity<Lightbox>, Subscription)>,
     focus: FocusHandle,
     _tasks: [Task<()>; 2],
+    _emoji: Task<()>,
     _activation: Subscription,
 }
 
@@ -141,6 +142,8 @@ impl TimelineView {
             let (updates, typing) = (timeline.updates(), timeline.typing());
             let mut this = Self::new(account, target, start, updates, typing, window, cx);
             this.timeline = Some(timeline);
+            this.load_quick(cx);
+            this._emoji = watch_emoji(account, cx, Self::load_quick);
             this
         }))
     }
@@ -211,6 +214,7 @@ impl TimelineView {
             lightbox: None,
             focus: cx.focus_handle(),
             _tasks: [rows, names],
+            _emoji: Task::ready(()),
             // messages in view become read when the person is back
             _activation: cx.observe_window_activation(window, |_, _, cx| cx.notify()),
         }
@@ -456,6 +460,12 @@ impl TimelineView {
         .detach();
     }
 
+    fn load_quick(&mut self, cx: &mut Context<Self>) {
+        let most_used = core(cx).frequent_emoji(self.account, QUICK_REACTIONS);
+        self.quick = most_used.unwrap_or_default();
+        cx.notify();
+    }
+
     pub(crate) fn react(&self, message_id: u64, name: String, cx: &mut App) {
         let work = async move |core: Arc<Core>, account| {
             core.add_reaction(account, message_id, name).await
@@ -470,8 +480,10 @@ impl TimelineView {
         cx: &mut Context<Self>,
     ) {
         let view = cx.new(|cx| EmojiPicker::new(self.account, window, cx));
-        let picked = cx.subscribe_in(&view, window, move |this, _, Picked(name), window, cx| {
-            this.react(message_id, name.clone(), cx);
+        let picked = cx.subscribe_in(&view, window, move |this, _, event, window, cx| {
+            if let PickerEvent::Picked(name) = event {
+                this.react(message_id, name.clone(), cx);
+            }
             this.picker = None;
             window.focus(&this.focus, cx);
             cx.notify();
@@ -854,11 +866,6 @@ impl Render for TimelineView {
         if std::mem::take(&mut self.has_moved) {
             // runs after this frame
             cx.defer_in(window, |this, _, cx| this.drawn(cx));
-        }
-        // the names of the emoji come a little after the messages
-        if self.quick.is_empty() && self.with_buttons().is_some() {
-            let popular = core(cx).find_emoji(self.account, "", QUICK_REACTIONS);
-            self.quick = popular.unwrap_or_default();
         }
         let is_at_end =
             self.is_at_end() && !matches!(self.rows.last(), Some(Row::LoadNewer { .. }));

@@ -21,7 +21,19 @@ gpui_kit::assets::icon_assets!(
         Strikethrough,
         Code,
         SendHorizontal,
-        MessageSquareText
+        MessageSquareText,
+        Clock,
+        FaceSlightlySmiling,
+        Hand,
+        Leaf,
+        Apple,
+        Volleyball,
+        Plane,
+        Lightbulb,
+        Shapes,
+        Flag,
+        Sparkles,
+        Trash
     ]
 );
 
