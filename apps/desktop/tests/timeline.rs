@@ -38,6 +38,8 @@ fn message(id: u64) -> MessageRow {
         is_me_message: false,
         reactions: vec![],
         edited: false,
+        collapsed: false,
+        hides_previews: false,
         starred: false,
         unread: false,
         mentions_us: false,

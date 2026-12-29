@@ -49,6 +49,7 @@ pub struct Switcher {
 impl Switcher {
     pub fn show(
         account: i64,
+        title: &'static str,
         open: impl Fn(TimelineTarget, &mut Window, &mut App) + 'static,
         window: &mut Window,
         cx: &mut App,
@@ -60,7 +61,7 @@ impl Switcher {
                 window.focus(&content.focus_handle(cx), cx);
             }
             dialog
-                .title("Go to")
+                .title(title)
                 .w(px(560.))
                 .margin_top(px(80.))
                 .child(content.clone())

@@ -186,7 +186,7 @@ impl Workspace {
                 view.open(target, TimelineStart::FirstUnread, window, cx);
             });
         };
-        Switcher::show(id, open, window, cx);
+        Switcher::show(id, "Go to", open, window, cx);
     }
 
     fn show_account(&mut self, action: &ShowAccount, _: &mut Window, cx: &mut Context<Self>) {

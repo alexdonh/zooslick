@@ -6,5 +6,5 @@ mod details;
 
 pub(crate) use browse::Browse;
 pub(crate) use browse::members;
-pub(crate) use create::problem_line;
+pub(crate) use create::{field, problem_line};
 pub(crate) use details::Details;

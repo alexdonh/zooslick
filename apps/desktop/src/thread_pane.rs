@@ -122,7 +122,7 @@ impl ThreadPane {
     ) {
         match event {
             TimelineEvent::Moved(_) => cx.notify(),
-            TimelineEvent::Discarded(text) => self
+            TimelineEvent::Write(text) => self
                 .composer
                 .update(cx, |composer, cx| composer.restore(text, window, cx)),
             TimelineEvent::Open(target, start) => {

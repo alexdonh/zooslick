@@ -20,6 +20,7 @@ mod list_page;
 pub mod login;
 mod message_card;
 mod message_details;
+mod message_dialogs;
 mod message_row;
 mod messages_view;
 mod notify;

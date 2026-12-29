@@ -6,9 +6,10 @@ use async_channel::Receiver;
 use gpui_kit::{
     component::{
         ActiveTheme, Icon, Sizable, WindowExt,
-        button::{Button, ButtonVariant, ButtonVariants},
+        button::{Button, ButtonRounded, ButtonVariant, ButtonVariants},
         h_flex,
         input::{InputEvent, TextareaState},
+        menu::{DropdownMenu, PopupMenuItem},
         scroll::ScrollableElement,
         spinner::Spinner,
         v_flex,
@@ -20,8 +21,8 @@ use zoolip_core::{
     Core, Result,
     content::local_day,
     vm::{
-        self, Allowed, Completion, ListDiff, Opening, Row, Timeline, TimelineStart, TimelineTarget,
-        TimelineUpdate,
+        self, Allowed, Completion, ListDiff, MoveOptions, Opening, Row, Timeline, TimelineStart,
+        TimelineTarget, TimelineUpdate,
     },
 };
 
@@ -36,6 +37,7 @@ use crate::{
     key,
     keymap::SearchHere,
     lightbox::{Lightbox, LightboxEvent},
+    message_dialogs::ChooseDay,
     people::ShowPerson,
     settings::Settings,
     threads_view::ThreadsView,
@@ -64,8 +66,8 @@ pub(crate) fn init(cx: &mut App) {
 pub enum TimelineEvent {
     /// The whole topic has another name or channel now.
     Moved(TimelineTarget),
-    /// The text of a message that was not sent, to write it again.
-    Discarded(String),
+    /// For the text field: a quote, or a message that was not sent.
+    Write(String),
     /// A link leads there.
     Open(TimelineTarget, TimelineStart),
     /// To read or start the thread of a message.
@@ -106,6 +108,12 @@ pub struct TimelineView {
     pub(crate) open_spoilers: HashSet<SharedString>,
     /// Messages of muted people that are shown anyway.
     pub(crate) revealed: HashSet<u64>,
+    /// Messages that are too tall to show in full unasked.
+    pub(crate) tall: HashSet<u64>,
+    /// Those of them that are shown in full.
+    pub(crate) expanded: HashSet<u64>,
+    /// Go to this message as soon as it is there.
+    wanted: Option<u64>,
     /// The message a link led to.
     pub(crate) linked: Option<u64>,
     /// Beside the channel, where a thread needs no title of its own.
@@ -216,6 +224,9 @@ impl TimelineView {
             before_edit: None,
             open_spoilers: HashSet::new(),
             revealed: HashSet::new(),
+            tall: HashSet::new(),
+            expanded: HashSet::new(),
+            wanted: None,
             linked: match start {
                 TimelineStart::Message(id) => Some(id),
                 _ => None,
@@ -283,6 +294,9 @@ impl TimelineView {
                 self.go_to_start(start);
                 self.to_newest &= !has_newest;
             }
+        } else if let Some(index) = self.wanted.and_then(|id| self.index(id)) {
+            self.wanted = None;
+            self.go_to(index, -ABOVE);
         } else if self.to_newest || sent {
             self.to_newest = !has_newest;
             self.list.scroll_to_end();
@@ -382,6 +396,7 @@ impl TimelineView {
 
     pub(crate) fn go_to_newest(&mut self, cx: &mut Context<Self>) {
         self.linked = None;
+        self.wanted = None;
         // also before the first messages are here, which may be old ones
         let is_opening = self.start.is_some();
         if is_opening {
@@ -394,6 +409,35 @@ impl TimelineView {
             }
         }
         self.list.scroll_to_end();
+        self.has_moved = true;
+        cx.notify();
+    }
+
+    /// To the first message since then, or for `None` to the very first one.
+    pub(crate) fn jump_to(&self, time: Option<i64>, cx: &mut Context<Self>) {
+        let (core, account, target) = (core(cx), self.account, self.target.clone());
+        cx.spawn(async move |this, cx| {
+            let found = core.message_at(account, &target, time).await;
+            let _ = this.update(cx, |this, cx| match found {
+                Ok(Some(id)) => this.go_to_message(id, cx),
+                Ok(None) => {}
+                Err(e) => Accounts::notify(&e, cx),
+            });
+        })
+        .detach();
+    }
+
+    fn go_to_message(&mut self, id: u64, cx: &mut Context<Self>) {
+        self.linked = Some(id);
+        self.to_newest = false;
+        match (self.index(id), &self.timeline) {
+            (Some(index), _) => self.go_to(index, -ABOVE),
+            (None, Some(timeline)) => {
+                self.wanted = Some(id);
+                timeline.go_to(id);
+            }
+            (None, None) => {}
+        }
         self.has_moved = true;
         cx.notify();
     }
@@ -454,14 +498,44 @@ impl TimelineView {
     }
 
     pub(crate) fn allowed(&self, message_id: u64) -> Allowed {
-        let none = Allowed {
-            edit: false,
-            delete: false,
-            readers: false,
-            versions: false,
-        };
         let timeline = self.timeline.as_ref();
-        timeline.map_or(none, |timeline| timeline.allowed(message_id))
+        timeline.map_or(Allowed::default(), |timeline| timeline.allowed(message_id))
+    }
+
+    pub(crate) fn move_options(&self, message_id: u64) -> Option<MoveOptions> {
+        self.timeline.as_ref()?.move_options(message_id)
+    }
+
+    /// Puts a message, or what is selected of it, into the text field.
+    pub(crate) fn quote(&self, id: u64, selection: Option<String>, cx: &mut Context<Self>) {
+        let (core, account) = (core(cx), self.account);
+        cx.spawn(async move |this, cx| {
+            let quote = core.quote(account, id, selection).await;
+            let _ = this.update(cx, |_, cx| match quote {
+                Ok(text) => cx.emit(TimelineEvent::Write(text)),
+                Err(e) => Accounts::notify(&e, cx),
+            });
+        })
+        .detach();
+    }
+
+    /// Remembers whether a message has more than there is room for.
+    pub(crate) fn measured(&mut self, id: u64, is_tall: bool, cx: &mut Context<Self>) {
+        let has_changed = match is_tall {
+            true => self.tall.insert(id),
+            false => self.tall.remove(&id),
+        };
+        if has_changed {
+            self.redraw(id, cx);
+        }
+    }
+
+    /// Its height changes.
+    pub(crate) fn redraw(&mut self, id: u64, cx: &mut Context<Self>) {
+        if let Some(index) = self.index(id) {
+            self.list.remeasure_items(index..index + 1);
+        }
+        cx.notify();
     }
 
     /// Does something on the server and says when that fails.
@@ -774,16 +848,7 @@ impl TimelineView {
                     .py_2()
                     .gap_3()
                     .child(line())
-                    .child(
-                        div()
-                            .px_3()
-                            .rounded_full()
-                            .border_1()
-                            .border_color(theme.border)
-                            .text_size(px(13.))
-                            .font_weight(FontWeight::BOLD)
-                            .child(day),
-                    )
+                    .child(self.day_button(*timestamp, day, cx))
                     .child(line())
                     .into_any_element()
             }
@@ -804,6 +869,43 @@ impl TimelineView {
             Row::Message(row) => self.message(row, window, cx),
             Row::Outbox(row) => self.unsent(row, cx),
         }
+    }
+
+    /// Leads to other days.
+    fn day_button(
+        &self,
+        timestamp: i64,
+        day: String,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let this = cx.entity();
+        Button::new(("jump", timestamp as u64))
+            .outline()
+            .small()
+            .rounded(ButtonRounded::Size(px(14.)))
+            .label(day)
+            .tooltip("Jump to another day")
+            .dropdown_menu_with_anchor(Anchor::TopCenter, move |menu, _, _| {
+                let item = |label: &'static str, days: Option<i64>| {
+                    let this = this.clone();
+                    PopupMenuItem::new(label).on_click(move |_, _, cx| {
+                        let time = days.map(|days| now() - days * 86_400);
+                        this.update(cx, |this, cx| this.jump_to(time, cx));
+                    })
+                };
+                let (newest, other) = (this.clone(), this.clone());
+                menu.item(PopupMenuItem::new("Most recent").on_click(move |_, _, cx| {
+                    newest.update(cx, |this, cx| this.go_to_newest(cx));
+                }))
+                .item(item("Last week", Some(7)))
+                .item(item("Last month", Some(30)))
+                .item(item("The very beginning", None))
+                .separator()
+                .item(
+                    PopupMenuItem::new("Choose a day…")
+                        .on_click(move |_, window, cx| ChooseDay::show(other.clone(), window, cx)),
+                )
+            })
     }
 
     fn header(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
@@ -929,6 +1031,12 @@ pub(crate) fn open_link<V: EventEmitter<E>, E: 'static>(
         });
     })
     .detach();
+}
+
+/// Seconds since 1970.
+fn now() -> i64 {
+    let now = std::time::UNIX_EPOCH.elapsed();
+    now.map_or(0, |now| now.as_secs() as i64)
 }
 
 /// Loads only when the person asks.

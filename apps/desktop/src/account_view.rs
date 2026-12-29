@@ -378,7 +378,7 @@ impl AccountView {
                     .update(cx, |sidebar, cx| sidebar.show_open(target, cx));
             }
             TimelineEvent::Moved(_) => {}
-            TimelineEvent::Discarded(text) => {
+            TimelineEvent::Write(text) => {
                 if let Some(parts) = &self.parts {
                     parts
                         .composer

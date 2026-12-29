@@ -9,7 +9,7 @@ use gpui_kit::{
 };
 use zoolip_core::{
     Result,
-    content::local_time,
+    content::{Block, local_time},
     vm::{PersonRow, VersionRow},
 };
 
@@ -29,6 +29,8 @@ enum Details {
     Loading,
     Readers(Vec<PersonRow>),
     Versions(Vec<VersionRow>),
+    /// Markdown.
+    Source(String),
 }
 
 pub(crate) struct MessageDetails {
@@ -55,6 +57,12 @@ impl MessageDetails {
             Ok(Details::Versions(versions))
         };
         Self::show(account, "Edit history", load, open, window, cx);
+    }
+
+    pub fn source(account: i64, id: u64, open: Open, window: &mut Window, cx: &mut App) {
+        let core = core(cx);
+        let load = async move { Ok(Details::Source(core.message_source(account, id).await?)) };
+        Self::show(account, "Source", load, open, window, cx);
     }
 
     fn show(
@@ -201,6 +209,13 @@ impl Render for MessageDetails {
             Details::Versions(rows) => {
                 let rows = rows.iter().enumerate();
                 rows.map(|(i, row)| self.version(i, row, cx)).collect()
+            }
+            Details::Source(text) => {
+                let text = [Block::UnknownBlock(text.clone())];
+                let ignore = std::rc::Rc::new(|_, _: &mut Window, _: &mut App| {});
+                let text = message_content("source", &text, None, &self.open_spoilers, ignore, cx);
+                let font = cx.theme().mono_font_family.clone();
+                vec![text.font_family(font).into_any_element()]
             }
         };
         v_flex()

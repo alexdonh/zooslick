@@ -3,6 +3,7 @@
 use std::rc::Rc;
 
 use gpui_kit::{
+    base::{ElementExt, TextSelection},
     component::{
         ActiveTheme, Disableable, Sizable, WindowExt,
         button::{Button, ButtonVariants},
@@ -18,7 +19,7 @@ use gpui_kit::{
 };
 use zoolip_core::{
     content::{Block, Inline, local_clock, local_time, plain_text},
-    vm::{CompletionKind, MessageRow, OutboxRow, OutboxState, ReactionRow},
+    vm::{CompletionKind, MessageRow, OutboxRow, OutboxState, ReactionRow, Row},
 };
 
 use crate::{
@@ -31,6 +32,7 @@ use crate::{
     key,
     message_card::day_and_time,
     message_details::MessageDetails,
+    message_dialogs::{Forward, Move, Report},
     people::{ShowPerson, status_image},
     settings::Density,
     theme,
@@ -42,7 +44,7 @@ impl TimelineView {
     pub(crate) fn message(
         &self,
         row: &MessageRow,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let id = row.id;
@@ -70,7 +72,8 @@ impl TimelineView {
         } else if let Some(editing) = editing {
             editor(editing, cx)
         } else {
-            self.content(row, cx)
+            let content = self.content(row, cx);
+            self.shortened(row, content, window, cx)
         };
 
         let highlight = if row.mentions_us {
@@ -214,6 +217,89 @@ impl TimelineView {
         })
     }
 
+    /// Shows only a part of what is too tall, or what the person collapsed.
+    fn shortened(
+        &self,
+        row: &MessageRow,
+        content: Div,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> Div {
+        let (id, is_collapsed) = (row.id, row.collapsed);
+        let room = window.viewport_size().height * 0.65;
+        let this = cx.entity();
+        let measure = move |bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App| {
+            let is_tall = bounds.size.height > room;
+            if this.read(cx).tall.contains(&id) != is_tall {
+                let this = this.clone();
+                // while drawing, it could not ask to be drawn again
+                window.defer(cx, move |_, cx| {
+                    this.update(cx, |this, cx| this.measured(id, is_tall, cx));
+                });
+            }
+        };
+        let (is_tall, is_expanded) = (self.tall.contains(&id), self.expanded.contains(&id));
+        let content = content
+            .relative()
+            .child(canvas(measure, |_, _, _, _| {}).absolute().inset_0());
+        let limit = match (is_collapsed, is_expanded) {
+            (true, _) => Some(Density::of(cx).text().1),
+            (false, false) => Some(room),
+            (false, true) => None,
+        };
+        let turn = cx.listener(move |this, _, _, cx| {
+            if is_collapsed {
+                return this.collapse(id, false, cx);
+            }
+            if !this.expanded.remove(&id) {
+                this.expanded.insert(id);
+            }
+            this.redraw(id, cx);
+        });
+        v_flex()
+            .w_full()
+            .items_start()
+            .child(
+                div()
+                    .w_full()
+                    .when_some(limit, |div, limit| div.max_h(limit).overflow_hidden())
+                    .child(content),
+            )
+            .when(is_collapsed || is_tall, |content| {
+                content.child(
+                    Button::new(("show-more", id))
+                        .link()
+                        .small()
+                        .label(match is_expanded && !is_collapsed {
+                            true => "Show less",
+                            false => "Show more",
+                        })
+                        .on_click(turn),
+                )
+            })
+    }
+
+    fn collapse(&self, id: u64, collapse: bool, cx: &mut App) {
+        self.perform(
+            async move |core, account| core.collapse_message(account, id, collapse).await,
+            cx,
+        );
+    }
+
+    fn hide_previews(&self, id: u64, hide: bool, cx: &mut App) {
+        self.perform(
+            async move |core, account| core.hide_previews(account, id, hide).await,
+            cx,
+        );
+    }
+
+    fn row_of(&self, id: u64) -> Option<&MessageRow> {
+        match self.rows.get(self.index(id)?) {
+            Some(Row::Message(row)) => Some(row),
+            _ => None,
+        }
+    }
+
     fn reactions(&self, row: &MessageRow, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
         let pill = |(i, reaction): (usize, &ReactionRow)| {
@@ -321,6 +407,8 @@ impl TimelineView {
             })
             .child(star)
             .child(self.menu_button(id, cx))
+            // for "Quote selection"
+            .keep_text_selection("keep-selection")
     }
 
     fn picker_button(&self, id: u64, cx: &Context<Self>) -> Popover {
@@ -374,7 +462,20 @@ impl TimelineView {
             .tooltip("More");
         button
             .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, window, cx| {
-                let allowed = this.read(cx).allowed(id);
+                let selected = TextSelection::selected_text(window, cx);
+                let view = this.read(cx);
+                let allowed = view.allowed(id);
+                let Some(row) = view.row_of(id) else {
+                    return menu;
+                };
+                let text = plain_text(&row.content);
+                let (is_collapsed, hides_previews) = (row.collapsed, row.hides_previews);
+                let selection = is_part(&selected, &text).then_some(selected);
+                let [quote, forward] = match &selection {
+                    Some(_) => ["Quote selection", "Forward selection…"],
+                    None => ["Quote", "Forward…"],
+                };
+                let preview = selection.clone().unwrap_or(text);
                 type Act = fn(&mut TimelineView, u64, &mut Window, &mut Context<TimelineView>);
                 let item = |label: &'static str, act: Act| {
                     let this = this.clone();
@@ -386,16 +487,81 @@ impl TimelineView {
                         });
                     })
                 };
+                let with_selection = {
+                    let this = this.clone();
+                    move |label: &'static str,
+                          act: fn(
+                        &mut TimelineView,
+                        u64,
+                        Option<String>,
+                        String,
+                        &mut Window,
+                        &mut Context<TimelineView>,
+                    )| {
+                        let (this, selection, preview) =
+                            (this.clone(), selection.clone(), preview.clone());
+                        PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                            let (selection, preview) = (selection.clone(), preview.clone());
+                            this.update(cx, |this, cx| {
+                                this.menu = None;
+                                act(this, id, selection, preview, window, cx);
+                            });
+                        })
+                    }
+                };
                 menu.when(allowed.edit, |menu| {
                     menu.item(item("Edit message", |this, id, window, cx| {
                         this.edit(id, window, cx);
                     }))
                 })
+                .item(with_selection(quote, |this, id, selection, _, _, cx| {
+                    this.quote(id, selection, cx);
+                }))
+                .item(with_selection(
+                    forward,
+                    |this, id, selection, preview, window, cx| {
+                        let open = this.opener(cx);
+                        Forward::show(this.account, id, selection, preview, open, window, cx);
+                    },
+                ))
+                .when(allowed.relocate, |menu| {
+                    menu.item(item("Move to…", |this, id, window, cx| {
+                        if let Some(options) = this.move_options(id) {
+                            Move::show(this.account, id, options, window, cx);
+                        }
+                    }))
+                })
+                .separator()
                 .item(item("Copy text", |this, id, _, cx| this.copy_text(id, cx)))
                 .item(item("Copy link", |this, id, _, cx| this.copy_link(id, cx)))
-                .item(item("Mark unread from here", |this, id, _, cx| {
-                    this.mark_unread_from(id, cx);
+                .item(item("View source…", |this, id, window, cx| {
+                    MessageDetails::source(this.account, id, this.opener(cx), window, cx);
                 }))
+                .when(allowed.mark_unread, |menu| {
+                    menu.item(item("Mark unread from here", |this, id, _, cx| {
+                        this.mark_unread_from(id, cx);
+                    }))
+                })
+                .when(allowed.collapse, |menu| {
+                    menu.item(match is_collapsed {
+                        true => item("Show in full", |this, id, _, cx| {
+                            this.collapse(id, false, cx);
+                        }),
+                        false => item("Collapse", |this, id, _, cx| {
+                            this.collapse(id, true, cx);
+                        }),
+                    })
+                })
+                .when(allowed.previews, |menu| {
+                    menu.item(match hides_previews {
+                        true => item("Show link previews", |this, id, _, cx| {
+                            this.hide_previews(id, false, cx);
+                        }),
+                        false => item("Hide link previews", |this, id, _, cx| {
+                            this.hide_previews(id, true, cx);
+                        }),
+                    })
+                })
                 .when(allowed.readers, |menu| {
                     menu.item(item("Read by…", |this, id, window, cx| {
                         MessageDetails::readers(this.account, id, this.opener(cx), window, cx);
@@ -417,6 +583,12 @@ impl TimelineView {
                             });
                         })
                     }
+                })
+                .when(allowed.report, |menu| {
+                    menu.separator()
+                        .item(item("Report…", |this, id, window, cx| {
+                            Report::show(this.account, id, window, cx);
+                        }))
                 })
                 .when(allowed.delete, |menu| {
                     let delete = item("Delete message…", |this, id, window, cx| {
@@ -461,7 +633,7 @@ impl TimelineView {
             };
             let discard = cx.listener(move |_, _: &ClickEvent, _, cx| {
                 match core(cx).discard_message(account, id) {
-                    Ok(Some(text)) => cx.emit(TimelineEvent::Discarded(text)),
+                    Ok(Some(text)) => cx.emit(TimelineEvent::Write(text)),
                     // sent or gone meanwhile
                     Ok(None) => {}
                     Err(e) => Accounts::notify(&e, cx),
@@ -527,6 +699,14 @@ impl TimelineView {
             )
             .into_any_element()
     }
+}
+
+/// Whether something is selected, and only in this message. Lines break at other places in a
+/// selection.
+fn is_part(selected: &str, text: &str) -> bool {
+    let [selected, text] = [selected, text]
+        .map(|text| -> String { text.chars().filter(|c| !c.is_whitespace()).collect() });
+    !selected.is_empty() && text.contains(&selected)
 }
 
 actions!(message, [StopEdit]);
@@ -675,4 +855,19 @@ fn label(row: &MessageRow, is_hidden: bool) -> String {
         label += ", unread";
     }
     label
+}
+
+#[cfg(test)]
+mod tests {
+    use std::prelude::v1::test; // not the one of gpui_kit
+
+    use super::*;
+
+    #[test]
+    fn a_selection_belongs_to_one_message() {
+        assert!(is_part("one\n\ntwo", "zero one\ntwo"));
+        assert!(!is_part("", "a"));
+        assert!(!is_part(" ", "a"));
+        assert!(!is_part("two\nthree", "one two"));
+    }
 }
