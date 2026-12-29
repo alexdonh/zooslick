@@ -266,6 +266,14 @@ fn shows_and_hides(cx: &mut TestAppContext) {
     act(cx, window, |window, cx| window.press("escape", cx));
     assert!(!is_there(cx, window, "emoji-picker"));
 
+    act(cx, window, |window, cx| {
+        s.view
+            .update(cx, |view, cx| view.start_edit(1, "text".into(), window, cx));
+    });
+    assert!(is_there(cx, window, "save-edit"));
+    act(cx, window, |window, cx| window.press("escape", cx));
+    assert!(!is_there(cx, window, "save-edit"));
+
     let typing = |cx: &mut TestAppContext, names: &[&str]| {
         let names = names.iter().map(|name| name.to_string()).collect();
         s.typing.try_send(names).unwrap();

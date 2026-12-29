@@ -16,6 +16,7 @@ use zoolip_core::{
 
 use crate::{
     accounts::Accounts,
+    composer::Composer,
     core, log_error,
     sidebar::{Sidebar, SidebarEvent},
     timeline::{TimelineEvent, TimelineView},
@@ -27,8 +28,15 @@ pub struct AccountView {
     id: i64,
     sidebar: Entity<Sidebar>,
     sidebar_width: Pixels,
-    timeline: Option<(Entity<TimelineView>, Subscription)>,
+    /// Of what is open.
+    parts: Option<Parts>,
     _sidebar_events: Subscription,
+}
+
+struct Parts {
+    timeline: Entity<TimelineView>,
+    composer: Entity<Composer>,
+    _events: Subscription,
 }
 
 impl AccountView {
@@ -44,7 +52,7 @@ impl AccountView {
                 _sidebar_events: cx.subscribe_in(&sidebar, window, Self::sidebar_event),
                 sidebar,
                 sidebar_width: px(width.unwrap_or(260.)),
-                timeline: None,
+                parts: None,
             }
         }))
     }
@@ -75,16 +83,23 @@ impl AccountView {
     ) {
         self.sidebar
             .update(cx, |sidebar, cx| sidebar.show_open(&target, cx));
-        let current = self.timeline.as_ref().map(|(view, _)| view.read(cx));
+        let current = self.parts.as_ref().map(|parts| parts.timeline.read(cx));
         let is_open = current.is_some_and(|view| *view.target() == target);
         if is_open && start == TimelineStart::FirstUnread {
             return;
         }
-        match TimelineView::open(self.id, target, start, window, cx) {
-            Ok(view) => {
-                let events = cx.subscribe_in(&view, window, Self::timeline_event);
-                self.timeline = Some((view, events));
-            }
+        let mut open = || {
+            let timeline = TimelineView::open(self.id, target.clone(), start, window, cx)?;
+            let composer = Composer::new(self.id, target.clone(), window, cx)?;
+            composer.focus_handle(cx).focus(window, cx);
+            Ok(Parts {
+                _events: cx.subscribe_in(&timeline, window, Self::timeline_event),
+                timeline,
+                composer,
+            })
+        };
+        match open() {
+            Ok(parts) => self.parts = Some(parts),
             Err(e) => Accounts::notify(&e, cx),
         }
         cx.notify();
@@ -101,6 +116,13 @@ impl AccountView {
             TimelineEvent::Moved(target) => self
                 .sidebar
                 .update(cx, |sidebar, cx| sidebar.show_open(target, cx)),
+            TimelineEvent::Discarded(text) => {
+                if let Some(parts) = &self.parts {
+                    parts
+                        .composer
+                        .update(cx, |composer, cx| composer.restore(text, window, cx));
+                }
+            }
             TimelineEvent::Open(target, start) => self.open(target.clone(), *start, window, cx),
         }
     }
@@ -108,8 +130,12 @@ impl AccountView {
 
 impl Render for AccountView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let content = match &self.timeline {
-            Some((view, _)) => view.clone().into_any_element(),
+        let content = match &self.parts {
+            Some(parts) => v_flex()
+                .size_full()
+                .child(div().flex_1().min_h_0().child(parts.timeline.clone()))
+                .child(parts.composer.clone())
+                .into_any_element(),
             None => v_flex()
                 .size_full()
                 .items_center()

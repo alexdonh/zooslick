@@ -2,6 +2,7 @@
 
 mod account_view;
 pub mod accounts;
+pub mod composer;
 pub mod content;
 mod emoji_picker;
 pub mod gallery;
@@ -162,6 +163,7 @@ pub fn init(core: Arc<Core>, cx: &mut App) {
     cx.set_global(GlobalAccounts(accounts));
     sidebar::init(cx);
     timeline::init(cx);
+    composer::init(cx);
     init_menus(cx);
 }
 

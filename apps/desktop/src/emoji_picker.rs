@@ -52,6 +52,14 @@ impl EmojiPicker {
         this
     }
 
+    /// After the popover took the focus for itself.
+    pub(crate) fn focus_later(picker: &Entity<Self>, window: &mut Window, cx: &mut App) {
+        let focus = picker.focus_handle(cx);
+        window.defer(cx, move |window, cx| {
+            window.defer(cx, move |window, cx| window.focus(&focus, cx));
+        });
+    }
+
     fn search(&mut self, cx: &mut Context<Self>) {
         let query = self.input.read(cx).value();
         self.found = core(cx)

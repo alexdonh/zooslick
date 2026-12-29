@@ -29,7 +29,7 @@ use crate::{
     icons::IconName,
     image_loader::Picture,
     theme,
-    timeline::{Editing, TimelineView},
+    timeline::{Editing, TimelineEvent, TimelineView},
 };
 
 const AVATAR: Pixels = px(36.);
@@ -362,11 +362,12 @@ impl TimelineView {
                     Accounts::notify(&e, cx);
                 }
             };
-            let discard = move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
-                if let Err(e) = core(cx).discard_message(account, id) {
-                    Accounts::notify(&e, cx);
+            let discard = cx.listener(move |_, _: &ClickEvent, _, cx| {
+                match core(cx).discard_message(account, id) {
+                    Ok(text) => cx.emit(TimelineEvent::Discarded(text.unwrap_or_default())),
+                    Err(e) => Accounts::notify(&e, cx),
                 }
-            };
+            });
             v_flex()
                 .gap_1()
                 .child(div().text_color(theme.danger).child(problem))
@@ -382,7 +383,7 @@ impl TimelineView {
                         .child(
                             Button::new(("discard", id as u64))
                                 .small()
-                                .label("Delete")
+                                .label("Edit")
                                 .on_click(discard),
                         ),
                 )

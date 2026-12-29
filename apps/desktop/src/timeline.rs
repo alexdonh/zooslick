@@ -58,6 +58,8 @@ pub(crate) fn init(cx: &mut App) {
 pub enum TimelineEvent {
     /// The whole topic has another name or channel now.
     Moved(TimelineTarget),
+    /// The text of a message that was not sent, to write it again.
+    Discarded(String),
     /// A link leads there.
     Open(TimelineTarget, TimelineStart),
 }
@@ -438,11 +440,7 @@ impl TimelineView {
             window.focus(&this.focus, cx);
             cx.notify();
         });
-        // after the popover took the focus for itself
-        let focus = view.focus_handle(cx);
-        cx.defer_in(window, move |_, window, cx| {
-            window.defer(cx, move |window, cx| window.focus(&focus, cx));
-        });
+        EmojiPicker::focus_later(&view, window, cx);
         self.picker = Some(Picker {
             message_id,
             view,

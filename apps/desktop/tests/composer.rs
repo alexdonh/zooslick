@@ -1,0 +1,256 @@
+mod common;
+
+use std::prelude::v1::test; // not the one of gpui_kit
+use std::{sync::Arc, time::Duration};
+
+use common::{act, has, is_live, open, start, wait};
+use gpui_kit::{test::TestWindowExt, *};
+use zoolip_core::{
+    Core,
+    content::plain_text,
+    vm::{self, MessageRow, Row, TimelineStart, TimelineTarget},
+};
+use zoolip_desktop::composer::Composer;
+
+/// One pixel.
+const PNG: &[u8] = &[
+    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0x0D, 0x49, 0x48, 0x44, 0x52, 0, 0, 0,
+    1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 0x1F, 0x15, 0xC4, 0x89, 0, 0, 0, 0x0D, 0x49, 0x44, 0x41, 0x54,
+    0x78, 0x9C, 0x63, 0xF8, 0xCF, 0xC0, 0xF0, 0x1F, 0, 5, 0, 1, 0xFF, 0x89, 0x99, 0x3D, 0x1D, 0, 0,
+    0, 0, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+];
+
+struct Host(Entity<Composer>);
+
+impl Render for Host {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let place = div().size_full().flex().flex_col().justify_end();
+        place.child(self.0.clone())
+    }
+}
+
+fn open_composer(
+    cx: &mut TestAppContext,
+    account: i64,
+    target: TimelineTarget,
+) -> (AnyWindowHandle, Entity<Composer>) {
+    let mut composer = None;
+    let (window, _) = open(cx, |window, cx| {
+        let view = Composer::new(account, target, window, cx).unwrap();
+        view.focus_handle(cx).focus(window, cx);
+        composer = Some(view.clone());
+        Host(view)
+    });
+    act(cx, window, |_, _| {});
+    (window, composer.unwrap())
+}
+
+/// Bob and Alice, connected.
+fn sign_in(core: &Arc<Core>) -> [zoolip_core::Account; 2] {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    ["alice", "bob"].map(|name| {
+        let name = format!("{name}@zoolip.test");
+        let login = core.login_password(common::SERVER.into(), name, common::PASSWORD.into());
+        let account = runtime.block_on(login).unwrap();
+        core.connect(account.id).unwrap();
+        account
+    })
+}
+
+fn value(cx: &mut TestAppContext, view: &Entity<Composer>) -> String {
+    cx.read(|cx| view.read(cx).text(cx).to_string())
+}
+
+fn input(cx: &mut TestAppContext, window: AnyWindowHandle, text: &str) {
+    act(cx, window, |window, cx| window.input(text, cx));
+}
+
+fn press(cx: &mut TestAppContext, window: AnyWindowHandle, key: &str) {
+    act(cx, window, |window, cx| window.press(key, cx));
+}
+
+/// Alice writes, Bob reads.
+#[gpui_kit::test]
+fn live_writing(cx: &mut TestAppContext) {
+    if !is_live() {
+        return;
+    }
+    let core = start(cx);
+    let [alice, bob] = sign_in(&core);
+    let to = |user_id| TimelineTarget::Dm {
+        user_ids: vec![user_id],
+    };
+    let bobs = core
+        .timeline(bob.id, to(alice.user_id), TimelineStart::Newest)
+        .unwrap();
+    let (window, view) = open_composer(cx, alice.id, to(bob.user_id));
+    wait(cx, window, "connection", |window, _| {
+        window.find("composer").label().is_some() && window.try_find("composer-problem").is_none()
+    });
+
+    // the names come with the connection
+    wait(cx, window, "completions", |window, cx| {
+        window.press("secondary-a", cx);
+        window.press("backspace", cx);
+        window.input("hi @car", cx);
+        window.render_frame(cx);
+        window.try_find("completions").is_some()
+    });
+    press(cx, window, "escape");
+    assert!(!act(cx, window, has("completions")));
+    input(cx, window, "o");
+    assert!(!act(cx, window, has("completions")), "stays closed");
+    press(cx, window, "backspace");
+    press(cx, window, "backspace");
+    press(cx, window, "backspace");
+    press(cx, window, "backspace");
+    press(cx, window, "backspace");
+    input(cx, window, "@car");
+    press(cx, window, "enter");
+    let text = value(cx, &view);
+    assert!(text.starts_with("hi @**Carol"), "{text}");
+    // the second one, with the arrow keys, and Tab
+    wait(cx, window, "emoji", |_, _| {
+        !core.find_emoji(alice.id, "thumb", 5).unwrap().is_empty()
+    });
+    input(cx, window, ":thumb");
+    assert!(act(cx, window, has("completions")));
+    press(cx, window, "down");
+    press(cx, window, "tab");
+    let text = value(cx, &view);
+    assert!(text.contains(":+1:"), "{text}");
+    input(cx, window, "#gener");
+    press(cx, window, "enter");
+    let text = value(cx, &view);
+    assert!(text.contains("#**general"), "{text}");
+
+    // a line, then send
+    press(cx, window, "shift-enter");
+    let mark = format!("{:?}", std::time::SystemTime::now());
+    input(cx, window, &mark);
+    let file = std::env::temp_dir().join(format!("zoolip-{}.txt", std::process::id()));
+    std::fs::write(&file, "hello").unwrap();
+    let paths = ExternalPaths(vec![file.clone()].into());
+    let position = act(cx, window, |window, _| {
+        window.find("composer-box").bounds().center()
+    });
+    for event in [
+        FileDropEvent::Entered { position, paths },
+        FileDropEvent::Pending { position },
+        FileDropEvent::Submit { position },
+    ] {
+        act(cx, window, |window, cx| {
+            window.dispatch_event(PlatformInput::FileDrop(event), cx);
+        });
+    }
+    // one more, pasted
+    act(cx, window, |window, cx| {
+        let image = Image::from_bytes(ImageFormat::Png, PNG.to_vec());
+        cx.write_to_clipboard(ClipboardItem::new_image(&image));
+        window.press("secondary-v", cx);
+    });
+    let mut attachments = 0;
+    wait(cx, window, "uploads", |window, _| {
+        let all = window.within("composer").elements();
+        let labels = all.iter().filter_map(|e| e.label().map(str::to_owned));
+        let labels = labels.collect::<Vec<_>>();
+        attachments = labels.iter().filter(|l| l.starts_with("Remove ")).count();
+        attachments == 2 && !labels.iter().any(|l| l.ends_with('%'))
+    });
+    press(cx, window, "enter");
+    assert_eq!(value(cx, &view), "", "sent");
+
+    let mut rows = vec![];
+    let mut last: Option<MessageRow> = None;
+    wait(cx, window, "message", |_, _| {
+        while let Ok(update) = bobs.updates().try_recv() {
+            vm::apply(&mut rows, update.diffs);
+        }
+        last = rows.iter().rev().find_map(|row| match row {
+            Row::Message(row) if plain_text(&row.content).contains(&mark) => Some(row.clone()),
+            _ => None,
+        });
+        last.is_some()
+    });
+    let last = last.unwrap();
+    let text = plain_text(&last.content);
+    assert!(text.contains("hi @Carol"), "{text}");
+    assert!(text.contains("\n") && text.contains("#general"), "{text}");
+    assert!(
+        text.contains(".txt") && text.contains("image.png"),
+        "{text}"
+    );
+    std::fs::remove_file(&file).unwrap();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    runtime
+        .block_on(core.delete_message(alice.id, last.id))
+        .unwrap();
+}
+
+#[gpui_kit::test]
+fn live_drafts_and_keys(cx: &mut TestAppContext) {
+    if !is_live() {
+        return;
+    }
+    let core = start(cx);
+    let [alice, bob] = sign_in(&core);
+    let to_bob = TimelineTarget::Dm {
+        user_ids: vec![bob.user_id],
+    };
+    let (window, view) = open_composer(cx, alice.id, to_bob.clone());
+
+    // as the user's input method types "xin đỗ": an invisible space, then the word again
+    for text in ["x", "i", "n", " ", "d", "d", "\u{202F}"] {
+        input(cx, window, text);
+    }
+    for _ in 0..3 {
+        press(cx, window, "backspace");
+    }
+    input(cx, window, "đ");
+    input(cx, window, "ỗ");
+    assert_eq!(value(cx, &view), "xin đỗ");
+    press(cx, window, "secondary-z");
+    assert_eq!(value(cx, &view), "xin ");
+    input(cx, window, "lại");
+    press(cx, window, "secondary-z");
+    assert_eq!(value(cx, &view), "xin ", "also after an undo");
+    press(cx, window, "secondary-z");
+    assert_eq!(value(cx, &view), "");
+    press(cx, window, "secondary-shift-z");
+    assert_eq!(value(cx, &view), "xin ");
+    input(cx, window, "a");
+    cx.executor().advance_clock(Duration::from_secs(1));
+    input(cx, window, "b");
+    press(cx, window, "secondary-z");
+    assert_eq!(value(cx, &view), "xin a", "a pause ends the step");
+
+    press(cx, window, "secondary-a");
+    press(cx, window, "secondary-b");
+    assert_eq!(value(cx, &view), "**xin a**");
+    press(cx, window, "secondary-b");
+    assert_eq!(value(cx, &view), "xin a");
+    press(cx, window, "right");
+    press(cx, window, "shift-enter");
+    input(cx, window, "two");
+    assert_eq!(value(cx, &view), "xin a\ntwo");
+
+    // the draft comes back, with the keys the other way round
+    let _ = window.update(cx, |_, window, _| window.remove_window());
+    drop(view);
+    cx.run_until_parked();
+    core.set_setting("enter_sends", "false").unwrap();
+    let (window, view) = open_composer(cx, alice.id, to_bob);
+    assert_eq!(value(cx, &view), "xin a\ntwo");
+    press(cx, window, "enter");
+    assert_eq!(value(cx, &view), "xin a\ntwo\n");
+    act(cx, window, |window, cx| {
+        view.update(cx, |view, cx| view.restore("again", window, cx));
+    });
+    assert_eq!(value(cx, &view), "xin a\ntwo\n\n\nagain");
+    press(cx, window, "secondary-a");
+    input(cx, window, "x");
+    // it goes to the bin, not to Bob
+    press(cx, window, "backspace");
+    press(cx, window, "secondary-enter");
+    assert_eq!(value(cx, &view), "", "nothing to send, and no new line");
+}
