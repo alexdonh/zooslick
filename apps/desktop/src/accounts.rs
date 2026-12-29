@@ -34,6 +34,15 @@ impl Accounts {
         cx.global::<GlobalAccounts>().0.clone()
     }
 
+    /// Tells the person what did not work.
+    pub fn notify(error: &zoolip_core::Error, cx: &mut App) {
+        let text = error.message().into();
+        Self::global(cx).update(cx, |accounts, cx| {
+            accounts.notice = Some(text);
+            cx.notify();
+        });
+    }
+
     pub fn new(cx: &mut Context<Self>) -> Self {
         let core = core(cx);
         let active = core.setting(ACTIVE).ok().flatten();

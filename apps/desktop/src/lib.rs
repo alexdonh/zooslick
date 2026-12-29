@@ -3,16 +3,19 @@
 mod account_view;
 pub mod accounts;
 pub mod content;
+mod emoji_picker;
 pub mod gallery;
 mod icons;
 pub mod image_loader;
 mod keys;
 pub mod lightbox;
 pub mod login;
+mod message_row;
 mod rail;
 pub mod sidebar;
 mod single_instance;
 pub mod theme;
+pub mod timeline;
 mod window_bounds;
 pub mod workspace;
 
@@ -158,6 +161,7 @@ pub fn init(core: Arc<Core>, cx: &mut App) {
     let accounts = cx.new(Accounts::new);
     cx.set_global(GlobalAccounts(accounts));
     sidebar::init(cx);
+    timeline::init(cx);
     init_menus(cx);
 }
 

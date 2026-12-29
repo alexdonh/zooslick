@@ -86,9 +86,9 @@ impl Core {
     }
 
     /// The best first. Without a query, the popular ones come first.
-    pub fn find_emoji(&self, account_id: i64, query: &str) -> Result<Vec<Completion>> {
+    pub fn find_emoji(&self, account_id: i64, query: &str, limit: u32) -> Result<Vec<Completion>> {
         self.read_live(account_id, |live| match &live.store {
-            Some(store) => find_emoji(store, live.realm(), &live.emoji, query),
+            Some(store) => find_emoji(store, live.realm(), &live.emoji, query, limit as usize),
             None => vec![],
         })
     }
@@ -421,7 +421,7 @@ mod tests {
         assert_eq!(sent.allowed(id), allowed);
         assert!(!received.allowed(id).edit);
         let start = std::time::Instant::now();
-        while core.find_emoji(bob.id, "tada").unwrap().is_empty() {
+        while core.find_emoji(bob.id, "tada", 1).unwrap().is_empty() {
             assert!(start.elapsed().as_secs() < 20, "no emoji");
             std::thread::sleep(std::time::Duration::from_millis(10));
         }

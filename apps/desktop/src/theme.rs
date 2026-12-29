@@ -40,10 +40,21 @@ pub fn badge() -> Hsla {
     rgb(0xE01E5A).into()
 }
 
-/// Behind messages and words that mention the person.
+/// Behind words that ask for attention.
 pub fn mention(cx: &App) -> Hsla {
     let dark = Theme::global(cx).mode.is_dark();
     rgb(if dark { 0x4A3F1A } else { 0xFCF4DA }).into()
+}
+
+/// Behind messages that mention the person. Links have to stay readable on it, so the bar at
+/// its side does the calling.
+pub(crate) fn mention_row(is_dark: bool) -> Hsla {
+    rgb(if is_dark { 0x26241D } else { 0xFCF4DA }).into()
+}
+
+/// The bar next to messages that mention the person.
+pub(crate) fn mention_bar() -> Hsla {
+    rgb(0xE8A317).into()
 }
 
 /// Colours in the content of messages: of the text, and behind it where there are two.
@@ -120,6 +131,7 @@ mod tests {
             let others = [
                 (colors.link, page),
                 (colors.link, colors.code_background),
+                (colors.link, mention_row(is_dark)),
                 colors.mention,
                 colors.search_hit,
                 colors.alert_word,

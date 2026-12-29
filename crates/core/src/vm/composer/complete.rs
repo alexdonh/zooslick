@@ -167,7 +167,7 @@ impl Context<'_> {
         let mut rows = match query {
             Query::Mention { name, silent } => self.mentions(&fold(name), silent),
             Query::Channel(name) => self.channels(&fold(name)),
-            Query::Emoji(name) => find_emoji(self.store, self.realm, self.emoji, name),
+            Query::Emoji(name) => find_emoji(self.store, self.realm, self.emoji, name, LIMIT),
             Query::Command(name) => commands(name),
         };
         // but not before a comma or a bracket
@@ -326,6 +326,7 @@ pub(crate) fn find_emoji(
     realm: &Url,
     emoji: &EmojiNames,
     query: &str,
+    limit: usize,
 ) -> Vec<Completion> {
     let adjust = |name: &str| fold(name).replace([' ', '-'], "_");
     let query = adjust(query);
@@ -375,7 +376,7 @@ pub(crate) fn find_emoji(
         }
     }
     found.sort_unstable_by_key(|(key, ..)| *key);
-    let found = found.into_iter().take(LIMIT);
+    let found = found.into_iter().take(limit);
     found
         .map(|((.., name), emoji, url)| Completion {
             insert: format!(":{name}:"),

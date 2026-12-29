@@ -90,7 +90,7 @@ impl Workspace {
             }
             // not connected yet: comes with `Connected`
             if !self.views.contains_key(&id)
-                && let Ok(view) = AccountView::new(id, cx)
+                && let Ok(view) = AccountView::new(id, window, cx)
             {
                 self.views.insert(id, view);
             }

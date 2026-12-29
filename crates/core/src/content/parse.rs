@@ -368,9 +368,15 @@ fn span(node: &Handle) -> Option<Inline> {
 /// `code` is hexadecimal, with `-` between characters.
 pub(crate) fn emoji_from_code(code: &str) -> Option<String> {
     let chars = code.split('-');
-    chars
+    let mut emoji: String = chars
         .map(|c| char::from_u32(u32::from_str_radix(c, 16).ok()?))
-        .collect()
+        .collect::<Option<_>>()?;
+    // Zulip leaves this out; without it, old symbols such as the heart are drawn as text
+    let first = emoji.chars().next()?;
+    if first < '\u{1F000}' && !emoji.contains(['\u{FE0F}', '\u{200D}']) {
+        emoji.insert(first.len_utf8(), '\u{FE0F}');
+    }
+    Some(emoji)
 }
 
 /// The source, which KaTeX puts next to what it drew.
@@ -581,4 +587,17 @@ pub(super) fn unix_seconds(time: &str) -> Option<i64> {
         365 * y + y.div_euclid(4) - y.div_euclid(100) + y.div_euclid(400) + (153 * m + 2) / 5 + day
             - 719_469;
     Some(((day * 24 + hour) * 60 + minute) * 60 + second)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn emoji_from_codes() {
+        let emoji = |code| super::emoji_from_code(code).unwrap();
+        assert_eq!(emoji("1f389"), "🎉");
+        assert_eq!(emoji("2764"), "❤\u{FE0F}");
+        assert_eq!(emoji("0031-20e3"), "1\u{FE0F}\u{20E3}");
+        assert_eq!(emoji("1f1fb-1f1f3"), "🇻🇳");
+        assert_eq!(super::emoji_from_code("x"), None);
+    }
 }
