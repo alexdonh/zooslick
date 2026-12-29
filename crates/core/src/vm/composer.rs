@@ -2,10 +2,12 @@
 //! change; everything else about the message is here.
 
 mod complete;
+mod format;
 mod typing;
 
 use std::{
     collections::HashMap,
+    path::Path,
     sync::{
         Arc, Mutex, MutexGuard, PoisonError, Weak,
         atomic::{AtomicU8, AtomicU64, Ordering},
@@ -20,8 +22,11 @@ use tokio::{
 };
 use zoolip_api::{Client, Error, EventData, TopicsPolicy};
 
-pub use self::complete::{Completion, CompletionKind, Completions};
 use self::{complete::Context, typing::Typed};
+pub use self::{
+    complete::{Completion, CompletionKind, Completions},
+    format::{Edit, Format, toggle_format},
+};
 use super::{TimelineTarget, topic_move};
 use crate::{
     AbortOnDrop, Core, Result,
@@ -67,6 +72,22 @@ pub enum Blocked {
     NoTopics,
 }
 
+impl Blocked {
+    /// For people. `None` if that is plain to see.
+    pub fn message(&self) -> Option<String> {
+        Some(match self {
+            Self::Empty | Self::Uploading => return None,
+            Self::NotConnected => "You are signed out. What you write is kept.".into(),
+            Self::TooLong(1) => "One character too long.".into(),
+            Self::TooLong(over) => format!("{over} characters too long."),
+            Self::UploadFailed => "Remove the file that failed to send this.".into(),
+            Self::NoPermission => "You cannot write here.".into(),
+            Self::NeedsTopic => "Messages in this channel need a topic.".into(),
+            Self::NoTopics => "This channel has no topics. Write in the channel itself.".into(),
+        })
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Attachment {
     pub id: u64,
@@ -96,6 +117,18 @@ pub enum UploadError {
     /// The organization has no space left.
     OverQuota,
     Other(String),
+}
+
+impl UploadError {
+    /// For people.
+    pub fn message(&self) -> String {
+        match self {
+            Self::Disabled => "This organization allows no uploads.".into(),
+            Self::TooLarge { limit_mib } => format!("Larger than {limit_mib} MB."),
+            Self::OverQuota => "The organization has no space left.".into(),
+            Self::Other(reason) => reason.clone(),
+        }
+    }
 }
 
 /// The message being written in one conversation. Dropping it keeps the draft, but ends
@@ -283,6 +316,24 @@ impl Composer {
     /// Uploads a file and adds it to the message.
     // ponytail: the whole file in memory, and nothing to resume a failed one
     pub fn attach(&self, name: &str, data: Vec<u8>) {
+        self.add_file(name, data.len() as u64, move || Ok(data));
+    }
+
+    /// Like [`Composer::attach`], for a file on this device.
+    pub fn attach_file(&self, path: &Path) {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        // what cannot be read says so later
+        let size = std::fs::metadata(path).map_or(0, |file| file.len());
+        let path = path.to_owned();
+        self.add_file(&name, size, move || std::fs::read(path));
+    }
+
+    fn add_file(
+        &self,
+        name: &str,
+        size: u64,
+        read: impl FnOnce() -> std::io::Result<Vec<u8>> + Send + 'static,
+    ) {
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
         let link = self.link.clone();
         self.link.with(|open, live| {
@@ -290,7 +341,7 @@ impl Composer {
             let limit = limit.map(|store| store.realm.limits.max_file_upload_size_mib);
             let state = match (live, limit) {
                 (_, Some(0)) => Err(UploadError::Disabled),
-                (_, Some(limit_mib)) if data.len() as u64 > limit_mib << 20 => {
+                (_, Some(limit_mib)) if size > limit_mib << 20 => {
                     Err(UploadError::TooLarge { limit_mib })
                 }
                 (None, _) => {
@@ -302,7 +353,7 @@ impl Composer {
             let (state, task) = match state {
                 Err(e) => (AttachmentState::Failed(e), None),
                 Ok(client) => {
-                    let work = upload(client, link, id, name.to_owned(), data);
+                    let work = upload(client, link, id, name.to_owned(), read);
                     let task = AbortOnDrop(self.rt.spawn(work));
                     (AttachmentState::Uploading { percent: 0 }, Some(task))
                 }
@@ -337,7 +388,25 @@ impl Drop for Composer {
     }
 }
 
-async fn upload(client: Client, link: Link, id: u64, name: String, data: Vec<u8>) {
+async fn upload(
+    client: Client,
+    link: Link,
+    id: u64,
+    name: String,
+    read: impl FnOnce() -> std::io::Result<Vec<u8>> + Send + 'static,
+) {
+    let data = match tokio::task::spawn_blocking(read).await {
+        Ok(Ok(data)) => data,
+        failed => {
+            tracing::warn!("cannot read a file: {failed:?}");
+            let reason = UploadError::Other("Cannot read this file.".into());
+            link.with(|open, _| {
+                open.set_file(id, AttachmentState::Failed(reason));
+                open.change();
+            });
+            return;
+        }
+    };
     let len = data.len().max(1) as u64;
     let reporter = link.clone();
     let last = AtomicU8::new(0);

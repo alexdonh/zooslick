@@ -329,6 +329,13 @@ fn says_why_it_cannot_send() {
     assert_eq!(blocked(&main), Some(Blocked::NotConnected));
 }
 
+fn failed_or_none(composer: &Composer) -> Option<UploadError> {
+    match state_now(composer).attachments.pop()?.state {
+        AttachmentState::Failed(e) => Some(e),
+        _ => None,
+    }
+}
+
 #[test]
 fn files_have_limits() {
     let core = core();
@@ -361,6 +368,10 @@ fn files_have_limits() {
     }
     composer.remove_attachment(at_first.attachments[0].id);
     assert_eq!(blocked(&composer), None);
+    composer.attach_file(std::path::Path::new("/no/such/file"));
+    while !matches!(failed_or_none(&composer), Some(UploadError::Other(_))) {
+        std::thread::sleep(Duration::from_millis(5));
+    }
     composer.attach("too large", vec![0; (1 << 20) + 1]);
     assert_eq!(failed(&composer), UploadError::TooLarge { limit_mib: 1 });
     live.lock()

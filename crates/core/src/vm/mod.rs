@@ -13,7 +13,7 @@ use url::Url;
 pub use accounts::AccountRow;
 pub use composer::{
     Attachment, AttachmentState, Blocked, Completion, CompletionKind, Completions, Composer,
-    ComposerState, UploadError,
+    ComposerState, Edit, Format, UploadError, toggle_format,
 };
 pub use diff::{ListDiff, apply};
 pub use message::{Opening, Title};
