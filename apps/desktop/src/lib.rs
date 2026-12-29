@@ -10,14 +10,17 @@ mod emoji_picker;
 pub mod gallery;
 mod icons;
 pub mod image_loader;
+mod keymap;
 mod keys;
 pub mod lightbox;
 pub mod login;
 mod message_row;
 mod rail;
+mod shortcuts_window;
 pub mod sidebar;
 mod single_instance;
 mod status;
+mod switcher;
 pub mod theme;
 mod thread_footer;
 mod thread_pane;
@@ -167,11 +170,14 @@ pub fn init(core: Arc<Core>, cx: &mut App) {
     cx.set_global(GlobalCore(core));
     let accounts = cx.new(Accounts::new);
     cx.set_global(GlobalAccounts(accounts));
+    keymap::init(cx);
     sidebar::init(cx);
     timeline::init(cx);
-    thread_pane::init(cx);
+    emoji_picker::init(cx);
+    lightbox::init(cx);
     threads_view::init(cx);
     composer::init(cx);
+    switcher::init(cx);
     init_menus(cx);
 }
 
@@ -251,17 +257,33 @@ fn init_menus(cx: &mut App) {
             MenuItem::os_action("Paste", Paste, OsAction::Paste),
             MenuItem::os_action("Select All", SelectAll, OsAction::SelectAll),
         ]),
+        Menu::new("Go").items([
+            MenuItem::action("Quick Switcher", keymap::QuickSwitcher),
+            MenuItem::separator(),
+            MenuItem::action("Back", keymap::Back),
+            MenuItem::action("Forward", keymap::Forward),
+            MenuItem::separator(),
+            MenuItem::action("Threads", keymap::OpenThreads),
+        ]),
         Menu::new("Window").items([
             MenuItem::action("Minimize", Minimize),
             MenuItem::action("Zoom", Zoom),
             MenuItem::separator(),
             MenuItem::action("Close Window", CloseWindow),
         ]),
+        Menu::new("Help").items([MenuItem::action(
+            "Keyboard Shortcuts",
+            keymap::ShowShortcuts,
+        )]),
     ]);
 }
 
 /// `secondary` is Cmd on macOS and Ctrl elsewhere.
 pub(crate) fn key(keys: &str, action: impl Action, context: Option<&str>, cx: &App) -> KeyBinding {
+    binding(keys, Box::new(action), context, cx)
+}
+
+fn binding(keys: &str, action: Box<dyn Action>, context: Option<&str>, cx: &App) -> KeyBinding {
     let context = context.map(|c| KeyBindingContextPredicate::parse(c).expect("valid").into());
-    KeyBinding::load(keys, Box::new(action), context, false, None, cx).expect("valid keys")
+    KeyBinding::load(keys, action, context, false, None, cx).expect("valid keys")
 }

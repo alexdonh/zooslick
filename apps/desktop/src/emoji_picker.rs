@@ -16,7 +16,7 @@ use gpui_kit::{
 use zoolip_core::vm::{Completion, CompletionKind, EmojiCategory, EmojiSection};
 
 use crate::{
-    accounts::Accounts, add_emoji::AddEmoji, core, icons::IconName, image_loader::Picture,
+    accounts::Accounts, add_emoji::AddEmoji, core, icons::IconName, image_loader::Picture, key,
 };
 
 const COLUMNS: usize = 9;
@@ -27,7 +27,7 @@ const LINES: f32 = 7.;
 pub enum PickerEvent {
     /// The name of the chosen emoji.
     Picked(String),
-    /// Something else opens in its place.
+    /// Nothing was picked.
     Close,
 }
 
@@ -51,6 +51,13 @@ pub struct EmojiPicker {
 }
 
 impl EventEmitter<PickerEvent> for EmojiPicker {}
+
+actions!(emoji_picker, [Close]);
+
+/// Comes after the keys of the thread, or that would close instead.
+pub(crate) fn init(cx: &mut App) {
+    cx.bind_keys([key("escape", Close, Some("EmojiPicker > Input"), cx)]);
+}
 
 /// Calls `update` whenever there may be other emoji than before.
 pub(crate) fn watch_emoji<V: 'static>(
@@ -489,6 +496,8 @@ impl Render for EmojiPicker {
             .test_support()
             .role(Role::Dialog)
             .aria_label("Emoji")
+            .key_context("EmojiPicker")
+            .on_action(cx.listener(|_, _: &Close, _, cx| cx.emit(PickerEvent::Close)))
             .capture_key_down(cx.listener(Self::key_down))
             .w(CELL * COLUMNS as f32)
             .gap_2()

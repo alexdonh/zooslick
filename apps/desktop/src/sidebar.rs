@@ -95,6 +95,11 @@ impl Sidebar {
         cx.notify();
     }
 
+    /// The conversation next to the open one.
+    pub fn next(&self, down: bool, only_unread: bool) -> Option<TimelineTarget> {
+        vm::next_place(&self.rows, self.open.as_ref(), down, only_unread)
+    }
+
     fn cursor_index(&self) -> Option<usize> {
         let cursor = self.cursor.as_ref()?;
         self.rows.iter().position(|row| row.key() == *cursor)
@@ -127,13 +132,10 @@ impl Sidebar {
             } => SidebarEvent::Collapse(section.clone(), collapse.unwrap_or(!is_collapsed)),
             _ if collapse.is_some() => return,
             SidebarRow::Threads { .. } => SidebarEvent::OpenThreads,
-            SidebarRow::Channel(row) => SidebarEvent::Open(TimelineTarget::Topic {
-                channel_id: row.id,
-                topic: String::new(),
-            }),
-            SidebarRow::Dm(row) => SidebarEvent::Open(TimelineTarget::Dm {
-                user_ids: row.user_ids.clone(),
-            }),
+            row => match row.target() {
+                Some(target) => SidebarEvent::Open(target),
+                None => return,
+            },
         };
         cx.emit(event);
         cx.notify();
@@ -274,7 +276,7 @@ fn threads_content(unread: u32) -> Div {
         .when(unread > 0, |div| div.child(badge(unread)))
 }
 
-fn channel_content(row: &ChannelRow) -> Div {
+pub(crate) fn channel_content(row: &ChannelRow) -> Div {
     let icon = match row.is_private {
         true => IconName::Lock,
         false => IconName::Hash,
@@ -287,7 +289,7 @@ fn channel_content(row: &ChannelRow) -> Div {
         .when(row.mentions > 0, |div| div.child(badge(row.mentions)))
 }
 
-fn dm_content(account: i64, row: &DmRow, background: Hsla) -> Div {
+pub(crate) fn dm_content(account: i64, row: &DmRow, background: Hsla) -> Div {
     let initial = match row.user_ids.len() {
         0 | 1 => row.name.chars().take(1).collect::<String>().to_uppercase(),
         n => n.to_string(),

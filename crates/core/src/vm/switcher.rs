@@ -7,7 +7,7 @@ use nucleo_matcher::{
 use url::Url;
 
 use super::{
-    ChannelRow, DmRow, fold,
+    ChannelRow, DmRow, TimelineTarget, fold,
     sidebar::{channel_row, dm_name, dm_row},
 };
 use crate::{
@@ -27,6 +27,26 @@ pub enum SwitcherRow {
         channel_name: String,
         topic: String,
     },
+}
+
+impl SwitcherRow {
+    pub fn target(&self) -> TimelineTarget {
+        match self {
+            Self::Channel(row) => TimelineTarget::Topic {
+                channel_id: row.id,
+                topic: String::new(),
+            },
+            Self::Dm(row) => TimelineTarget::Dm {
+                user_ids: row.user_ids.clone(),
+            },
+            Self::Topic {
+                channel_id, topic, ..
+            } => TimelineTarget::Topic {
+                channel_id: *channel_id,
+                topic: topic.clone(),
+            },
+        }
+    }
 }
 
 impl Core {

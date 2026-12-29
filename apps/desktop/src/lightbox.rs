@@ -11,7 +11,7 @@ use gpui_kit::{
 };
 use zoolip_core::content::Image;
 
-use crate::image_loader::Picture;
+use crate::{image_loader::Picture, key};
 
 pub enum LightboxEvent {
     OpenLink(String),
@@ -28,6 +28,12 @@ pub struct Lightbox {
 }
 
 impl EventEmitter<LightboxEvent> for Lightbox {}
+
+actions!(lightbox, [Close]);
+
+pub(crate) fn init(cx: &mut App) {
+    cx.bind_keys([key("escape", Close, Some("Lightbox"), cx)]);
+}
 
 impl Lightbox {
     pub fn new(
@@ -99,12 +105,8 @@ impl Render for Lightbox {
             .role(Role::Dialog)
             .aria_label(label.clone())
             .track_focus(&self.focus)
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                if event.keystroke.key == "escape" {
-                    cx.stop_propagation();
-                    this.close(window, cx);
-                }
-            }))
+            .key_context("Lightbox")
+            .on_action(cx.listener(|this, _: &Close, window, cx| this.close(window, cx)))
             .occlude()
             .w(size.width)
             .h(size.height)

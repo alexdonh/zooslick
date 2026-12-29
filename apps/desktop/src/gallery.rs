@@ -22,6 +22,7 @@ pub(crate) fn run() {
     gpui_kit::application().with_assets(icons::Icons).run(|cx| {
         gpui_kit::init(cx);
         theme::init(cx);
+        crate::lightbox::init(cx);
         crate::init_menus(cx);
         let options = TitleBar::window_options();
         gpui_kit::open_window(options, cx, |window, cx| {

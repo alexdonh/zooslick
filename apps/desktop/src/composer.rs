@@ -35,7 +35,7 @@ use crate::{
 actions!(
     composer,
     [
-        Previous, Next, Accept, Dismiss, Bold, Italic, Strike, Code, Upload
+        Previous, Next, Accept, Dismiss, EditLast, Bold, Italic, Strike, Code, Upload
     ]
 );
 
@@ -54,17 +54,16 @@ pub(crate) fn init(cx: &mut App) {
         key("enter", Accept, Some(COMPLETING), cx),
         key("tab", Accept, Some(COMPLETING), cx),
         key("escape", Dismiss, Some(COMPLETING), cx),
-        key("secondary-b", Bold, Some("Composer > Input"), cx),
-        key("secondary-i", Italic, Some("Composer > Input"), cx),
-        key("secondary-shift-x", Strike, Some("Composer > Input"), cx),
-        key("secondary-shift-c", Code, Some("Composer > Input"), cx),
-        key("secondary-u", Upload, Some("Composer > Input"), cx),
     ];
     cx.bind_keys(keys);
 }
 
-/// A message is on its way.
-pub struct Sent;
+pub enum ComposerEvent {
+    /// A message is on its way.
+    Sent,
+    /// The person wants to change what they wrote last.
+    EditLast,
+}
 
 pub struct Composer {
     account: i64,
@@ -303,7 +302,7 @@ impl Composer {
     fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.composer.send(self.also_in_channel) {
             Ok(true) => {
-                cx.emit(Sent);
+                cx.emit(ComposerEvent::Sent);
                 self.also_in_channel = false;
                 self.input
                     .update(cx, |input, cx| input.set_value("", window, cx));
@@ -626,7 +625,7 @@ fn describe(account: i64, kind: &CompletionKind) -> (AnyElement, String, String)
     }
 }
 
-impl EventEmitter<Sent> for Composer {}
+impl EventEmitter<ComposerEvent> for Composer {}
 
 impl Focusable for Composer {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
@@ -662,6 +661,10 @@ impl Render for Composer {
             });
         let context = match list {
             Some(_) => "Composer Completing",
+            // the picker has a text field and arrow keys of its own
+            None if self.picker.is_none() && self.input.read(cx).value().is_empty() => {
+                "Composer Empty"
+            }
             None => "Composer",
         };
         v_flex()
@@ -676,6 +679,7 @@ impl Render for Composer {
                 this.accept(this.chosen, window, cx);
             }))
             .on_action(cx.listener(|this, _: &Dismiss, _, cx| this.dismiss(cx)))
+            .on_action(cx.listener(|_, _: &EditLast, _, cx| cx.emit(ComposerEvent::EditLast)))
             // the text field passes on only those that do not make a line
             .on_action(cx.listener(|this, _: &Enter, window, cx| this.send(window, cx)))
             .on_action(cx.listener(|this, _: &Bold, window, cx| {

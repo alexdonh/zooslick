@@ -1,0 +1,348 @@
+mod common;
+
+use std::prelude::v1::test; // not the one of gpui_kit
+use std::sync::Arc;
+
+use common::{act, has, is_live, open_workspace, start, wait};
+use gpui_kit::{test::TestWindowExt, *};
+use tokio::runtime::Runtime;
+use zoolip_core::{
+    Account, Core,
+    content::plain_text,
+    vm::{self, Row, TimelineStart, TimelineTarget},
+};
+use zoolip_desktop::accounts::Accounts;
+
+const CHAT_ONLY: &str = "chat-only";
+/// `inherit-policy`.
+const QUIET: u64 = 4;
+
+fn sign_in(core: &Core, runtime: &Runtime, name: &str) -> Account {
+    let login = core.login_password(
+        common::SERVER.into(),
+        format!("{name}@zoolip.test"),
+        common::PASSWORD.into(),
+    );
+    runtime.block_on(login).unwrap()
+}
+
+/// Shows an account with its channels.
+fn show(cx: &mut TestAppContext, window: AnyWindowHandle, account: &Account) {
+    cx.update(|cx| Accounts::global(cx).update(cx, |all, cx| all.signed_in(account, cx)));
+    wait(cx, window, "sidebar", has(("channel", QUIET)));
+}
+
+fn press(cx: &mut TestAppContext, window: AnyWindowHandle, key: &str) {
+    act(cx, window, |window, cx| window.press(key, cx));
+}
+
+fn input(cx: &mut TestAppContext, window: AnyWindowHandle, text: &str) {
+    act(cx, window, |window, cx| window.input(text, cx));
+}
+
+/// Of the rows in the sidebar, and which one is open.
+fn sidebar(cx: &mut TestAppContext, window: AnyWindowHandle) -> (Vec<String>, Option<usize>) {
+    act(cx, window, |window, _| {
+        let rows = window.within("sidebar").elements();
+        let mut rows: Vec<_> = rows
+            .iter()
+            .filter(|row| row.role() == Some(Role::TreeItem))
+            .collect();
+        rows.sort_by_key(|row| f32::from(row.bounds().top()) as i32);
+        let labels = rows.iter().map(|row| row.label().unwrap().to_string());
+        let open = rows.iter().position(|row| row.selected() == Some(true));
+        (labels.collect(), open)
+    })
+}
+
+fn name(label: &str) -> &str {
+    label.split(", ").next().unwrap()
+}
+
+fn is_unread(label: &str) -> bool {
+    label.contains(" unread") && name(label) != "Threads"
+}
+
+fn assert_open(cx: &mut TestAppContext, window: AnyWindowHandle, wanted: &str) {
+    let (labels, open) = sidebar(cx, window);
+    assert_eq!(open.map(|i| name(&labels[i])), Some(wanted), "{labels:?}");
+}
+
+/// What is in the text field for messages.
+fn written(cx: &mut TestAppContext, window: AnyWindowHandle) -> String {
+    act(cx, window, |window, _| {
+        let all = window.within("composer").elements();
+        let mut texts = all.iter().filter_map(|e| e.value());
+        texts.next().unwrap_or_default().to_string()
+    })
+}
+
+#[gpui_kit::test]
+fn live_going_places(cx: &mut TestAppContext) {
+    if !is_live() {
+        return;
+    }
+    let core: Arc<Core> = start(cx);
+    let runtime = Runtime::new().unwrap();
+    let (dave, carol) = (
+        sign_in(&core, &runtime, "dave"),
+        sign_in(&core, &runtime, "carol"),
+    );
+    let (window, _) = open_workspace(cx);
+    cx.simulate_window_resize(window, size(px(1280.), px(820.)));
+    show(cx, window, &carol);
+    show(cx, window, &dave);
+
+    // nothing is open and nothing was clicked
+    press(cx, window, "alt-down");
+    assert_open(cx, window, CHAT_ONLY);
+    press(cx, window, "alt-up");
+    assert_open(cx, window, CHAT_ONLY);
+    // from the text field, which has its own use for some of these keys
+    press(cx, window, "alt-down");
+    let (labels, open) = sidebar(cx, window);
+    let second = name(&labels[open.unwrap()]).to_owned();
+    assert_ne!(second, CHAT_ONLY);
+    press(cx, window, "alt-up");
+    assert_open(cx, window, CHAT_ONLY);
+
+    press(cx, window, "secondary-[");
+    assert_open(cx, window, &second);
+    press(cx, window, "secondary-shift-t");
+    assert_open(cx, window, "Threads");
+    press(cx, window, "secondary-]");
+    assert_open(cx, window, "Threads"); // a new way forgets the old one
+    press(cx, window, "secondary-[");
+    assert_open(cx, window, &second);
+    press(cx, window, "secondary-]");
+    assert_open(cx, window, "Threads");
+    press(cx, window, "secondary-[");
+    press(cx, window, "secondary-[");
+    assert_open(cx, window, CHAT_ONLY);
+
+    // another account (the one that signed in last is first), and all keys still work there
+    press(cx, window, "secondary-1");
+    let active = cx.update(|cx| Accounts::global(cx).read(cx).active().unwrap().id);
+    assert_eq!(active, carol.id);
+    press(cx, window, "alt-down");
+    assert_open(cx, window, CHAT_ONLY);
+    press(cx, window, "secondary-k");
+    assert!(act(cx, window, has("switcher")));
+    press(cx, window, "escape");
+    wait(cx, window, "end of the switcher", |window, _| {
+        window.try_find("switcher").is_none()
+    });
+    press(cx, window, "secondary-9"); // there is none
+    press(cx, window, "secondary-2");
+    let active = cx.update(|cx| Accounts::global(cx).read(cx).active().unwrap().id);
+    assert_eq!(active, dave.id);
+
+    press(cx, window, "secondary-k");
+    input(cx, window, "no-mov");
+    let label = |window: &mut Window, index: usize| {
+        let row = window.find(("place", index));
+        (row.label().unwrap().to_string(), row.selected())
+    };
+    let first = act(cx, window, |window, _| label(window, 0));
+    assert_eq!(first, ("Channel no-moving".into(), Some(true)));
+    press(cx, window, "enter");
+    assert!(!act(cx, window, has("switcher")));
+    // the text field has the focus at once
+    input(cx, window, "typed");
+    assert_open(cx, window, "no-moving");
+    assert_eq!(written(cx, window), "typed");
+    press(cx, window, "secondary-a");
+    press(cx, window, "backspace");
+
+    press(cx, window, "secondary-k");
+    input(cx, window, "@");
+    input(cx, window, "a");
+    let second = act(cx, window, |window, _| label(window, 1).0);
+    press(cx, window, "down");
+    assert_eq!(act(cx, window, |window, _| label(window, 1).1), Some(true));
+    press(cx, window, "enter");
+    let title = act(cx, window, |window, _| {
+        let all = window.within("composer").elements();
+        all.iter()
+            .filter_map(|e| e.label())
+            .find(|label| label.starts_with("Message "))
+            .unwrap()
+            .to_string()
+    });
+    assert_eq!(title, format!("Message {second}"));
+
+    press(cx, window, "secondary-/");
+    let line = act(cx, window, |window, _| {
+        window.find("Quick switcher").label().unwrap().to_string()
+    });
+    assert!(line.ends_with('K'), "{line}");
+    press(cx, window, "escape");
+}
+
+#[gpui_kit::test]
+fn live_marking_and_editing(cx: &mut TestAppContext) {
+    if !is_live() {
+        return;
+    }
+    let core: Arc<Core> = start(cx);
+    let runtime = Runtime::new().unwrap();
+    let (alice, dave) = (
+        sign_in(&core, &runtime, "alice"),
+        sign_in(&core, &runtime, "dave"),
+    );
+    core.connect(alice.id).unwrap();
+    let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos();
+    let send = |target| {
+        let composer = core.composer(alice.id, target).unwrap();
+        composer.edit(&format!("For Dave {now}"));
+        assert!(composer.send(false).unwrap());
+        composer
+    };
+    let thread = TimelineTarget::Topic {
+        channel_id: QUIET,
+        topic: format!("unread {now}"),
+    };
+    let channel = || TimelineTarget::Topic {
+        channel_id: QUIET,
+        topic: String::new(),
+    };
+    let _sent = [
+        send(thread),
+        send(TimelineTarget::Dm {
+            user_ids: vec![dave.user_id],
+        }),
+    ];
+
+    let (window, _) = open_workspace(cx);
+    cx.simulate_window_resize(window, size(px(1280.), px(820.)));
+    show(cx, window, &dave);
+    let unread = |cx: &mut TestAppContext, wanted: &str| {
+        let (labels, _) = sidebar(cx, window);
+        labels.iter().any(|l| name(l) == wanted && is_unread(l))
+    };
+    wait(cx, window, "messages", |window, _| {
+        let rows = window.within("sidebar").elements();
+        ["inherit-policy", "Alice"].iter().all(|wanted| {
+            let mut labels = rows.iter().filter_map(|row| row.label());
+            labels.any(|label| name(label) == *wanted && is_unread(label))
+        })
+    });
+
+    // the next one below, then the one above it
+    let (labels, _) = sidebar(cx, window);
+    let all: Vec<_> = labels.iter().filter(|l| is_unread(l)).collect();
+    assert!(all.len() > 1);
+    press(cx, window, "alt-shift-down");
+    assert_open(cx, window, name(all[0]));
+    press(cx, window, "alt-shift-up"); // goes round
+    let last = labels.iter().rfind(|label| is_unread(label)).unwrap();
+    assert_open(cx, window, name(last));
+
+    // its thread is unread, which opening the channel does not change
+    act(cx, window, |window, cx| {
+        window.click(("channel", QUIET), cx)
+    });
+    wait(cx, window, "composer", has("composer"));
+    let quiet = "inherit-policy";
+
+    // Escape closes what is open first
+    wait(cx, window, "names", |window, cx| {
+        window.press("secondary-a", cx);
+        window.press("backspace", cx);
+        window.input("@car", cx);
+        window.render_frame(cx);
+        window.try_find("completions").is_some()
+    });
+    press(cx, window, "escape");
+    assert!(!act(cx, window, has("completions")));
+    press(cx, window, "secondary-a");
+    press(cx, window, "backspace");
+    act(cx, window, |window, cx| {
+        window.within("composer").click("composer-emoji", cx)
+    });
+    wait(cx, window, "picker", has("emoji-picker"));
+    press(cx, window, "escape");
+    assert!(!act(cx, window, has("emoji-picker")));
+
+    // write, then change it with the keyboard alone
+    let timeline = core.timeline(dave.id, channel(), TimelineStart::Newest);
+    let (timeline, mut rows) = (timeline.unwrap(), vec![]);
+    let mut find = |text: &str| {
+        while let Ok(update) = timeline.updates().try_recv() {
+            vm::apply(&mut rows, update.diffs);
+        }
+        rows.iter().rev().find_map(|row| match row {
+            Row::Message(row) if plain_text(&row.content) == text => Some(row.id),
+            _ => None,
+        })
+    };
+    let (wrong, right) = (format!("wrong {now}"), format!("right {now}"));
+    input(cx, window, &wrong);
+    press(cx, window, "up");
+    assert!(!act(cx, window, has("save-edit")), "there is text");
+    press(cx, window, "enter");
+    let mut id = 0;
+    wait(cx, window, "own message", |window, _| {
+        id = find(&wrong).unwrap_or_default();
+        window.try_find(("message", id)).is_some()
+    });
+    press(cx, window, "up");
+    wait(cx, window, "editor", has("save-edit"));
+    press(cx, window, "escape");
+    assert!(!act(cx, window, has("save-edit")));
+    input(cx, window, "back");
+    assert_eq!(written(cx, window), "back", "the focus is back");
+    press(cx, window, "secondary-a");
+    press(cx, window, "backspace");
+    press(cx, window, "up");
+    wait(cx, window, "editor again", has("save-edit"));
+    press(cx, window, "secondary-a");
+    input(cx, window, &right);
+    press(cx, window, "enter");
+    wait(cx, window, "change", |_, _| find(&right) == Some(id));
+
+    wait(cx, window, "button", |window, cx| {
+        window.hover(("message", id), cx);
+        window.render_frame(cx);
+        window.try_find(("reply", id)).is_some()
+    });
+    act(cx, window, |window, cx| window.click(("reply", id), cx));
+    wait(cx, window, "pane", has("thread-pane"));
+    act(cx, window, |window, cx| {
+        window.within("thread-pane").click("composer-emoji", cx)
+    });
+    wait(cx, window, "picker of the thread", has("emoji-picker"));
+    press(cx, window, "escape");
+    assert!(!act(cx, window, has("emoji-picker")));
+    assert!(
+        act(cx, window, has("thread-pane")),
+        "only the picker closes"
+    );
+    press(cx, window, "escape");
+    assert!(!act(cx, window, has("thread-pane")));
+
+    // longer than an answer takes: nothing above marked the channel
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    cx.run_until_parked();
+    assert!(unread(cx, quiet), "nothing marked it");
+    press(cx, window, "escape");
+    wait(cx, window, "end of unread", |window, _| {
+        let row = window.find(("channel", QUIET));
+        !is_unread(row.label().unwrap())
+    });
+
+    // everything: asks first
+    assert!(unread(cx, "Alice"));
+    press(cx, window, "shift-escape");
+    press(cx, window, "escape");
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    cx.run_until_parked();
+    assert!(unread(cx, "Alice"));
+    press(cx, window, "shift-escape");
+    press(cx, window, "enter");
+    wait(cx, window, "end of all unread", |window, _| {
+        let rows = window.within("sidebar").elements();
+        !rows.iter().filter_map(|row| row.label()).any(is_unread)
+    });
+    runtime.block_on(core.delete_message(alice.id, id)).unwrap();
+}

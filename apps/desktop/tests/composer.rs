@@ -253,6 +253,19 @@ fn live_drafts_and_keys(cx: &mut TestAppContext) {
     assert_eq!(value(cx, &view), "**xin a**");
     press(cx, window, "secondary-b");
     assert_eq!(value(cx, &view), "xin a");
+    for (keys, formatted) in [
+        ("secondary-i", "*xin a*"),
+        ("secondary-shift-x", "~~xin a~~"),
+        ("secondary-shift-c", "`xin a`"),
+    ] {
+        press(cx, window, keys);
+        assert_eq!(value(cx, &view), formatted, "{keys}");
+        press(cx, window, keys);
+        assert_eq!(value(cx, &view), "xin a", "{keys}");
+    }
+    press(cx, window, "secondary-u");
+    // panics if nobody asks for files
+    cx.simulate_path_prompt_response(|_| None);
     press(cx, window, "right");
     press(cx, window, "shift-enter");
     input(cx, window, "two");

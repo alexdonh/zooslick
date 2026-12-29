@@ -7,7 +7,7 @@ use gpui_kit::{
         ActiveTheme, Disableable, Sizable,
         button::{Button, ButtonVariants},
         h_flex,
-        input::Textarea,
+        input::{Escape, Textarea},
         menu::{DropdownMenu, PopupMenuItem},
         popover::Popover,
         tooltip::Tooltip,
@@ -460,12 +460,7 @@ fn editor(editing: &Editing, cx: &Context<TimelineView>) -> Div {
     v_flex()
         .w_full()
         .gap_2()
-        .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-            if event.keystroke.key == "escape" {
-                cx.stop_propagation();
-                this.stop_edit(window, cx);
-            }
-        }))
+        .on_action(cx.listener(|this, _: &Escape, window, cx| this.stop_edit(window, cx)))
         .child(Textarea::new(&editing.input).aria_label("Edit message"))
         .child(
             h_flex()

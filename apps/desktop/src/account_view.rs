@@ -2,7 +2,7 @@
 
 use gpui_kit::{
     component::{
-        ActiveTheme,
+        ActiveTheme, WindowExt,
         resizable::{h_resizable, resizable_panel},
         v_flex,
     },
@@ -16,7 +16,7 @@ use zoolip_core::{
 
 use crate::{
     accounts::Accounts,
-    composer::{Composer, Sent},
+    composer::{Composer, ComposerEvent},
     core, log_error,
     sidebar::{Sidebar, SidebarEvent},
     thread_pane::{ThreadEvent, ThreadPane},
@@ -39,7 +39,17 @@ pub struct AccountView {
     threads: Option<(Entity<ThreadsView>, Subscription)>,
     /// Of what is open.
     parts: Option<Parts>,
+    /// What was open, for the way back and forward again.
+    history: Vec<Place>,
+    /// Where in `history` we are.
+    at: usize,
     _sidebar_events: Subscription,
+}
+
+#[derive(Clone, PartialEq)]
+enum Place {
+    Conversation(TimelineTarget),
+    Threads,
 }
 
 struct Parts {
@@ -65,6 +75,8 @@ impl AccountView {
                 thread_width: px(0.),
                 threads: None,
                 parts: None,
+                history: vec![],
+                at: 0,
             }
         }))
     }
@@ -87,20 +99,22 @@ impl AccountView {
         }
     }
 
-    fn open(
+    pub fn open(
         &mut self,
         target: TimelineTarget,
         start: TimelineStart,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.remember(Place::Conversation(target.clone()));
         self.sidebar
             .update(cx, |sidebar, cx| sidebar.show_open(&target, cx));
         let current = self.parts.as_ref().map(|parts| parts.timeline.read(cx));
         let is_open = current.is_some_and(|view| *view.target() == target);
         if is_open && start == TimelineStart::FirstUnread {
-            if self.threads.take().is_some() {
-                self.close_thread(window, cx);
+            match self.threads.take() {
+                Some(_) => self.close_thread(window, cx),
+                None => self.focus_main(window, cx),
             }
             return;
         }
@@ -111,7 +125,7 @@ impl AccountView {
             Ok(Parts {
                 _events: [
                     cx.subscribe_in(&timeline, window, Self::timeline_event),
-                    shows_sent(&timeline, &composer, cx),
+                    follow_composer(&timeline, &composer, window, cx),
                 ],
                 timeline,
                 composer,
@@ -128,7 +142,8 @@ impl AccountView {
         cx.notify();
     }
 
-    fn open_threads(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn open_threads(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.remember(Place::Threads);
         self.sidebar
             .update(cx, |sidebar, cx| sidebar.show_threads(cx));
         if self.threads.is_some() {
@@ -158,9 +173,13 @@ impl AccountView {
     ) {
         match event {
             // it can be behind the threads
-            TimelineEvent::Moved(target) if self.threads.is_none() => self
-                .sidebar
-                .update(cx, |sidebar, cx| sidebar.show_open(target, cx)),
+            TimelineEvent::Moved(target) if self.threads.is_none() => {
+                if let Some(place) = self.history.get_mut(self.at) {
+                    *place = Place::Conversation(target.clone());
+                }
+                self.sidebar
+                    .update(cx, |sidebar, cx| sidebar.show_open(target, cx));
+            }
             TimelineEvent::Moved(_) => {}
             TimelineEvent::Discarded(text) => {
                 if let Some(parts) = &self.parts {
@@ -200,29 +219,119 @@ impl AccountView {
 
     fn close_thread(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.thread = None;
+        self.focus_main(window, cx);
+        cx.notify();
+    }
+
+    fn focus_main(&self, window: &mut Window, cx: &mut App) {
+        self.main_focus(cx).focus(window, cx);
+    }
+
+    /// Without the thread beside it.
+    fn main_focus(&self, cx: &App) -> FocusHandle {
         let parts = self.parts.as_ref().map(|parts| {
             let threads = parts.timeline.read(cx).threads.as_ref();
             (parts, threads.map(|(view, _)| view))
         });
         let threads = self.threads.as_ref().map(|(view, _)| view);
         if let Some(threads) = threads.or(parts.and_then(|(_, threads)| threads)) {
-            threads.focus_handle(cx).focus(window, cx);
+            threads.focus_handle(cx)
         } else if let Some((parts, _)) = parts {
-            parts.composer.focus_handle(cx).focus(window, cx);
+            parts.composer.focus_handle(cx)
+        } else {
+            self.sidebar.focus_handle(cx)
         }
-        cx.notify();
+    }
+
+    fn remember(&mut self, place: Place) {
+        if self.history.get(self.at) != Some(&place) {
+            self.history.truncate(self.at + 1);
+            self.history.push(place);
+            self.at = self.history.len() - 1;
+        }
+    }
+
+    /// Back or forward.
+    pub fn travel(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let to = match back {
+            true => self.at.checked_sub(1),
+            false => Some(self.at + 1),
+        };
+        let Some((to, place)) = to.and_then(|to| Some((to, self.history.get(to)?.clone()))) else {
+            return;
+        };
+        self.at = to;
+        match place {
+            Place::Conversation(target) => {
+                self.open(target, TimelineStart::FirstUnread, window, cx);
+            }
+            Place::Threads => self.open_threads(window, cx),
+        }
+    }
+
+    /// Up or down in the sidebar.
+    pub fn step(
+        &mut self,
+        down: bool,
+        only_unread: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(target) = self.sidebar.read(cx).next(down, only_unread) {
+            self.open(target, TimelineStart::FirstUnread, window, cx);
+        }
+    }
+
+    /// What is open, but not a list of threads, which has many conversations.
+    pub fn mark_read(&self, cx: &mut Context<Self>) {
+        let parts = self.parts.as_ref().filter(|_| self.threads.is_none());
+        let Some(parts) = parts else {
+            return;
+        };
+        let target = parts.timeline.read(cx).target().clone();
+        self.mark(Some(target), cx);
+    }
+
+    fn mark(&self, target: Option<TimelineTarget>, cx: &mut App) {
+        let (core, account) = (core(cx), self.id);
+        cx.spawn(async move |cx| {
+            if let Err(e) = core.mark_read(account, target).await {
+                cx.update(|cx| Accounts::notify(&e, cx));
+            }
+        })
+        .detach();
+    }
+
+    pub fn confirm_mark_all_read(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let this = cx.weak_entity();
+        window.open_alert_dialog(cx, move |dialog, _, _| {
+            let this = this.clone();
+            dialog
+                .confirm()
+                .title("Mark everything as read?")
+                .description("All channels, threads and direct messages. This cannot be undone.")
+                .ok_text("Mark as read")
+                .on_ok(move |_, _, cx| {
+                    let _ = this.update(cx, |this, cx| this.mark(None, cx));
+                    true
+                })
+        });
     }
 }
 
-/// What someone sends comes into view, also when they read something old.
-pub(crate) fn shows_sent(
+pub(crate) fn follow_composer(
     timeline: &Entity<TimelineView>,
     composer: &Entity<Composer>,
+    window: &mut Window,
     cx: &mut App,
 ) -> Subscription {
     let timeline = timeline.downgrade();
-    cx.subscribe(composer, move |_, _: &Sent, cx| {
-        let _ = timeline.update(cx, |timeline, cx| timeline.go_to_newest(cx));
+    window.subscribe(composer, cx, move |_, event, window, cx| {
+        let _ = timeline.update(cx, |timeline, cx| match event {
+            // comes into view, also when they read something old
+            ComposerEvent::Sent => timeline.go_to_newest(cx),
+            ComposerEvent::EditLast => timeline.edit_last(window, cx),
+        });
     })
 }
 
@@ -232,6 +341,15 @@ fn width(key: &str, default: f32, cx: &App) -> Pixels {
     px(saved
         .and_then(|width| width.parse().ok())
         .unwrap_or(default))
+}
+
+impl Focusable for AccountView {
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        match &self.thread {
+            Some((pane, _)) => pane.read(cx).composer(cx),
+            None => self.main_focus(cx),
+        }
+    }
 }
 
 impl Render for AccountView {

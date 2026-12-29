@@ -21,24 +21,14 @@ use zoolip_core::{
 };
 
 use crate::{
-    account_view::shows_sent,
+    account_view::follow_composer,
     composer::Composer,
     core,
     icons::IconName,
-    key,
     timeline::{TimelineEvent, TimelineView},
 };
 
 actions!(thread_pane, [Close]);
-
-/// Comes before the keys of the composer, which closes its suggestions first.
-pub(crate) fn init(cx: &mut App) {
-    cx.bind_keys([
-        key("escape", Close, Some("ThreadPane"), cx),
-        key("escape", Close, Some("ThreadPane > Composer > Input"), cx),
-        key("escape", Close, Some("ThreadPane > Input"), cx),
-    ]);
-}
 
 pub enum ThreadEvent {
     Close,
@@ -80,7 +70,7 @@ impl ThreadPane {
                 automatic: None,
                 rename: None,
                 _events: [
-                    shows_sent(&timeline, &composer, cx),
+                    follow_composer(&timeline, &composer, window, cx),
                     cx.subscribe_in(&timeline, window, Self::timeline_event),
                     // it learns the name with the first messages
                     cx.observe_in(&timeline, window, |this, _, window, cx| {
@@ -106,6 +96,10 @@ impl ThreadPane {
 
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
         self.composer.focus_handle(cx).focus(window, cx);
+    }
+
+    pub fn composer(&self, cx: &App) -> FocusHandle {
+        self.composer.focus_handle(cx)
     }
 
     fn find_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {

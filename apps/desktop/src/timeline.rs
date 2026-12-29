@@ -93,6 +93,8 @@ pub struct TimelineView {
     /// Emoji to react with in one click.
     pub(crate) quick: Vec<Completion>,
     pub(crate) editing: Option<Editing>,
+    /// Gets the focus back after editing.
+    before_edit: Option<FocusHandle>,
     pub(crate) open_spoilers: HashSet<SharedString>,
     /// Messages of muted people that are shown anyway.
     pub(crate) revealed: HashSet<u64>,
@@ -201,6 +203,7 @@ impl TimelineView {
             picker: None,
             quick: vec![],
             editing: None,
+            before_edit: None,
             open_spoilers: HashSet::new(),
             revealed: HashSet::new(),
             linked: match start {
@@ -555,6 +558,31 @@ impl TimelineView {
         });
     }
 
+    /// The last one that the person wrote here, if it can still be changed.
+    pub(crate) fn edit_last(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(editing) = &self.editing {
+            return editing
+                .input
+                .update(cx, |input, cx| input.focus(window, cx));
+        }
+        if matches!(self.rows.last(), Some(Row::LoadNewer { .. })) {
+            return self.go_to_newest(cx);
+        }
+        let Some(timeline) = &self.timeline else {
+            return;
+        };
+        let mut rows = self.rows.iter().enumerate().rev();
+        let last = rows.find_map(|(index, row)| match row {
+            Row::Message(row) if timeline.allowed(row.id).edit => Some((index, row.id)),
+            _ => None,
+        });
+        if let Some((index, id)) = last {
+            self.list.scroll_to_reveal_item(index);
+            self.before_edit = window.focused(cx);
+            self.edit(id, window, cx);
+        }
+    }
+
     pub(crate) fn edit(&self, message_id: u64, window: &mut Window, cx: &mut Context<Self>) {
         let (core, account) = (core(cx), self.account);
         cx.spawn_in(window, async move |this, cx| {
@@ -610,7 +638,8 @@ impl TimelineView {
 
     pub(crate) fn stop_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.editing = None;
-        window.focus(&self.focus, cx);
+        let before = self.before_edit.take();
+        window.focus(before.as_ref().unwrap_or(&self.focus), cx);
         cx.notify();
     }
 

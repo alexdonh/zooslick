@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use gpui_kit::{
     component::{
-        ActiveTheme, IconName, Sizable, Theme, TitleBar,
+        ActiveTheme, IconName, Sizable, Theme, TitleBar, WindowExt,
         button::{Button, ButtonVariants},
         h_flex, v_flex,
     },
@@ -12,16 +12,19 @@ use gpui_kit::{
     *,
 };
 
-use zoolip_core::ConnectionState;
+use zoolip_core::{ConnectionState, vm::TimelineStart};
 
 use crate::{
     CloseWindow, Minimize, Zoom,
     account_view::AccountView,
     accounts::{Accounts, Connected},
     core,
+    keymap::*,
     login::Login,
     rail::Rail,
-    status, theme, window_bounds,
+    shortcuts_window, status,
+    switcher::Switcher,
+    theme, window_bounds,
 };
 
 pub struct Workspace {
@@ -32,6 +35,8 @@ pub struct Workspace {
     login: Option<(Option<i64>, Entity<Login>)>,
     /// By account. Made when first shown.
     views: HashMap<i64, Entity<AccountView>>,
+    /// The view that got the focus.
+    shown: Option<i64>,
     bounds: WindowBounds,
     display: Option<String>,
     _subscriptions: Vec<Subscription>,
@@ -48,6 +53,7 @@ impl Workspace {
             rail: cx.new(Rail::new),
             login: None,
             views: HashMap::new(),
+            shown: None,
             bounds: window.window_bounds(),
             display: None,
             _subscriptions: vec![
@@ -59,6 +65,7 @@ impl Workspace {
                     window,
                     |this, _, &Connected(id): &Connected, window, cx| {
                         this.views.remove(&id);
+                        this.shown = this.shown.filter(|shown| *shown != id);
                         this.accounts_changed(window, cx);
                     },
                 ),
@@ -113,7 +120,52 @@ impl Workspace {
                 .update(cx, |accounts, _| accounts.adding = true);
             self.login = Some((None, cx.new(|cx| Login::new(None, window, cx))));
         }
+        let view = self.view(cx);
+        let shown = view.as_ref().map(|(id, _)| *id);
+        if shown != self.shown && !window.has_active_dialog(cx) {
+            self.shown = shown;
+            if let Some((_, view)) = view {
+                view.read(cx).focus_handle(cx).focus(window, cx);
+            }
+        }
         cx.notify();
+    }
+
+    /// Of the account in the window, unless the sign-in covers it.
+    fn view(&self, cx: &App) -> Option<(i64, Entity<AccountView>)> {
+        let active = self.accounts.read(cx).active();
+        let id = active.filter(|_| self.login.is_none())?.id;
+        Some((id, self.views.get(&id)?.clone()))
+    }
+
+    fn with_view(
+        &self,
+        cx: &mut Context<Self>,
+        act: impl FnOnce(&mut AccountView, &mut Context<AccountView>),
+    ) {
+        if let Some((_, view)) = self.view(cx) {
+            view.update(cx, act);
+        }
+    }
+
+    fn show_switcher(&mut self, _: &QuickSwitcher, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((id, view)) = self.view(cx) else {
+            return;
+        };
+        let open = move |target, window: &mut Window, cx: &mut App| {
+            view.update(cx, |view, cx| {
+                view.open(target, TimelineStart::FirstUnread, window, cx);
+            });
+        };
+        Switcher::show(id, open, window, cx);
+    }
+
+    fn show_account(&mut self, action: &ShowAccount, _: &mut Window, cx: &mut Context<Self>) {
+        self.accounts.update(cx, |accounts, cx| {
+            if let Some(id) = accounts.rows.get(action.0).map(|row| row.id) {
+                accounts.activate(id, cx);
+            }
+        });
     }
 
     fn remember_bounds(&mut self, window: &Window, cx: &App) {
@@ -147,6 +199,37 @@ impl Render for Workspace {
         v_flex()
             .id("workspace")
             .track_focus(&self.focus)
+            .key_context("Workspace")
+            .on_action(cx.listener(Self::show_switcher))
+            .on_action(cx.listener(Self::show_account))
+            .on_action(cx.listener(|this, _: &PreviousPlace, window, cx| {
+                this.with_view(cx, |view, cx| view.step(false, false, window, cx));
+            }))
+            .on_action(cx.listener(|this, _: &NextPlace, window, cx| {
+                this.with_view(cx, |view, cx| view.step(true, false, window, cx));
+            }))
+            .on_action(cx.listener(|this, _: &PreviousUnread, window, cx| {
+                this.with_view(cx, |view, cx| view.step(false, true, window, cx));
+            }))
+            .on_action(cx.listener(|this, _: &NextUnread, window, cx| {
+                this.with_view(cx, |view, cx| view.step(true, true, window, cx));
+            }))
+            .on_action(cx.listener(|this, _: &OpenThreads, window, cx| {
+                this.with_view(cx, |view, cx| view.open_threads(window, cx));
+            }))
+            .on_action(cx.listener(|this, _: &Back, window, cx| {
+                this.with_view(cx, |view, cx| view.travel(true, window, cx));
+            }))
+            .on_action(cx.listener(|this, _: &Forward, window, cx| {
+                this.with_view(cx, |view, cx| view.travel(false, window, cx));
+            }))
+            .on_action(cx.listener(|this, _: &MarkRead, _, cx| {
+                this.with_view(cx, |view, cx| view.mark_read(cx));
+            }))
+            .on_action(cx.listener(|this, _: &MarkAllRead, window, cx| {
+                this.with_view(cx, |view, cx| view.confirm_mark_all_read(window, cx));
+            }))
+            .on_action(|_: &ShowShortcuts, window, cx| shortcuts_window::show(window, cx))
             .on_action(|_: &CloseWindow, window, _| window.remove_window())
             .on_action(|_: &Minimize, window, _| window.minimize_window())
             .on_action(|_: &Zoom, window, _| window.zoom_window())
