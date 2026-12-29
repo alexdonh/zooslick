@@ -30,6 +30,7 @@ use crate::{
     image_loader::Picture,
     key,
     message_card::day_and_time,
+    message_details::MessageDetails,
     people::{ShowPerson, status_image},
     theme,
     timeline::{Editing, TimelineEvent, TimelineView},
@@ -184,6 +185,9 @@ impl TimelineView {
             this.update(cx, |this, cx| this.content_event(event, window, cx));
         });
         let me;
+        if let Some(poll) = &row.poll {
+            return self.poll(row.id, poll, cx);
+        }
         let blocks = if row.is_me_message {
             me = with_name(&row.sender_name, &row.content);
             &me
@@ -392,6 +396,16 @@ impl TimelineView {
                 .item(item("Mark unread from here", |this, id, _, cx| {
                     this.mark_unread_from(id, cx);
                 }))
+                .when(allowed.readers, |menu| {
+                    menu.item(item("Read by…", |this, id, window, cx| {
+                        MessageDetails::readers(this.account, id, this.opener(cx), window, cx);
+                    }))
+                })
+                .when(allowed.versions, |menu| {
+                    menu.item(item("Edit history…", |this, id, window, cx| {
+                        MessageDetails::versions(this.account, id, this.opener(cx), window, cx);
+                    }))
+                })
                 .submenu("Remind me about this", window, cx, {
                     let this = this.clone();
                     move |menu, _, _| {

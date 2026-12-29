@@ -95,6 +95,15 @@ fn mark(style: &mut HighlightStyle, mark: Option<Mark>, colors: &ContentColors) 
         None => return,
         Some(Mark::SearchHit) => colors.search_hit,
         Some(Mark::AlertWord) => colors.alert_word,
+        Some(Mark::Inserted) => colors.inserted,
+        Some(Mark::Deleted) => {
+            // not only by color
+            style.strikethrough = Some(StrikethroughStyle {
+                thickness: px(1.),
+                color: None,
+            });
+            colors.deleted
+        }
     };
     style.color = Some(color);
     style.background_color = Some(background);

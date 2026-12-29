@@ -5,7 +5,7 @@ use std::prelude::v1::test; // not the one of gpui_kit
 use async_channel::Sender;
 use common::{act, has, is_live, open, start, wait};
 use gpui_kit::{
-    test::{TestEventExt, TestWindowExt},
+    test::{TestEventExt, TestQueryExt, TestWindowExt},
     *,
 };
 use zoolip_core::{
@@ -34,6 +34,7 @@ fn message(id: u64) -> MessageRow {
                 }])
             })
             .collect(),
+        poll: None,
         is_me_message: false,
         reactions: vec![],
         edited: false,
@@ -434,7 +435,8 @@ fn live_actions_from_the_window(cx: &mut TestAppContext) {
         act(cx, window, |window, cx| window.hover(("message", id), cx));
         act(cx, window, |window, cx| window.click(("more", id), cx));
         act(cx, window, |window, cx| {
-            let entry = window.within("popup-menu").find_by_label(entry);
+            // a submenu can be open too, where the mouse was
+            let entry = window.find_by_label(entry);
             let at = entry.bounds().center();
             window.pointer_move(at, None, cx);
             window.pointer_down(at, MouseButton::Left, cx);

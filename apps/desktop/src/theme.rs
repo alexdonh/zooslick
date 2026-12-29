@@ -64,6 +64,8 @@ pub(crate) struct ContentColors {
     pub mention: (Hsla, Hsla),
     pub search_hit: (Hsla, Hsla),
     pub alert_word: (Hsla, Hsla),
+    pub inserted: (Hsla, Hsla),
+    pub deleted: (Hsla, Hsla),
     pub code_background: Hsla,
 }
 
@@ -76,6 +78,8 @@ impl ContentColors {
             mention: (color(0x0B4C8C, 0x7CC8F0), color(0xE3F0F9, 0x1B3A4B)),
             search_hit: (color(0x1D1C1D, 0x1D1C1D), color(0xFFE27A, 0xE8C547)),
             alert_word: (color(0x1D1C1D, 0xF3E3B0), color(0xFCE9B0, 0x4A3F1A)),
+            inserted: (color(0x0B4F30, 0xB5E8CC), color(0xD3F0DF, 0x17402B)),
+            deleted: (color(0x8A1533, 0xF5BFCB), color(0xFADDE3, 0x4F1D2A)),
             code_background: color(0xF4F4F4, 0x222529),
         }
     }
@@ -135,6 +139,8 @@ mod tests {
                 colors.mention,
                 colors.search_hit,
                 colors.alert_word,
+                colors.inserted,
+                colors.deleted,
             ];
             for (text, behind) in code.into_iter().chain(others) {
                 let contrast = contrast(text, behind);

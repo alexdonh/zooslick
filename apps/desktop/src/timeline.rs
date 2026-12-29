@@ -1,6 +1,6 @@
 //! The messages of one conversation.
 
-use std::{collections::HashSet, sync::Arc};
+use std::{collections::HashSet, rc::Rc, sync::Arc};
 
 use async_channel::Receiver;
 use gpui_kit::{
@@ -28,7 +28,9 @@ use zoolip_core::{
 use crate::{
     accounts::Accounts,
     content::ContentEvent,
+    content::poll::PollInput,
     core,
+    dialog::Open,
     emoji_picker::{EmojiPicker, PickerEvent, watch_emoji},
     icons::IconName,
     key,
@@ -97,6 +99,7 @@ pub struct TimelineView {
     /// Emoji to react with in one click.
     pub(crate) quick: Vec<Completion>,
     pub(crate) editing: Option<Editing>,
+    pub(crate) poll_input: Option<PollInput>,
     /// Gets the focus back after editing.
     before_edit: Option<FocusHandle>,
     pub(crate) open_spoilers: HashSet<SharedString>,
@@ -207,6 +210,7 @@ impl TimelineView {
             picker: None,
             quick: vec![],
             editing: None,
+            poll_input: None,
             before_edit: None,
             open_spoilers: HashSet::new(),
             revealed: HashSet::new(),
@@ -447,6 +451,8 @@ impl TimelineView {
         let none = Allowed {
             edit: false,
             delete: false,
+            readers: false,
+            versions: false,
         };
         let timeline = self.timeline.as_ref();
         timeline.map_or(none, |timeline| timeline.allowed(message_id))
@@ -712,6 +718,14 @@ impl TimelineView {
         cx.notify();
     }
 
+    /// For dialogs that can lead elsewhere.
+    pub(crate) fn opener(&self, cx: &Context<Self>) -> Open {
+        let this = cx.weak_entity();
+        Rc::new(move |target, start, _, cx| {
+            let _ = this.update(cx, |_, cx| cx.emit(TimelineEvent::Open(target, start)));
+        })
+    }
+
     fn follow(&self, url: String, cx: &mut Context<Self>) {
         open_link(self.account, url, TimelineEvent::Open, cx);
     }
@@ -900,6 +914,7 @@ pub(crate) fn open_link<V: EventEmitter<E>, E: 'static>(
         let opening = core.open_link(account, url).await;
         let _ = this.update(cx, |_, cx| match opening {
             Ok(Opening::Browser(url)) => cx.open_url(&url),
+            Ok(Opening::File(path)) => cx.open_with_system(&path),
             Ok(Opening::Timeline { target, near }) => {
                 let start = near.map_or(TimelineStart::FirstUnread, TimelineStart::Message);
                 cx.emit(event(target, start));

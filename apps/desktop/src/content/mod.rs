@@ -1,6 +1,7 @@
 //! Draws the content of messages.
 
 mod flatten;
+pub(crate) mod poll;
 mod text;
 
 use std::{collections::HashSet, rc::Rc};
