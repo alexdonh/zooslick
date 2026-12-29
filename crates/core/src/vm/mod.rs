@@ -3,6 +3,7 @@
 pub(crate) mod accounts;
 pub(crate) mod composer;
 pub(crate) mod diff;
+pub(crate) mod emoji;
 mod message;
 pub(crate) mod sidebar;
 mod switcher;
@@ -17,6 +18,7 @@ pub use composer::{
     ComposerState, Edit, Format, UploadError, toggle_format,
 };
 pub use diff::{ListDiff, apply};
+pub use emoji::{EmojiCategory, EmojiSection};
 pub use message::{Opening, Title};
 pub use sidebar::{ChannelRow, DmRow, Section, SidebarKey, SidebarRow};
 pub use switcher::SwitcherRow;

@@ -22,7 +22,10 @@ const LONGEST: usize = 100;
 const FEW: usize = 15;
 /// Names that the server gives to everyone in a place.
 const WILDCARDS: [&str; 5] = ["all", "everyone", "channel", "stream", "topic"];
-const POPULAR: [&str; 6] = ["1f44d", "1f389", "1f642", "2764", "1f6e0", "1f419"];
+/// The picture of `:zulip:`, the only emoji of its kind.
+pub(crate) const ZULIP: &str = "/static/generated/emoji/images/emoji/unicode/zulip.png";
+/// Codes, as the web app has them.
+pub(crate) const POPULAR: [&str; 6] = ["1f44d", "1f389", "1f642", "2764", "1f6e0", "1f419"];
 const COMMANDS: [&str; 2] = ["me", "poll"];
 
 /// What could go in place of the text from `start` to `end`, in bytes. Never empty.
@@ -367,8 +370,7 @@ pub(crate) fn find_emoji(
     if !custom.contains_key("zulip")
         && let Some(rank) = rank("zulip", 1)
     {
-        let url = "/static/generated/emoji/images/emoji/unicode/zulip.png";
-        found.push(((rank, POPULAR.len(), 5, "zulip"), None, Some(url)));
+        found.push(((rank, POPULAR.len(), 5, "zulip"), None, Some(ZULIP)));
     }
     for (code, names) in &emoji.code_to_names {
         // a custom one takes the name over
@@ -388,15 +390,25 @@ pub(crate) fn find_emoji(
     found.sort_unstable_by_key(|(key, ..)| *key);
     let found = found.into_iter().take(limit);
     found
-        .map(|((.., name), emoji, url)| Completion {
-            insert: format!(":{name}:"),
-            kind: CompletionKind::Emoji {
-                name: name.to_owned(),
-                emoji,
-                image_url: url.map(|url| absolute(realm, url)),
-            },
-        })
+        .map(|((.., name), emoji, url)| emoji_row(realm, name, emoji, url))
         .collect()
+}
+
+/// `url` may be relative to the realm.
+pub(crate) fn emoji_row(
+    realm: &Url,
+    name: &str,
+    emoji: Option<String>,
+    url: Option<&str>,
+) -> Completion {
+    Completion {
+        insert: format!(":{name}:"),
+        kind: CompletionKind::Emoji {
+            name: name.to_owned(),
+            emoji,
+            image_url: url.map(|url| absolute(realm, url)),
+        },
+    }
 }
 
 fn commands(query: &str) -> Vec<Completion> {

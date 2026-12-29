@@ -3,7 +3,7 @@
 //! Rules: `zerver/lib/streams.py`, `zerver/actions/message_edit.py` and
 //! `zerver/actions/message_send.py` in zulip/zulip.
 
-use zoolip_api::{Channel, GroupSetting, Role, TopicsPolicy};
+use zoolip_api::{Channel, GroupSetting, RealmEmoji, Role, TopicsPolicy};
 
 use super::Store;
 
@@ -127,6 +127,20 @@ impl Store {
             && (self.allowed(&realm.realm_can_delete_own_message_group)
                 || channel.is_some_and(|c| self.allowed(&c.can_delete_own_message_group)))
             && in_time(realm.realm_message_content_delete_limit_seconds, sent, now)
+    }
+
+    pub fn can_add_emoji(&self) -> bool {
+        // guests cannot, even when they are in the group
+        self.role() != Role::Guest
+            && self.allowed(&self.realm.settings.realm_can_add_custom_emoji_group)
+    }
+
+    pub fn can_remove_emoji(&self, emoji: &RealmEmoji) -> bool {
+        self.is_admin() || emoji.author_id == Some(self.user_id)
+    }
+
+    pub fn is_admin(&self) -> bool {
+        matches!(self.role(), Role::Owner | Role::Administrator)
     }
 
     fn allowed(&self, setting: &GroupSetting) -> bool {
@@ -274,6 +288,35 @@ mod tests {
                     assert_eq!(check(&s), expected, "{name}: {group}, person {user}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn who_changes_the_emoji() {
+        let mut emoji = RealmEmoji {
+            id: "1".into(),
+            name: "party".into(),
+            source_url: String::new(),
+            still_url: None,
+            deactivated: false,
+            author_id: Some(MEMBER),
+        };
+        // everyone, by the setting
+        for (user, add, remove, remove_of_unknown) in [
+            (OWNER, true, true, true),
+            (MODERATOR, true, false, false),
+            (MEMBER, true, true, false),
+            (GUEST, false, false, false),
+        ] {
+            let mut s = store(user);
+            s.realm.settings.realm_can_add_custom_emoji_group = GroupSetting::Group(15);
+            emoji.author_id = Some(MEMBER);
+            assert_eq!(s.can_add_emoji(), add, "person {user}");
+            assert_eq!(s.can_remove_emoji(&emoji), remove, "person {user}");
+            emoji.author_id = None;
+            assert_eq!(s.can_remove_emoji(&emoji), remove_of_unknown);
+            s.realm.settings.realm_can_add_custom_emoji_group = GroupSetting::Group(NOBODY);
+            assert!(!s.can_add_emoji());
         }
     }
 

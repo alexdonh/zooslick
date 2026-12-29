@@ -7,6 +7,7 @@ use std::{
     time::Duration,
 };
 
+use async_channel::TrySendError;
 use tokio::{
     sync::Notify,
     time::{Instant, sleep, sleep_until},
@@ -26,6 +27,7 @@ use crate::{
         accounts::{Accounts, Status},
         composer::Composers,
         diff::Listener,
+        emoji::{EmojiUse, emoji_depend_on},
         renames, sidebar,
         threads::{ThreadListState, follow_ours},
     },
@@ -104,6 +106,9 @@ pub(crate) struct LiveData {
     emoji_wanted: Arc<Notify>,
     /// Empty until it has come.
     pub emoji: Arc<EmojiNames>,
+    pub emoji_use: EmojiUse,
+    /// Those who show emoji to choose from.
+    pub emoji_watchers: Vec<async_channel::Sender<()>>,
     /// The open ones, by a number of our own.
     pub timelines: HashMap<u64, TimelineState>,
     pub thread_lists: HashMap<u64, ThreadListState>,
@@ -137,6 +142,8 @@ impl Live {
             emoji_url: String::new(),
             emoji_wanted: Arc::default(),
             emoji: Arc::default(),
+            emoji_use: EmojiUse::default(),
+            emoji_watchers: vec![],
             timelines: HashMap::new(),
             thread_lists: HashMap::new(),
             started: vec![],
@@ -182,6 +189,7 @@ impl LiveData {
                 outbox.new_queue();
                 timelines.values_mut().for_each(TimelineState::reload);
                 thread_lists.values_mut().for_each(ThreadListState::reload);
+                self.emoji_changed();
             }
             Update::Event(event) => {
                 let store = store.as_mut().ok_or("event before snapshot")?;
@@ -195,6 +203,9 @@ impl LiveData {
                     list.apply(&event.data, store);
                 }
                 self.look_for_ours(&event.data);
+                if emoji_depend_on(&event.data) {
+                    self.emoji_changed();
+                }
                 self.after_sending();
             }
         }
@@ -273,6 +284,12 @@ impl LiveData {
         let here = timelines.filter(|timeline| timeline.place(store) == place);
         // by id, so the last one stays
         here.flat_map(TimelineState::senders).collect()
+    }
+
+    pub fn emoji_changed(&mut self) {
+        // a full channel tells them already
+        self.emoji_watchers
+            .retain(|watcher| !matches!(watcher.try_send(()), Err(TrySendError::Closed(_))));
     }
 
     pub fn emoji_url(&self) -> &str {
@@ -439,6 +456,7 @@ impl Core {
         let composers = self.composers.clone();
         let live = Arc::new(Live::new(account_id, realm, accounts, composers, outbox));
         live.lock().collapsed = self.collapsed_sections(account_id)?;
+        live.lock().emoji_use = self.emoji_use(account_id)?;
         let (writer, session) = (live.clone(), self.session.clone());
         let accounts = self.accounts.clone();
         let poller = client.clone();

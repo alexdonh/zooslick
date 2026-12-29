@@ -312,6 +312,7 @@ fn emoji_by_name() {
 
     for (id, name, deactivated) in [("1", "party", false), ("2", "smite", true)] {
         let emoji = RealmEmoji {
+            author_id: None,
             id: id.into(),
             name: name.into(),
             source_url: "/custom.png".into(),

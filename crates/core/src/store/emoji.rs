@@ -29,7 +29,9 @@ pub(crate) async fn load(client: Client, live: Arc<Live>, wanted: Arc<Notify>) {
         let list = list.and_then(|json| serde_json::from_slice(&json).map_err(|e| e.to_string()));
         match list {
             Ok(names) => {
-                live.lock().emoji = Arc::new(names);
+                let mut live = live.lock();
+                live.emoji = Arc::new(names);
+                live.emoji_changed();
                 loaded = url;
             }
             Err(e) => {

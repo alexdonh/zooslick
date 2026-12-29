@@ -52,6 +52,7 @@ impl Core {
         reaction: ReactionRow,
     ) -> Result<()> {
         let client = self.client(account_id)?;
+        let used = (!reaction.mine).then(|| (reaction.kind, reaction.code.clone()));
         self.run(async move {
             let emoji = Emoji {
                 name: &reaction.name,
@@ -64,7 +65,11 @@ impl Core {
             }
             Ok(())
         })
-        .await
+        .await?;
+        if let Some((kind, code)) = used {
+            self.count_emoji(account_id, kind, &code);
+        }
+        Ok(())
     }
 
     /// `name` as in [`Core::find_emoji`].
@@ -73,8 +78,9 @@ impl Core {
         let emoji = self.read_live(account_id, |live| {
             emoji_code(live.store.as_ref()?, &live.emoji, &name)
         })?;
+        let (code, reaction_type) = emoji.ok_or(Error::UnknownEmoji)?;
+        let used = code.clone();
         self.run(async move {
-            let (code, reaction_type) = emoji.ok_or(Error::UnknownEmoji)?;
             let emoji = Emoji {
                 name: &name,
                 code: &code,
@@ -82,7 +88,9 @@ impl Core {
             };
             Ok(client.add_reaction(message_id, emoji).await?)
         })
-        .await
+        .await?;
+        self.count_emoji(account_id, reaction_type, &used);
+        Ok(())
     }
 
     /// The best first. Without a query, the popular ones come first.
@@ -279,7 +287,11 @@ fn title(store: &Store, realm: &Url, target: &TimelineTarget) -> Title {
 }
 
 /// What the server knows an emoji by.
-fn emoji_code(store: &Store, names: &EmojiNames, name: &str) -> Option<(String, ReactionType)> {
+pub(super) fn emoji_code(
+    store: &Store,
+    names: &EmojiNames,
+    name: &str,
+) -> Option<(String, ReactionType)> {
     let mut custom = store.realm.emoji.values();
     // custom ones take the names of others over
     if let Some(emoji) = custom.find(|e| !e.deactivated && e.name == name) {

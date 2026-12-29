@@ -38,7 +38,7 @@ use crate::{
     },
     sync::{Connections, LiveData},
 };
-pub(crate) use complete::find_emoji;
+pub(crate) use complete::{POPULAR, ZULIP, emoji_row, find_emoji};
 
 /// A crash loses at most this much typing.
 const SAVE_AFTER: Duration = Duration::from_millis(500);

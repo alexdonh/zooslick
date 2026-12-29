@@ -26,6 +26,12 @@ pub enum Error {
     ReservedName,
     #[error("no such emoji")]
     UnknownEmoji,
+    #[error("not a name for an emoji")]
+    BadEmojiName,
+    #[error("another custom emoji has this name")]
+    EmojiNameTaken,
+    #[error("only administrators may replace this emoji")]
+    BuiltInEmoji,
     #[error("not a link for the browser")]
     UnsafeLink,
     /// A login link arrived although nobody is signing in, or it was used already.
@@ -75,6 +81,13 @@ impl Error {
             Self::NoAccount => "This account was removed.",
             Self::NotConnected => "Not connected.",
             Self::UnknownEmoji => "This emoji is not available here.",
+            Self::BadEmojiName => {
+                "Use letters from a to z, digits, - and _. A letter or a digit comes last."
+            }
+            Self::EmojiNameTaken => "There is already an emoji with this name.",
+            Self::BuiltInEmoji => {
+                "Zulip has an emoji with this name. Only administrators can replace it."
+            }
             Self::UnsafeLink => "Zoolip does not open links of this kind.",
             Self::NoPendingLogin => "This sign-in link was used already. Start again.",
             Self::WrongRealm => "This sign-in link belongs to another organization.",
