@@ -3,7 +3,7 @@
 use gpui_kit::*;
 use zoolip_core::Notice;
 
-use crate::{accounts::Accounts, core, log_error, show_window};
+use crate::{accounts::Accounts, core, log_error, settings::Settings, show_window};
 
 pub fn init(cx: &mut App) {
     cx.set_app_identity("com.zoolip.app", "Zoolip");
@@ -47,18 +47,22 @@ fn tell(notice: Notice, cx: &mut App) {
             sounds,
         } => {
             let paused = core(cx).notifications_paused();
+            let settings = *cx.global::<Settings>();
             if is_in_use(cx) || !matches!(paused, Ok(None)) {
                 return log_error(paused.map(drop));
             }
-            if shows {
+            if shows && settings.banners {
                 cx.show_system_notification(SystemNotification {
                     tag: tag(account_id, message_id).into(),
                     title: title.into(),
-                    body: text.into(),
+                    body: match settings.previews {
+                        true => text.into(),
+                        false => "New message".into(),
+                    },
                     actions: vec![],
                 });
             }
-            if sounds {
+            if sounds && settings.sounds {
                 play_sound(cx);
             }
         }

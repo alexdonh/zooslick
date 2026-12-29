@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use gpui_kit::{
     component::{
-        ActiveTheme, IconName, Sizable, Theme, TitleBar, WindowExt,
+        ActiveTheme, IconName, Sizable, TitleBar, WindowExt,
         button::{Button, ButtonVariants},
         h_flex, v_flex,
     },
@@ -24,6 +24,7 @@ use crate::{
     login::Login,
     people::{ShowGroup, ShowPerson},
     rail::Rail,
+    settings::{SettingsView, apply_theme},
     shortcuts_window, status,
     switcher::Switcher,
     theme, window_bounds,
@@ -75,7 +76,7 @@ impl Workspace {
                     this.remember_bounds(window, cx)
                 }),
                 cx.observe_window_appearance(window, |_, window, cx| {
-                    Theme::sync_system_appearance(Some(window), cx)
+                    apply_theme(window.appearance(), cx)
                 }),
                 // a button can go away with its row, and shortcuts work only with a focus
                 cx.on_focus_lost(window, |this, window, cx| {
@@ -254,6 +255,7 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &OpenActivity, window, cx| {
                 this.with_view(cx, |view, cx| view.open_page(Page::Activity, window, cx));
             }))
+            .on_action(|_: &OpenSettings, window, cx| SettingsView::show(window, cx))
             .on_action(cx.listener(|this, _: &BrowseChannels, window, cx| {
                 this.with_view(cx, |view, cx| view.browse_channels(window, cx));
             }))

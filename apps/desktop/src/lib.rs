@@ -27,6 +27,7 @@ mod outgoing;
 pub mod people;
 mod rail;
 mod search;
+pub mod settings;
 mod shortcuts_window;
 pub mod sidebar;
 mod single_instance;
@@ -180,6 +181,7 @@ pub fn init(core: Arc<Core>, cx: &mut App) {
     gpui_kit::init(cx);
     theme::init(cx);
     cx.set_global(GlobalCore(core));
+    settings::init(cx);
     let accounts = cx.new(Accounts::new);
     cx.set_global(GlobalAccounts(accounts));
     notify::init(cx);
@@ -256,6 +258,8 @@ fn init_menus(cx: &mut App) {
     cx.bind_keys(keys);
     cx.set_menus([
         Menu::new("Zoolip").items([
+            MenuItem::action("Settings…", keymap::OpenSettings),
+            MenuItem::separator(),
             MenuItem::os_submenu("Services", SystemMenuType::Services),
             MenuItem::separator(),
             MenuItem::action("Hide Zoolip", Hide),

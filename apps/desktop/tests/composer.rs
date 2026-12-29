@@ -10,6 +10,7 @@ use zoolip_core::{
     content::plain_text,
     vm::{self, MessageRow, Row, TimelineStart, TimelineTarget},
 };
+use zoolip_desktop::settings::Settings;
 use zoolip_desktop::{accounts::Accounts, composer::Composer};
 
 /// One pixel.
@@ -275,7 +276,7 @@ fn live_drafts_and_keys(cx: &mut TestAppContext) {
     let _ = window.update(cx, |_, window, _| window.remove_window());
     drop(view);
     cx.run_until_parked();
-    core.set_setting("enter_sends", "false").unwrap();
+    cx.update(|cx| cx.global_mut::<Settings>().enter_sends = false);
     let (window, view) = open_composer(cx, alice.id, to_bob);
     assert_eq!(value(cx, &view), "xin a\ntwo");
     press(cx, window, "enter");

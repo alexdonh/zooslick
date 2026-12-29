@@ -32,12 +32,11 @@ use crate::{
     message_card::day_and_time,
     message_details::MessageDetails,
     people::{ShowPerson, status_image},
+    settings::Density,
     theme,
     timeline::{Editing, TimelineEvent, TimelineView},
     when::time_menu,
 };
-
-const AVATAR: Pixels = px(36.);
 
 impl TimelineView {
     pub(crate) fn message(
@@ -49,6 +48,7 @@ impl TimelineView {
         let id = row.id;
         let theme = cx.theme();
         let is_active = self.with_buttons() == Some(id);
+        let density = Density::of(cx);
         let is_hidden = row.sender_muted && !self.revealed.contains(&id);
         let editing = self.editing.as_ref().filter(|e| e.message_id == id);
 
@@ -109,7 +109,7 @@ impl TimelineView {
             .items_start()
             .gap_2()
             .px_5()
-            .py(px(if row.show_header { 8. } else { 4. }))
+            .py(density.space(row.show_header))
             .when_some(highlight, |div, color| div.bg(color))
             .when(row.mentions_us, |div| {
                 let bar = gpui_kit::div().absolute().left_0().top_0().bottom_0();
@@ -434,7 +434,7 @@ impl TimelineView {
     /// Our own message that the server does not have yet.
     pub(crate) fn unsent(&self, row: &OutboxRow, cx: &Context<Self>) -> AnyElement {
         let theme = cx.theme();
-        let id = row.local_id;
+        let (id, density) = (row.local_id, Density::of(cx));
         let problem = match &row.state {
             OutboxState::Sending => None,
             OutboxState::Failed(reason) => Some(format!("Not sent: {reason}")),
@@ -498,7 +498,7 @@ impl TimelineView {
         };
         let side = match row.show_header {
             true => avatar(account, &row.sender_name, &row.avatar_url, cx),
-            false => div().w(AVATAR).flex_none(),
+            false => div().w(density.avatar()).flex_none(),
         };
         h_flex()
             .id(("unsent", id as u64))
@@ -509,7 +509,7 @@ impl TimelineView {
             .items_start()
             .gap_2()
             .px_5()
-            .py(px(if row.show_header { 8. } else { 4. }))
+            .py(density.space(row.show_header))
             .child(side)
             .child(
                 v_flex()
@@ -569,15 +569,16 @@ fn editor(editing: &Editing, cx: &Context<TimelineView>) -> Div {
 }
 
 pub(crate) fn avatar(account: i64, name: &str, url: &str, cx: &App) -> Div {
+    let side = Density::of(cx).avatar();
     let initial = name.chars().take(1).collect::<String>().to_uppercase();
     let initial = div()
         .size_full()
         .text_center()
-        .line_height(AVATAR)
+        .line_height(side)
         .font_weight(FontWeight::BOLD)
         .child(initial);
     div()
-        .size(AVATAR)
+        .size(side)
         .flex_none()
         .mt(px(2.))
         .rounded(px(6.))
@@ -595,7 +596,7 @@ fn clock(row: &MessageRow, is_active: bool, cx: &App) -> Div {
     // there is no room for more
     let short = clock.split(' ').next().unwrap_or_default().to_owned();
     div()
-        .w(AVATAR)
+        .w(Density::of(cx).avatar())
         .flex_none()
         .text_right()
         .text_size(px(11.))

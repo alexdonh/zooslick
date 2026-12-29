@@ -32,6 +32,7 @@ use crate::{
     image_loader::Picture,
     key,
     message_card::day_and_time,
+    settings::Settings,
     when::time_menu,
 };
 
@@ -45,7 +46,6 @@ actions!(
 /// While completions are shown.
 const COMPLETING: &str = "Completing > Input";
 /// `false`: Enter makes a line, and only Cmd or Ctrl with Enter sends.
-const ENTER_SENDS: &str = "enter_sends";
 /// Typing after a pause this long is a new step to undo.
 const PAUSE: Duration = Duration::from_millis(400);
 
@@ -90,6 +90,7 @@ pub struct Composer {
     pause: Task<()>,
     _updates: Task<()>,
     _input: [Subscription; 2],
+    _settings: Subscription,
 }
 
 impl Composer {
@@ -100,7 +101,7 @@ impl Composer {
         cx: &mut App,
     ) -> Result<Entity<Self>> {
         let core = core(cx);
-        let enter_sends = core.setting(ENTER_SENDS)?.as_deref() != Some("false");
+        let enter_sends = cx.global::<Settings>().enter_sends;
         let composer = core.composer(account, target)?;
         Ok(cx.new(|cx| {
             let text = SharedString::from(composer.text());
@@ -130,6 +131,11 @@ impl Composer {
                 picker: None,
                 is_scheduling: false,
                 pause: Task::ready(()),
+                _settings: cx.observe_global::<Settings>(|this: &mut Self, cx| {
+                    let enter_sends = cx.global::<Settings>().enter_sends;
+                    this.input
+                        .update(cx, |input, cx| input.set_submit_on_enter(enter_sends, cx));
+                }),
                 _updates: cx.spawn_in(window, async move |this, cx| {
                     while let Ok(state) = updates.recv().await {
                         let update = |this: &mut Self,

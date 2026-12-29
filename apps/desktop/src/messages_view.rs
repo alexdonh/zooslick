@@ -31,6 +31,7 @@ use crate::{
     key,
     list_page::{PageEvent, nothing},
     message_card::{Handler, message_card},
+    settings::Settings,
     theme,
     timeline::open_link,
 };
@@ -59,6 +60,7 @@ pub struct MessagesView {
     focus: FocusHandle,
     list: ListState,
     _updates: Task<()>,
+    _settings: Subscription,
 }
 
 impl EventEmitter<PageEvent> for MessagesView {}
@@ -77,6 +79,10 @@ impl MessagesView {
             open_spoilers: HashSet::new(),
             focus: cx.focus_handle(),
             list: ListState::new(0, ListAlignment::Top, px(400.)),
+            _settings: cx.observe_global::<Settings>(|this: &mut Self, cx| {
+                this.list.remeasure();
+                cx.notify();
+            }),
             _updates: cx.spawn(async move |this, cx| {
                 while let Ok(diffs) = updates.recv().await {
                     let update = |this: &mut Self, cx: &mut Context<Self>| this.update(diffs, cx);

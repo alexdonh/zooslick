@@ -24,6 +24,7 @@ use crate::{
     icons::IconName,
     key,
     message_card::{Handler, message_card},
+    settings::Settings,
     timeline::open_link,
 };
 
@@ -77,6 +78,7 @@ pub struct SearchView {
     /// A new one takes the place of the old one, so that its answer cannot come later.
     _request: Task<()>,
     _input: Subscription,
+    _settings: Subscription,
 }
 
 impl EventEmitter<SearchEvent> for SearchView {}
@@ -113,6 +115,10 @@ impl SearchView {
             state: State::New,
             chosen: None,
             list: ListState::new(0, ListAlignment::Top, px(400.)),
+            _settings: cx.observe_global::<Settings>(|this: &mut Self, cx| {
+                this.list.remeasure();
+                cx.notify();
+            }),
             open_spoilers: HashSet::new(),
             _request: Task::ready(()),
             _input: events,

@@ -102,13 +102,13 @@ impl ContentColors {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::prelude::v1::test; // not the one of gpui_kit
 
     use super::*;
 
     /// As WCAG 2 defines it.
-    fn contrast(a: Hsla, b: Hsla) -> f32 {
+    pub(crate) fn contrast(a: Hsla, b: Hsla) -> f32 {
         let luminance = |color: Hsla| {
             let color = color.to_rgb();
             let part = |c: f32| match c <= 0.04045 {

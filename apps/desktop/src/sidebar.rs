@@ -25,6 +25,7 @@ use crate::{
     icons::IconName,
     image_loader::Picture,
     key,
+    keymap::OpenSettings,
     list_page::{Page, request},
     people::{describe, person_label, presence_dot, status_image},
     rail::badge,
@@ -158,7 +159,10 @@ impl Sidebar {
                 };
                 let menu = menu
                     .item(item("Set a status…", || SidebarEvent::SetStatus))
-                    .item(item("Profile", || SidebarEvent::ShowMe));
+                    .item(item("Profile", || SidebarEvent::ShowMe))
+                    .item(PopupMenuItem::new("Settings…").on_click(|_, window, cx| {
+                        window.dispatch_action(Box::new(OpenSettings), cx);
+                    }));
                 let Some(is_invisible) = is_invisible else {
                     return menu;
                 };

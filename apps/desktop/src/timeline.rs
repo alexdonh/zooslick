@@ -37,6 +37,7 @@ use crate::{
     keymap::SearchHere,
     lightbox::{Lightbox, LightboxEvent},
     people::ShowPerson,
+    settings::Settings,
     threads_view::ThreadsView,
 };
 
@@ -119,6 +120,7 @@ pub struct TimelineView {
     _tasks: [Task<()>; 2],
     _emoji: Task<()>,
     _activation: Subscription,
+    _settings: Subscription,
 }
 
 pub(crate) struct Picker {
@@ -228,6 +230,10 @@ impl TimelineView {
             _emoji: Task::ready(()),
             // messages in view become read when the person is back
             _activation: cx.observe_window_activation(window, |_, _, cx| cx.notify()),
+            _settings: cx.observe_global::<Settings>(|this: &mut Self, cx| {
+                this.list.remeasure();
+                cx.notify();
+            }),
         }
     }
 

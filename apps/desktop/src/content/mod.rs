@@ -13,7 +13,7 @@ use gpui_kit::{
 };
 use zoolip_core::content::{Align, Block, CodeSpan, Image, Inline, TableRow};
 
-use crate::{icons::IconName, image_loader::Picture, theme::ContentColors};
+use crate::{icons::IconName, image_loader::Picture, settings::Density, theme::ContentColors};
 use flatten::{Piece, StyledRuns, flatten};
 use text::RichText;
 
@@ -46,10 +46,11 @@ pub fn message_content(
         colors: ContentColors::new(cx.theme().mode.is_dark()),
         cx,
     };
+    let (size, line) = Density::of(cx).text();
     drawing
         .blocks(&id.into(), blocks)
-        .text_size(px(15.))
-        .line_height(px(22.))
+        .text_size(size)
+        .line_height(line)
 }
 
 struct Drawing<'a> {
