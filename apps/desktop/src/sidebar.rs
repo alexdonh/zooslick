@@ -7,15 +7,28 @@ use gpui_kit::{
     component::{
         ActiveTheme, Icon, Sizable,
         button::{Button, ButtonCustomVariant, ButtonVariants},
-        h_flex, v_flex,
+        h_flex,
+        menu::{DropdownMenu, PopupMenuItem},
+        v_flex,
     },
     prelude::*,
     *,
 };
 use zoolip_core::vm::TimelineTarget;
-use zoolip_core::vm::{self, ChannelRow, DmRow, ListDiff, Section, SidebarKey, SidebarRow};
+use zoolip_core::vm::{
+    self, Availability, ChannelRow, DmRow, ListDiff, PersonRow, Section, SidebarKey, SidebarRow,
+};
 
-use crate::{icons::IconName, image_loader::Picture, key, list_page::Page, rail::badge};
+use crate::{
+    core,
+    dialog::follow,
+    icons::IconName,
+    image_loader::Picture,
+    key,
+    list_page::{Page, request},
+    people::{describe, person_label, presence_dot, status_image},
+    rail::badge,
+};
 
 actions!(sidebar, [Previous, Next, Open, Collapse, Expand]);
 
@@ -38,6 +51,9 @@ pub enum SidebarEvent {
     OpenThreads,
     OpenPage(Page),
     Browse,
+    NewMessage,
+    SetStatus,
+    ShowMe,
     Collapse(Section, bool),
 }
 
@@ -50,7 +66,9 @@ pub struct Sidebar {
     cursor: Option<SidebarKey>,
     focus: FocusHandle,
     scroll: UniformListScrollHandle,
+    me: Option<PersonRow>,
     _updates: Task<()>,
+    _changes: Task<()>,
 }
 
 impl EventEmitter<SidebarEvent> for Sidebar {}
@@ -61,7 +79,7 @@ impl Sidebar {
         updates: Receiver<Vec<ListDiff<SidebarRow>>>,
         cx: &mut Context<Self>,
     ) -> Self {
-        let follow = cx.spawn(async move |this, cx| {
+        let updates = cx.spawn(async move |this, cx| {
             while let Ok(diffs) = updates.recv().await {
                 let update = |this: &mut Self, cx: &mut Context<Self>| {
                     vm::apply(&mut this.rows, diffs);
@@ -72,15 +90,89 @@ impl Sidebar {
                 }
             }
         });
-        Self {
+        let mut this = Self {
             account,
             rows: vec![],
             open: None,
             cursor: None,
             focus: cx.focus_handle(),
             scroll: UniformListScrollHandle::new(),
-            _updates: follow,
+            me: None,
+            _updates: updates,
+            _changes: follow(account, Self::refresh_me, cx),
+        };
+        this.refresh_me(cx);
+        this
+    }
+
+    fn refresh_me(&mut self, cx: &mut Context<Self>) {
+        let me = core(cx).me(self.account).ok();
+        if me != self.me {
+            self.me = me;
+            cx.notify();
         }
+    }
+
+    /// Our own picture, with what others see of us.
+    fn me(&self, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
+        let me = self.me.as_ref()?;
+        let theme = cx.theme();
+        let look = ButtonCustomVariant::new(cx)
+            .foreground(theme.sidebar_foreground)
+            .hover(theme.sidebar_accent)
+            .active(theme.sidebar_accent);
+        let dot = me.availability;
+        let dot = dot.map(|availability| presence_dot(availability, theme.sidebar, cx));
+        let content = h_flex()
+            .w_full()
+            .gap_2()
+            .child(
+                div()
+                    .relative()
+                    .size(px(24.))
+                    .flex_none()
+                    .child(Picture::new(self.account, me.avatar_url.clone()).round(px(4.)))
+                    .children(dot),
+            )
+            .child(div().min_w_0().truncate().child(me.name.clone()))
+            .children(
+                me.status_emoji
+                    .as_ref()
+                    .map(|status| status_image(self.account, status, px(16.))),
+            )
+            .child(div().flex_1());
+        let (account, this) = (self.account, cx.weak_entity());
+        // `None` where the organization has no presence at all
+        let is_invisible = me.availability.map(|now| now == Availability::Offline);
+        let button = Button::new("me")
+            .custom(look)
+            .w_full()
+            .accessibility_label(format!("You: {}", person_label(me)))
+            .child(content)
+            .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
+                let item = |label: &'static str, event: fn() -> SidebarEvent| {
+                    let this = this.clone();
+                    PopupMenuItem::new(label).on_click(move |_, _, cx| {
+                        let _ = this.update(cx, |_, cx| cx.emit(event()));
+                    })
+                };
+                let menu = menu
+                    .item(item("Set a status…", || SidebarEvent::SetStatus))
+                    .item(item("Profile", || SidebarEvent::ShowMe));
+                let Some(is_invisible) = is_invisible else {
+                    return menu;
+                };
+                let label = match is_invisible {
+                    true => "Show when I am active",
+                    false => "Go invisible",
+                };
+                menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
+                    let core = core(cx);
+                    let set = async move { core.set_invisible(account, !is_invisible).await };
+                    request(set, cx);
+                }))
+            });
+        Some(div().flex_none().px_2().pt_2().child(button))
     }
 
     /// Marks what is open now.
@@ -205,8 +297,21 @@ impl Sidebar {
                 } => (
                     ElementId::Name(format!("section-{}", section_name(section)).into()),
                     section_name(section),
-                    section_content(section, *is_collapsed)
-                        .when(*section == Section::Channels, |row| row.child(browse(cx))),
+                    section_content(section, *is_collapsed).children(match section {
+                        Section::Channels => Some(add_button(
+                            "browse",
+                            "Browse channels",
+                            || SidebarEvent::Browse,
+                            cx,
+                        )),
+                        Section::Dms => Some(add_button(
+                            "new-message",
+                            "New message",
+                            || SidebarEvent::NewMessage,
+                            cx,
+                        )),
+                        _ => None,
+                    }),
                     false,
                     false,
                 ),
@@ -219,8 +324,8 @@ impl Sidebar {
                 ),
                 SidebarRow::Dm(row) => (
                     ElementId::Name(format!("dm-{:?}", row.user_ids).into()),
-                    label(&row.name, row.unread, row.unread, false),
-                    dm_content(self.account, row, theme.sidebar_accent),
+                    dm_label(row),
+                    dm_content(self.account, row, theme.sidebar_accent, theme.sidebar, cx),
                     row.unread > 0,
                     false,
                 ),
@@ -305,22 +410,27 @@ fn section_content(section: &Section, is_collapsed: bool) -> Div {
         .child(name(section_name(section)))
 }
 
-/// Adds channels to the list.
-fn browse(cx: &Context<Sidebar>) -> impl IntoElement + use<> {
+/// Adds to the list.
+fn add_button(
+    id: &'static str,
+    label: &'static str,
+    event: fn() -> SidebarEvent,
+    cx: &Context<Sidebar>,
+) -> impl IntoElement + use<> {
     let theme = cx.theme();
     let look = ButtonCustomVariant::new(cx)
         .foreground(theme.sidebar_foreground)
         .hover(theme.sidebar_border)
         .active(theme.sidebar_border);
-    Button::new("browse")
+    Button::new(id)
         .custom(look)
         .xsmall()
         .icon(IconName::Plus)
-        .accessibility_label("Browse channels")
-        .tooltip("Browse channels")
-        .on_click(cx.listener(|_, _, _, cx| {
+        .accessibility_label(label)
+        .tooltip(label)
+        .on_click(cx.listener(move |_, _, _, cx| {
             cx.stop_propagation();
-            cx.emit(SidebarEvent::Browse);
+            cx.emit(event());
         }))
 }
 
@@ -367,7 +477,22 @@ pub(crate) fn channel_content(row: &ChannelRow) -> Div {
         .when(row.mentions > 0, |div| div.child(badge(row.mentions)))
 }
 
-pub(crate) fn dm_content(account: i64, row: &DmRow, background: Hsla) -> Div {
+fn dm_label(row: &DmRow) -> SharedString {
+    let name = match row.availability {
+        Some(availability) => format!("{}, {}", row.name, describe(availability)),
+        None => row.name.clone(),
+    };
+    label(&name, row.unread, row.unread, false)
+}
+
+/// `around` is the color behind the row.
+pub(crate) fn dm_content(
+    account: i64,
+    row: &DmRow,
+    background: Hsla,
+    around: Hsla,
+    cx: &App,
+) -> Div {
     let initial = match row.user_ids.len() {
         0 | 1 => row.name.chars().take(1).collect::<String>().to_uppercase(),
         n => n.to_string(),
@@ -385,6 +510,7 @@ pub(crate) fn dm_content(account: i64, row: &DmRow, background: Hsla) -> Div {
         .gap_2()
         .child(
             div()
+                .relative()
                 .size(px(20.))
                 .flex_none()
                 .rounded(px(4.))
@@ -392,9 +518,24 @@ pub(crate) fn dm_content(account: i64, row: &DmRow, background: Hsla) -> Div {
                 .text_size(px(12.))
                 .line_height(px(20.))
                 .text_center()
-                .child(picture),
+                .child(picture)
+                .children(
+                    row.availability
+                        .map(|availability| presence_dot(availability, around, cx)),
+                ),
         )
-        .child(name(row.name.clone()))
+        .child(
+            h_flex()
+                .flex_1()
+                .min_w_0()
+                .gap_1()
+                .child(div().min_w_0().truncate().child(row.name.clone()))
+                .children(
+                    row.status_emoji
+                        .as_ref()
+                        .map(|status| status_image(account, status, px(16.))),
+                ),
+        )
         .when(row.unread > 0, |div| div.child(badge(row.unread)))
 }
 
@@ -437,5 +578,6 @@ impl Render for Sidebar {
             .bg(theme.sidebar)
             .text_color(theme.sidebar_foreground)
             .child(list.track_scroll(&self.scroll).flex_1())
+            .children(self.me(cx))
     }
 }

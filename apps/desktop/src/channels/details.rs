@@ -21,20 +21,18 @@ use zoolip_core::{
 };
 
 use super::{
-    DialogEvent, Open, allowed,
     browse::members,
-    confirm,
     create::{field, problem_line},
-    follow, show,
 };
 use crate::{
     accounts::Accounts,
     channel_tabs::{tab, tab_bar},
     content::{ContentEvent, message_content},
     core,
+    dialog::{DialogEvent, Open, allowed, confirm, follow, show},
     icons::IconName,
-    image_loader::Picture,
     list_page::{nothing, request},
+    people::{Profile, ShowPerson, person_line},
     timeline::open_link,
 };
 
@@ -68,6 +66,7 @@ pub(crate) struct Details {
     rows: Vec<PersonRow>,
     open_spoilers: HashSet<SharedString>,
     focus: FocusHandle,
+    open: Open,
     _filter: Subscription,
     _changes: Task<()>,
 }
@@ -80,7 +79,7 @@ impl Details {
             Ok(channel) => channel,
             Err(e) => return Accounts::notify(&e, cx),
         };
-        let view = cx.new(|cx| Self::new(account, channel, window, cx));
+        let view = cx.new(|cx| Self::new(account, channel, open.clone(), window, cx));
         let title = |this: &Self| {
             let mark = if this.channel.is_private { "" } else { "#" };
             format!("{mark}{}", this.channel.name).into()
@@ -91,6 +90,7 @@ impl Details {
     fn new(
         account: i64,
         channel: ChannelDetails,
+        open: Open,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -105,6 +105,7 @@ impl Details {
             rows: vec![],
             open_spoilers: HashSet::new(),
             focus: cx.focus_handle(),
+            open,
             _filter: cx.subscribe(&filter, |this, _, event, cx| {
                 if let InputEvent::Change = event {
                     this.find(cx);
@@ -509,6 +510,11 @@ impl Details {
             .child(div().flex_1().min_h_0().child(list))
     }
 
+    fn profile(&self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        Profile::show(self.account, id, self.open.clone(), window, cx);
+        cx.emit(DialogEvent::Close);
+    }
+
     fn person(
         &self,
         row: &PersonRow,
@@ -526,7 +532,10 @@ impl Details {
                     .small()
                     .label("Remove")
                     .accessibility_label(format!("Remove {}", row.name))
-                    .on_click(move |_, _, cx| remove(cx));
+                    .on_click(move |_, _, cx| {
+                        cx.stop_propagation();
+                        remove(cx);
+                    });
                 // the person leaves instead
                 (!row.is_me).then(|| allowed(button, &self.channel.cannot_remove))
             }
@@ -539,14 +548,12 @@ impl Details {
                     .outline()
                     .label("Add")
                     .accessibility_label(format!("Add {}", row.name))
-                    .on_click(move |_, _, cx| add(cx));
+                    .on_click(move |_, _, cx| {
+                        cx.stop_propagation();
+                        add(cx);
+                    });
                 Some(allowed(button, &self.channel.cannot_add))
             }
-        };
-        let note = match (row.is_me, row.is_bot) {
-            (true, _) => "You",
-            (_, true) => "Bot",
-            _ => "",
         };
         h_flex()
             .id(("person", user_id))
@@ -556,20 +563,9 @@ impl Details {
             .w_full()
             .h(ROW)
             .gap_2()
-            .child(
-                div()
-                    .size(px(28.))
-                    .flex_none()
-                    .child(Picture::new(self.account, row.avatar_url.clone()).round(px(6.))),
-            )
-            .child(div().min_w_0().truncate().child(row.name.clone()))
-            .child(
-                div()
-                    .flex_1()
-                    .text_size(px(12.))
-                    .text_color(cx.theme().muted_foreground)
-                    .child(note),
-            )
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _, window, cx| this.profile(user_id, window, cx)))
+            .children(person_line(self.account, row, cx))
             .children(button)
     }
 }
@@ -597,6 +593,11 @@ impl Render for Details {
             .role(Role::Group)
             .aria_label(format!("{}, {count}", self.channel.name))
             .track_focus(&self.focus)
+            .on_action(
+                cx.listener(|this, ShowPerson(id): &ShowPerson, window, cx| {
+                    this.profile(*id, window, cx);
+                }),
+            )
             .h(HEIGHT)
             .gap_4()
             .child(

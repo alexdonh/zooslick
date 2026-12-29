@@ -22,6 +22,7 @@ fn message(id: u64) -> MessageRow {
         sender_id: 9,
         sender_name: "Bob".into(),
         avatar_url: "https://example.com/bob.png".into(),
+        sender_status: None,
         timestamp: DAY + id as i64,
         show_header: id.is_multiple_of(5),
         // of different heights

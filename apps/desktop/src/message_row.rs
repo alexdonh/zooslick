@@ -30,6 +30,7 @@ use crate::{
     image_loader::Picture,
     key,
     message_card::day_and_time,
+    people::{ShowPerson, status_image},
     theme,
     timeline::{Editing, TimelineEvent, TimelineView},
     when::time_menu,
@@ -81,8 +82,12 @@ impl TimelineView {
             None
         };
         let side = match row.show_header && !is_hidden {
-            true => avatar(self.account, &row.sender_name, &row.avatar_url, cx),
-            false => clock(row, is_active, cx),
+            true => avatar(self.account, &row.sender_name, &row.avatar_url, cx)
+                .id(("sender-picture", id))
+                .cursor_pointer()
+                .on_click(show_sender(row))
+                .into_any_element(),
+            false => clock(row, is_active, cx).into_any_element(),
         };
         let is_plain = !is_hidden && editing.is_none();
         h_flex()
@@ -116,7 +121,7 @@ impl TimelineView {
                     .flex_1()
                     .min_w_0()
                     .when(row.show_header && !is_hidden, |div| {
-                        div.child(header(&row.sender_name, row.timestamp, id, cx))
+                        div.child(self.sender(row, cx))
                     })
                     .child(content)
                     .when(is_plain && !row.reactions.is_empty(), |div| {
@@ -132,6 +137,31 @@ impl TimelineView {
                 div.child(self.toolbar(row, cx))
             })
             .into_any_element()
+    }
+
+    fn sender(&self, row: &MessageRow, cx: &Context<Self>) -> Div {
+        let name = div()
+            .id(("sender", row.id))
+            .test_support()
+            .role(Role::Button)
+            .aria_label(row.sender_name.clone())
+            .truncate()
+            .cursor_pointer()
+            .hover(|style| style.underline())
+            .font_weight(FontWeight::BOLD)
+            .child(row.sender_name.clone())
+            .on_click(show_sender(row));
+        let status = row.sender_status.as_ref().map(|status| {
+            let tooltip = SharedString::from(format!(":{}:", status.name));
+            status_image(self.account, status, px(16.))
+                .id(("sender-status", row.id))
+                .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+        });
+        h_flex()
+            .gap_2()
+            .child(name)
+            .children(status)
+            .child(time(row.timestamp, row.id, cx))
     }
 
     /// Reports the message when its end comes into view, or it fills the view.
@@ -559,8 +589,23 @@ fn clock(row: &MessageRow, is_active: bool, cx: &App) -> Div {
         .when(is_active, |div| div.child(short))
 }
 
-fn header(name: &str, timestamp: i64, id: u64, cx: &App) -> Div {
+fn show_sender(row: &MessageRow) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+    let id = row.sender_id;
+    move |_, window, cx| window.dispatch_action(Box::new(ShowPerson(id)), cx)
+}
+
+fn time(timestamp: i64, id: u64, cx: &App) -> impl IntoElement + use<> {
     let full = SharedString::from(local_time(timestamp));
+    div()
+        .id(("time", id))
+        .flex_none()
+        .text_size(px(12.))
+        .text_color(cx.theme().muted_foreground)
+        .child(local_clock(timestamp))
+        .tooltip(move |window, cx| Tooltip::new(full.clone()).build(window, cx))
+}
+
+fn header(name: &str, timestamp: i64, id: u64, cx: &App) -> Div {
     h_flex()
         .gap_2()
         .child(
@@ -569,15 +614,7 @@ fn header(name: &str, timestamp: i64, id: u64, cx: &App) -> Div {
                 .font_weight(FontWeight::BOLD)
                 .child(name.to_owned()),
         )
-        .child(
-            div()
-                .id(("time", id))
-                .flex_none()
-                .text_size(px(12.))
-                .text_color(cx.theme().muted_foreground)
-                .child(local_clock(timestamp))
-                .tooltip(move |window, cx| Tooltip::new(full.clone()).build(window, cx)),
-        )
+        .child(time(timestamp, id, cx))
 }
 
 /// `/me waves` reads as "Bob waves".

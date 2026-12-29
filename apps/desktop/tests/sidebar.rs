@@ -26,6 +26,8 @@ fn rows() -> Vec<SidebarRow> {
         name: "Bob".into(),
         avatar_url: None,
         is_bot: false,
+        availability: None,
+        status_emoji: None,
         unread: 0,
         mentions: 0,
     };
@@ -60,6 +62,8 @@ fn follows_updates_and_the_keyboard(cx: &mut TestAppContext) {
                 SidebarEvent::OpenThreads => "threads".into(),
                 SidebarEvent::OpenPage(_) => "page".into(),
                 SidebarEvent::Browse => "browse".into(),
+                SidebarEvent::NewMessage => "new message".into(),
+                SidebarEvent::SetStatus | SidebarEvent::ShowMe => unreachable!(),
                 SidebarEvent::Collapse(section, to) => format!("{section:?} {to}"),
             });
         })

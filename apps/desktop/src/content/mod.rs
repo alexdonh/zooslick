@@ -459,7 +459,7 @@ impl Drawing<'_> {
             spots: vec![flatten::Spot {
                 range: 0..text.len(),
                 tooltip: url.into(),
-                url: Some(url.into()),
+                click: Some(flatten::Click::Link(url.into())),
             }],
             ..StyledRuns::plain(text)
         }

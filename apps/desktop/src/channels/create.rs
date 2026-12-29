@@ -13,8 +13,11 @@ use gpui_kit::{
     *,
 };
 
-use super::{DialogEvent, Open, show};
-use crate::{accounts::Accounts, core};
+use crate::{
+    accounts::Accounts,
+    core,
+    dialog::{DialogEvent, Open, show},
+};
 
 pub(super) struct Create {
     account: i64,
@@ -102,7 +105,7 @@ impl Create {
     }
 }
 
-pub(super) fn field(
+pub(crate) fn field(
     id: &'static str,
     label: &'static str,
     state: &Entity<InputState>,
@@ -118,7 +121,7 @@ pub(super) fn field(
         .child(Input::new(state).id(id).aria_label(label))
 }
 
-pub(super) fn problem_line(problem: Option<String>, cx: &App) -> impl IntoElement {
+pub(crate) fn problem_line(problem: Option<String>, cx: &App) -> impl IntoElement {
     let text = problem.unwrap_or_default();
     // always there, so that nothing moves
     div()

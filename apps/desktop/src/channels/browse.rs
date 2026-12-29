@@ -15,10 +15,11 @@ use gpui_kit::{
 };
 use zoolip_core::vm::ChannelItem;
 
-use super::{DialogEvent, Open, allowed, create::Create, follow, show};
+use super::create::Create;
 use crate::{
     accounts::Accounts,
     core,
+    dialog::{DialogEvent, Open, allowed, follow, show},
     icons::IconName,
     list_page::{nothing, request},
     switcher::{Next, Previous},
@@ -190,7 +191,7 @@ impl Browse {
     }
 }
 
-pub(super) fn members(count: u32) -> String {
+pub(crate) fn members(count: u32) -> String {
     match count {
         1 => "1 member".into(),
         _ => format!("{count} members"),

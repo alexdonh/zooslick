@@ -143,7 +143,7 @@ impl Switcher {
             }
             SwitcherRow::Dm(row) => (
                 row.name.clone(),
-                dm_content(self.account, row, theme.accent),
+                dm_content(self.account, row, theme.accent, theme.background, cx),
             ),
             SwitcherRow::Topic {
                 channel_name,

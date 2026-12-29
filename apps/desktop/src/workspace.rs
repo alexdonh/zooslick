@@ -22,6 +22,7 @@ use crate::{
     keymap::*,
     list_page::Page,
     login::Login,
+    people::{ShowGroup, ShowPerson},
     rail::Rail,
     shortcuts_window, status,
     switcher::Switcher,
@@ -256,6 +257,24 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &BrowseChannels, window, cx| {
                 this.with_view(cx, |view, cx| view.browse_channels(window, cx));
             }))
+            .on_action(cx.listener(|this, _: &ShowPeople, window, cx| {
+                this.with_view(cx, |view, cx| view.show_people(None, window, cx));
+            }))
+            .on_action(cx.listener(|this, ShowGroup(id): &ShowGroup, window, cx| {
+                this.with_view(cx, |view, cx| view.show_people(Some(*id), window, cx));
+            }))
+            .on_action(
+                cx.listener(|this, ShowPerson(id): &ShowPerson, window, cx| {
+                    this.with_view(cx, |view, cx| view.show_person(*id, window, cx));
+                }),
+            )
+            .on_action(cx.listener(|this, _: &NewMessage, window, cx| {
+                this.with_view(cx, |view, cx| view.new_message(window, cx));
+            }))
+            // before the views, which may stop these
+            .capture_key_down(|_, _, cx| core(cx).person_is_here())
+            .capture_any_mouse_down(|_, _, cx| core(cx).person_is_here())
+            .on_mouse_move(|_, _, cx| core(cx).person_is_here())
             .on_action(cx.listener(|this, _: &Back, window, cx| {
                 this.with_view(cx, |view, cx| view.travel(true, window, cx));
             }))

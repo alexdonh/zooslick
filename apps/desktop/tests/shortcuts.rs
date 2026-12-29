@@ -69,7 +69,8 @@ fn assert_open(cx: &mut TestAppContext, window: AnyWindowHandle, wanted: &str) {
 }
 
 fn tab_to(cx: &mut TestAppContext, window: AnyWindowHandle, id: &'static str) {
-    for _ in 0..40 {
+    // links and mentions in the messages on the way are stops too
+    for _ in 0..150 {
         if act(cx, window, |window, _| {
             window.find(id).focused() == Some(true)
         }) {

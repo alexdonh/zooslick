@@ -34,6 +34,7 @@ use crate::{
     key,
     keymap::SearchHere,
     lightbox::{Lightbox, LightboxEvent},
+    people::ShowPerson,
     threads_view::ThreadsView,
 };
 
@@ -798,7 +799,10 @@ impl TimelineView {
             true => IconName::Lock,
             false => IconName::Hash,
         });
-        let (name, topic) = title.map(|t| (t.name, t.topic)).unwrap_or_default();
+        let person = title.as_ref().and_then(|title| title.person);
+        // what someone says in their status has the place of a topic
+        let title = title.map(|title| (title.name, title.topic.or(title.status)));
+        let (name, topic) = title.unwrap_or_default();
         let label = match &topic {
             Some(topic) => format!("{name}, {topic}"),
             None => name.clone(),
@@ -830,6 +834,17 @@ impl TimelineView {
                     .text_color(theme.muted_foreground)
                     .children(topic),
             )
+            .children(person.map(|id| {
+                Button::new("show-profile")
+                    .ghost()
+                    .small()
+                    .icon(IconName::Info)
+                    .accessibility_label("Profile")
+                    .tooltip("Profile")
+                    .on_click(move |_, window, cx| {
+                        window.dispatch_action(Box::new(ShowPerson(id)), cx);
+                    })
+            }))
             .children(channel.map(|id| {
                 Button::new("channel-details")
                     .ghost()

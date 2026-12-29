@@ -12,9 +12,12 @@ use gpui_kit::{
 
 use super::{
     ContentEvent, Handler,
-    flatten::{Emoji, Spot, StyledRuns},
+    flatten::{Click, Emoji, Spot, StyledRuns},
 };
-use crate::image_loader::Picture;
+use crate::{
+    image_loader::Picture,
+    people::{ShowGroup, ShowPerson},
+};
 
 pub(crate) struct RichText {
     id: ElementId,
@@ -77,7 +80,7 @@ impl RichText {
             .test_support()
             .size_full()
             .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx));
-        let Some(url) = spot.url.clone() else {
+        let Some(click) = spot.click.clone() else {
             return area.into_any_element();
         };
         let (color, ring) = (cx.theme().link, cx.theme().ring);
@@ -87,7 +90,13 @@ impl RichText {
             .on_click(move |event, window, cx| {
                 // the end of a drag that selects text is no click
                 if event.is_keyboard() || !TextSelection::has_selection(window, cx) {
-                    handler(ContentEvent::OpenLink(url.clone()), window, cx);
+                    match &click {
+                        Click::Link(url) => {
+                            handler(ContentEvent::OpenLink(url.clone()), window, cx);
+                        }
+                        Click::Person(id) => window.dispatch_action(Box::new(ShowPerson(*id)), cx),
+                        Click::Group(id) => window.dispatch_action(Box::new(ShowGroup(*id)), cx),
+                    }
                 }
             })
             // a link on several lines is still one link

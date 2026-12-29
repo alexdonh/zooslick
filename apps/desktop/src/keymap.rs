@@ -18,6 +18,8 @@ actions!(
         OpenThreads,
         OpenActivity,
         BrowseChannels,
+        ShowPeople,
+        NewMessage,
         MarkRead,
         MarkAllRead,
         Back,
@@ -94,6 +96,8 @@ pub(crate) const SHORTCUTS: &[(&str, &[Shortcut])] = &[
                 EVERYWHERE,
                 BrowseChannels
             ),
+            shortcut!("People", ["secondary-shift-e"], EVERYWHERE, ShowPeople),
+            shortcut!("New message", ["secondary-n"], EVERYWHERE, NewMessage),
             shortcut!("Back", ["secondary-["], EVERYWHERE, Back),
             shortcut!("Forward", ["secondary-]"], EVERYWHERE, Forward),
             Shortcut {

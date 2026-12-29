@@ -18,11 +18,13 @@ use zoolip_core::{
 
 use crate::{
     accounts::Accounts,
-    channels::{Browse, Details, Open, follow},
+    channels::{Browse, Details},
     composer::{Composer, ComposerEvent},
     core,
+    dialog::{Open, follow},
     list_page::{ListPage, Page, PageEvent, Source},
     log_error,
+    people::{NewMessage, People, Profile, SetStatus},
     search::{SearchEvent, SearchView},
     sidebar::{Sidebar, SidebarEvent},
     thread_pane::{ThreadEvent, ThreadPane},
@@ -114,6 +116,12 @@ impl AccountView {
             }
             SidebarEvent::OpenThreads => self.open_threads(window, cx),
             SidebarEvent::OpenPage(page) => self.open_page(*page, window, cx),
+            SidebarEvent::SetStatus => SetStatus::show(self.id, window, cx),
+            SidebarEvent::ShowMe => match core(cx).me(self.id) {
+                Ok(me) => self.show_person(me.id, window, cx),
+                Err(e) => Accounts::notify(&e, cx),
+            },
+            SidebarEvent::NewMessage => self.new_message(window, cx),
             SidebarEvent::Browse => self.browse_channels(window, cx),
             SidebarEvent::Collapse(section, is_collapsed) => {
                 log_error(core(cx).collapse_section(self.id, section, *is_collapsed));
@@ -259,6 +267,23 @@ impl AccountView {
             }
         })
         .detach();
+    }
+
+    pub fn show_person(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        Profile::show(self.id, id, Self::opener(cx), window, cx);
+    }
+
+    /// Everyone, or the members of a group.
+    pub fn show_people(&mut self, group: Option<u64>, window: &mut Window, cx: &mut Context<Self>) {
+        if !window.has_active_dialog(cx) {
+            People::show(self.id, group, Self::opener(cx), window, cx);
+        }
+    }
+
+    pub fn new_message(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !window.has_active_dialog(cx) {
+            NewMessage::show(self.id, Self::opener(cx), window, cx);
+        }
     }
 
     pub fn browse_channels(&mut self, window: &mut Window, cx: &mut Context<Self>) {

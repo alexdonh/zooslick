@@ -69,6 +69,10 @@ for user in (alice, bob, carol, dave):
 groups = {g["name"]: g["id"] for g in api(alice, "GET", "user_groups")["user_groups"]}
 everyone, admins, nobody = (groups[f"role:{n}"] for n in ("everyone", "administrators", "nobody"))
 
+if "makers" not in groups:
+    members = [alice.id, bob.id]
+    api(alice, "POST", "user_groups/create", name="makers", description="Those who make things", members=members)
+
 # People allowed at organization level can move messages in every channel, so that
 # setting is narrowed here and opened again per channel.
 api(alice, "PATCH", "realm", can_move_messages_between_topics_group={"new": admins})

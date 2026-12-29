@@ -41,7 +41,14 @@ const EMOJI: &str = "—";
 pub(crate) struct Spot {
     pub range: Range<usize>,
     pub tooltip: String,
-    pub url: Option<String>,
+    pub click: Option<Click>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Click {
+    Link(String),
+    Person(u64),
+    Group(u64),
 }
 
 /// Without pictures, emoji are their names.
@@ -167,7 +174,7 @@ impl Flattener<'_> {
             Inline::Code(content) => self.add_all(content, self.code_look(look)),
             Inline::Link { url, content } => {
                 look.style.color = Some(colors.link);
-                self.spot(url.clone(), Some(url.clone()), |this| {
+                self.spot(url.clone(), Some(Click::Link(url.clone())), |this| {
                     this.add_all(content, look);
                 });
             }
@@ -176,7 +183,21 @@ impl Flattener<'_> {
             | Inline::WildcardMention { text } => {
                 look.style.color = Some(colors.mention.0);
                 look.style.background_color = Some(colors.mention.1);
-                self.push(text, look);
+                let click = match inline {
+                    Inline::UserMention { user_id, .. } => user_id.map(Click::Person),
+                    Inline::GroupMention { group_id, .. } => Some(Click::Group(*group_id)),
+                    _ => None,
+                };
+                match click {
+                    Some(click) => {
+                        let tooltip = match click {
+                            Click::Group(_) => "Show members",
+                            _ => "Show profile",
+                        };
+                        self.spot(tooltip.into(), Some(click), |this| this.push(text, look));
+                    }
+                    None => self.push(text, look),
+                }
             }
             Inline::UnicodeEmoji { emoji, .. } => self.push(emoji, look),
             Inline::CustomEmoji { url, text } if self.has_pictures => {
@@ -212,7 +233,7 @@ impl Flattener<'_> {
         look
     }
 
-    fn spot(&mut self, tooltip: String, url: Option<String>, add: impl FnOnce(&mut Self)) {
+    fn spot(&mut self, tooltip: String, click: Option<Click>, add: impl FnOnce(&mut Self)) {
         let (piece, start) = (self.pieces.len(), self.runs.text.len());
         add(self);
         // after an image in the link, only what follows it is left here
@@ -222,7 +243,7 @@ impl Flattener<'_> {
             self.runs.spots.push(Spot {
                 range,
                 tooltip,
-                url,
+                click,
             });
         }
     }
@@ -297,6 +318,32 @@ mod tests {
             panic!("{:?}", runs.spots)
         };
         assert_eq!(&runs.text[spot.range.clone()], "abcd\ntừ");
+    }
+
+    #[test]
+    fn mentions_open_who_they_are_about() {
+        let person = |user_id| Inline::UserMention {
+            user_id,
+            silent: false,
+            text: "@Bob".into(),
+        };
+        let group = Inline::GroupMention {
+            group_id: 5,
+            silent: true,
+            text: "makers".into(),
+        };
+        let everyone = Inline::WildcardMention {
+            text: "@all".into(),
+        };
+        let runs = only(&[person(Some(9)), person(None), group, everyone]);
+        assert_eq!(runs.text, "@Bob@Bobmakers@all");
+        let spots = runs.spots.into_iter();
+        let spots: Vec<_> = spots.map(|spot| (spot.range, spot.click)).collect();
+        let wanted = [
+            (0..4, Some(Click::Person(9))),
+            (8..14, Some(Click::Group(5))),
+        ];
+        assert_eq!(spots, wanted);
     }
 
     #[test]

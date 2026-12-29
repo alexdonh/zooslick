@@ -7,6 +7,7 @@ mod channel_tabs;
 mod channels;
 pub mod composer;
 pub mod content;
+mod dialog;
 mod emoji_picker;
 pub mod gallery;
 mod icons;
@@ -22,6 +23,7 @@ mod message_row;
 mod messages_view;
 mod notify;
 mod outgoing;
+pub mod people;
 mod rail;
 mod search;
 mod shortcuts_window;
@@ -281,6 +283,9 @@ fn init_menus(cx: &mut App) {
             MenuItem::action("Threads", keymap::OpenThreads),
             MenuItem::action("Activity", keymap::OpenActivity),
             MenuItem::action("Browse Channels", keymap::BrowseChannels),
+            MenuItem::action("People", keymap::ShowPeople),
+            MenuItem::separator(),
+            MenuItem::action("New Message", keymap::NewMessage),
         ]),
         Menu::new("Window").items([
             MenuItem::action("Minimize", Minimize),
