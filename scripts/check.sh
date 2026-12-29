@@ -16,11 +16,9 @@ run() {
 
 run format cargo fmt --all --check
 run licenses cargo deny check licenses
-# clippy and tests share the cargo build lock, so they run one after the other
-run clippy-and-tests bash -c '
-    cargo clippy --workspace --all-targets -- -D warnings; a=$?
-    cargo nextest run --workspace --no-tests=pass; b=$?
-    exit $((a | b))'
+# its own build folder, or the two would wait for each other's lock
+run clippy env CARGO_TARGET_DIR=target/clippy cargo clippy --workspace --all-targets -- -D warnings
+run tests cargo nextest run --workspace --no-tests=pass
 
 failed=0
 for i in "${!pids[@]}"; do
