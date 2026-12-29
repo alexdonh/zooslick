@@ -20,6 +20,8 @@ pub struct Login {
     password: Entity<InputState>,
     link: Entity<InputState>,
     server: Option<Server>,
+    /// The person was signed in before.
+    again: bool,
     /// The person went to the browser.
     waiting: bool,
     error: Option<SharedString>,
@@ -75,6 +77,7 @@ impl Login {
             password,
             link,
             server: None,
+            again: known.is_some(),
             waiting: false,
             error: None,
             request: None,
@@ -301,6 +304,11 @@ impl Render for Login {
             .overflow_y_scroll()
             .items_center()
             .justify_center()
+            .gap_4()
+            .when(self.again, |login| {
+                let text = "You were signed out. Sign in again; what you wrote is kept.";
+                login.child(hint(text, cx).w(px(360.)))
+            })
             .child(
                 form.w(px(360.))
                     .when_some(self.error.clone(), |form, error| {

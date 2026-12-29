@@ -15,6 +15,7 @@ mod message_row;
 mod rail;
 pub mod sidebar;
 mod single_instance;
+mod status;
 pub mod theme;
 pub mod timeline;
 mod window_bounds;

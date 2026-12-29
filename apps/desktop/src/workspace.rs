@@ -12,6 +12,8 @@ use gpui_kit::{
     *,
 };
 
+use zoolip_core::ConnectionState;
+
 use crate::{
     CloseWindow, Minimize, Zoom,
     account_view::AccountView,
@@ -19,14 +21,15 @@ use crate::{
     core,
     login::Login,
     rail::Rail,
-    theme, window_bounds,
+    status, theme, window_bounds,
 };
 
 pub struct Workspace {
     focus: FocusHandle,
     accounts: Entity<Accounts>,
     rail: Entity<Rail>,
-    login: Option<Entity<Login>>,
+    /// With the account, if it is one that has to sign in again.
+    login: Option<(Option<i64>, Entity<Login>)>,
     /// By account. Made when first shown.
     views: HashMap<i64, Entity<AccountView>>,
     bounds: WindowBounds,
@@ -80,11 +83,20 @@ impl Workspace {
 
     fn accounts_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let accounts = self.accounts.read(cx);
-        let active = accounts.active().map(|row| row.id);
-        let shown = active.filter(|_| !accounts.adding);
+        let shown = accounts.active().filter(|_| !accounts.adding);
+        let signed_out = shown.filter(|row| row.state == Some(ConnectionState::LoggedOut));
+        let signed_out = signed_out.map(|row| (row.id, (row.realm_url.clone(), row.email.clone())));
+        let shown = shown.map(|row| row.id);
         let ids: Vec<_> = accounts.rows.iter().map(|row| row.id).collect();
         self.views.retain(|id, _| ids.contains(id));
-        if let Some(id) = shown {
+        let login_for = self.login.as_ref().map(|(account, _)| *account);
+        if let Some((id, known)) = signed_out {
+            // the view stays, and with it what was being written
+            if login_for != Some(Some(id)) {
+                let login = cx.new(|cx| Login::new(Some(known), window, cx));
+                self.login = Some((Some(id), login));
+            }
+        } else if let Some(id) = shown {
             if self.login.take().is_some() {
                 window.focus(&self.focus, cx);
             }
@@ -94,12 +106,12 @@ impl Workspace {
             {
                 self.views.insert(id, view);
             }
-        } else if self.login.is_none() {
+        } else if login_for != Some(None) {
             // or the login would be gone, and with it its request, as soon as the new account
             // is in the list
             self.accounts
                 .update(cx, |accounts, _| accounts.adding = true);
-            self.login = Some(cx.new(|cx| Login::new(None, window, cx)));
+            self.login = Some((None, cx.new(|cx| Login::new(None, window, cx))));
         }
         cx.notify();
     }
@@ -117,12 +129,20 @@ impl Workspace {
 impl Render for Workspace {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let accounts = self.accounts.read(cx);
-        let view = accounts.active().and_then(|row| self.views.get(&row.id));
+        let active = accounts.active().filter(|_| self.login.is_none());
+        let state = active.and_then(|row| row.state);
         let notice = accounts.notice.clone();
         let theme = cx.theme();
-        let content = match &self.login {
-            Some(login) => Some(login.clone().into_any_element()),
-            None => view.map(|view| view.clone().into_any_element()),
+        let content = match (&self.login, active, state) {
+            (Some((_, login)), ..) => Some(login.clone().into_any_element()),
+            (_, Some(row), Some(ConnectionState::UnsupportedServer { feature_level })) => {
+                Some(status::unsupported(row.id, feature_level).into_any_element())
+            }
+            (_, Some(row), _) => {
+                let view = self.views.get(&row.id);
+                view.map(|view| view.clone().into_any_element())
+            }
+            _ => None,
         };
         v_flex()
             .id("workspace")
@@ -152,6 +172,9 @@ impl Render for Workspace {
                             .flex_1()
                             .min_w_0()
                             .children(notice.map(|text| self.notice(text, cx)))
+                            .when(state == Some(ConnectionState::Reconnecting), |content| {
+                                content.child(status::reconnecting(cx))
+                            })
                             .child(div().flex_1().min_h_0().children(content)),
                     ),
             )
