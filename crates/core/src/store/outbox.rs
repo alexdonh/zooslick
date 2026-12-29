@@ -8,14 +8,18 @@ use tokio::{
     sync::Notify,
     time::{sleep, timeout},
 };
-use zoolip_api::{Client, Destination, Effect, Error, EventData, NewMessage, SentMessage};
+use zoolip_api::{
+    Client, Destination, Effect, Error, EventData, Message, NewMessage, SentMessage,
+    VisibilityPolicy,
+};
 
-use super::Conversation;
+use super::{Conversation, TopicKey};
 use crate::{
     Core, Result,
     session::Session,
     sync::Live,
-    vm::{TimelineTarget, topic_move},
+    thread::reply::{Start, Thread, find_thread},
+    vm::{TimelineTarget, renames},
 };
 
 /// How long servers remember a key at least.
@@ -47,6 +51,10 @@ pub(crate) struct Unsent {
     /// Seconds since 1970.
     pub created_at: i64,
     pub step: Step,
+    /// Goes before the text. A reply with one is not in the thread of its message.
+    pub quote: Option<String>,
+    /// A copy goes to the channel.
+    pub also_in_channel: bool,
     /// Makes repeating safe. Only when the server knew what to do with it.
     key: Option<String>,
     /// Only one attempt so far.
@@ -65,6 +73,8 @@ pub(crate) struct Outbox {
     // ponytail: a slow answer holds up other conversations too; one at a time per conversation
     // if that is a nuisance
     running: Option<i64>,
+    /// Those that the server has since [`Self::take_sent`], under these ids.
+    sent: Vec<(Unsent, u64)>,
     wanted: Arc<Notify>,
 }
 
@@ -83,6 +93,7 @@ impl Outbox {
             account_id,
             messages,
             running: None,
+            sent: vec![],
             wanted: Arc::default(),
         })
     }
@@ -106,15 +117,22 @@ impl Outbox {
         &mut self,
         target: TimelineTarget,
         text: String,
+        also_in_channel: bool,
         now: i64,
         also: impl FnOnce(&Connection) -> rusqlite::Result<()>,
     ) -> Result<i64> {
         let mut db = self.session.db.lock();
         let db = db.transaction()?;
         let message = db.query_row(
-            "INSERT INTO outbox (account_id, dest, content, step, created_at)
-             VALUES (?1, ?2, ?3, 'queued', ?4) RETURNING *",
-            params![self.account_id, to_json(&target), text, now],
+            "INSERT INTO outbox (account_id, dest, content, step, created_at, also_in_channel)
+             VALUES (?1, ?2, ?3, 'queued', ?4, ?5) RETURNING *",
+            params![
+                self.account_id,
+                to_json(&target),
+                text,
+                now,
+                also_in_channel
+            ],
             read,
         )?;
         also(&db)?;
@@ -183,6 +201,8 @@ impl Outbox {
             let message = &mut self.messages[at];
             let local_id = message.local_id;
             match message.step {
+                // nothing is sent yet, so it stays queued
+                Step::Queued if message.needs_thread().is_some() => {}
                 Step::Queued => {
                     let key = has_keys.then(uuid);
                     // before the request, so that a crash cannot make it look unsent; and only
@@ -236,6 +256,7 @@ impl Outbox {
         let message = &mut self.messages[at];
         match answer {
             Ok(id) => {
+                self.sent.push((message.clone(), id));
                 message.step = Step::Sent(id);
                 // otherwise the event is past, or comes without our `local_id`, or never
                 if !has_events || message.queue.as_deref() != Some(queue) {
@@ -268,6 +289,7 @@ impl Outbox {
 
     pub fn event(&mut self, event: &EventData) {
         if let EventData::Message {
+            message: Message { id, .. },
             local_message_id: Some(local_id),
             ..
         } = event
@@ -275,24 +297,108 @@ impl Outbox {
         {
             let message = self.messages.remove(at);
             self.delete(message.local_id);
-        }
-        // or resolving a topic would leave a message behind in a new one with the old name
-        if let Some(moved) = topic_move(event).filter(|moved| moved.whole) {
-            for at in 0..self.messages.len() {
-                let message = &mut self.messages[at];
-                // our own id only matters for direct messages
-                if message.target.place(0) == moved.from {
-                    message.target = moved.to.clone();
-                    // a key is only good for the same request
-                    message.key = None;
-                    let (local_id, target) = (message.local_id, to_json(&message.target));
-                    self.write(
-                        "UPDATE outbox SET dest = ?2, idempotency_key = NULL WHERE local_id = ?1",
-                        params![local_id, target],
-                    );
-                }
+            if !matches!(message.step, Step::Sent(_)) {
+                self.sent.push((message, *id));
             }
         }
+        // or resolving a topic would leave a message behind in a new one with the old name
+        for (from, to) in renames(event) {
+            self.redirect(&from, &to);
+        }
+    }
+
+    pub fn redirect(&mut self, from: &Conversation, to: &TimelineTarget) {
+        for at in 0..self.messages.len() {
+            let message = &mut self.messages[at];
+            // our own id only matters for direct messages
+            if message.target.place(0) == *from {
+                message.target = to.clone();
+                // a key is only good for the same request
+                message.key = None;
+                let (local_id, target) = (message.local_id, to_json(&message.target));
+                self.write(
+                    "UPDATE outbox SET dest = ?2, idempotency_key = NULL WHERE local_id = ?1",
+                    params![local_id, target],
+                );
+            }
+        }
+    }
+
+    pub fn take_sent(&mut self) -> Vec<(Unsent, u64)> {
+        std::mem::take(&mut self.sent)
+    }
+
+    /// The answer about a message from [`Self::next`] that [`Unsent::needs_thread`]; to be sent
+    /// after that. Like [`Self::answered`].
+    pub fn found_thread(
+        &mut self,
+        local_id: i64,
+        thread: std::result::Result<Thread, (Effect, String)>,
+    ) -> std::result::Result<(), Option<Duration>> {
+        self.running = None;
+        let Some(at) = self.find(local_id) else {
+            return Ok(());
+        };
+        let message = &mut self.messages[at];
+        let place = message.target.place(0);
+        let (quote, problem) = match thread {
+            Ok(Thread::Exists(thread)) => {
+                self.redirect(&place, &thread);
+                return Ok(());
+            }
+            Ok(Thread::Linked { name: new, quote }) => {
+                if let TimelineTarget::NewThread { name, .. } = &mut message.target {
+                    *name = new;
+                }
+                (quote, None)
+            }
+            Ok(Thread::NotAllowed { quote }) => {
+                let problem = "You cannot start threads in this channel.";
+                (quote, Some(problem.to_owned()))
+            }
+            Err((Effect::None { retry_after }, _)) => return Err(retry_after),
+            Err((Effect::Unknown, reason)) => {
+                message.tries += 1;
+                if message.tries < MAX_TRIES {
+                    return Err(None);
+                }
+                self.set_step(at, Step::Failed(reason));
+                return Ok(());
+            }
+            Err((Effect::Refused, reason)) => {
+                self.set_step(at, Step::Failed(reason));
+                return Ok(());
+            }
+        };
+        let target = to_json(&message.target);
+        message.quote = Some(quote.clone());
+        self.write(
+            "UPDATE outbox SET dest = ?2, quote = ?3 WHERE local_id = ?1",
+            params![local_id, target, quote],
+        );
+        if let Some(problem) = problem {
+            self.set_step(at, Step::Failed(problem));
+        }
+        Ok(())
+    }
+
+    /// Sends a reply that cannot be in a thread to the channel, after a quote.
+    pub fn send_in_channel(&mut self, local_id: i64, now: i64) -> Result<()> {
+        let at = self.find(local_id);
+        let Some(at) = at.filter(|at| self.messages[*at].can_go_to_channel()) else {
+            return Ok(());
+        };
+        let message = &mut self.messages[at];
+        if let TimelineTarget::NewThread { channel_id, .. } = message.target {
+            message.target = main_messages(channel_id);
+        }
+        // it is there already
+        message.also_in_channel = false;
+        self.session.db.lock().execute(
+            "UPDATE outbox SET dest = ?2, also_in_channel = 0 WHERE local_id = ?1",
+            params![local_id, to_json(&message.target)],
+        )?;
+        self.resend(local_id, now)
     }
 
     /// After a new snapshot, which already has what was sent before.
@@ -343,6 +449,28 @@ impl Outbox {
 }
 
 impl Unsent {
+    /// The channel and the main message to start a thread from, before this can be sent.
+    pub fn needs_thread(&self) -> Option<(u64, u64)> {
+        match self.target {
+            TimelineTarget::NewThread {
+                channel_id,
+                message_id,
+                ..
+            } if self.quote.is_none() => Some((channel_id, message_id)),
+            _ => None,
+        }
+    }
+
+    pub fn can_go_to_channel(&self) -> bool {
+        matches!(self.step, Step::Failed(_))
+            && matches!(self.target, TimelineTarget::NewThread { .. })
+            && self.quote.is_some()
+    }
+
+    pub fn body(&self) -> String {
+        self.quote.clone().unwrap_or_default() + &self.text
+    }
+
     #[cfg(test)]
     pub fn key(&self) -> Option<String> {
         self.key.clone()
@@ -374,6 +502,8 @@ fn read(row: &Row<'_>) -> rusqlite::Result<Unsent> {
         local_id: row.get("local_id")?,
         target,
         text: row.get("content")?,
+        quote: row.get("quote")?,
+        also_in_channel: row.get("also_in_channel")?,
         created_at: row.get("created_at")?,
         step: match &*step {
             "queued" => Step::Queued,
@@ -414,9 +544,22 @@ pub(crate) fn now() -> i64 {
         .map_or(0, |time| time.as_secs() as i64)
 }
 
+pub(crate) fn main_messages(channel_id: u64) -> TimelineTarget {
+    TimelineTarget::Topic {
+        channel_id,
+        topic: String::new(),
+    }
+}
+
 pub(crate) fn destination<'a>(target: &'a TimelineTarget, self_id: &'a u64) -> Destination<'a> {
     match target {
-        TimelineTarget::Topic { channel_id, topic } => Destination::Channel {
+        TimelineTarget::Topic { channel_id, topic }
+        // beside the message, which could not be moved
+        | TimelineTarget::NewThread {
+            channel_id,
+            name: topic,
+            ..
+        } => Destination::Channel {
             stream_id: *channel_id,
             topic,
         },
@@ -436,22 +579,42 @@ pub(crate) async fn send(client: Client, live: Arc<Live>, wanted: Arc<Notify>) {
             wanted.notified().await;
             continue;
         };
-        let local_id = message.local_id.to_string();
-        let request = NewMessage {
-            to: destination(&message.target, &self_id),
-            content: &message.text,
-            queue_id: &queue,
-            local_id: &local_id,
-            idempotency_key: message.key.as_deref().unwrap_or_default(),
-        };
         let client = client.clone().with_feature_level(feature_level);
-        let answer = client.send_message(request).await;
-        if let Err(e) = &answer {
-            tracing::warn!("cannot send a message: {e}");
+        let result = if let Some((channel_id, message_id)) = message.needs_thread() {
+            let length = message.text.chars().count();
+            let start = |parent: &Message, topics: &[TopicKey]| {
+                let live = live.lock();
+                let TimelineTarget::NewThread { name, .. } = &message.target else {
+                    return None;
+                };
+                let store = live.store.as_ref()?;
+                Some(Start::new(store, live.realm(), parent, name, topics))
+            };
+            let thread = find_thread(&client, channel_id, message_id, length, start).await;
+            if let Err(e) = &thread {
+                tracing::warn!("cannot find a thread: {e}");
+            }
+            let thread = thread.map_err(|e| (e.effect(), reason(e)));
+            // without a store there is no connection either
+            let nothing = (Effect::None { retry_after: None }, String::new());
+            let thread = thread.and_then(|thread| thread.ok_or(nothing));
+            live.lock().found_thread(&message, thread)
+        } else {
+            let answer = post(&client, &message, &queue, self_id).await;
+            live.lock().message_answered(&message, answer)
+        };
+        let follows = std::mem::take(&mut live.lock().to_follow);
+        for (channel_id, topic) in follows {
+            let client = client.clone();
+            // the next message does not wait for it
+            tokio::spawn(async move {
+                let follow = VisibilityPolicy::Followed;
+                let done = client.set_topic_visibility(channel_id, &topic, follow);
+                if let Err(e) = done.await {
+                    tracing::warn!("cannot follow a thread: {e}");
+                }
+            });
         }
-        let answer = answer.map(|SentMessage { id, .. }| id);
-        let answer = answer.map_err(|e| (e.effect(), reason(e)));
-        let result = live.lock().message_answered(&message, answer);
         match result {
             Ok(()) => pause = MIN_WAIT,
             Err(Some(at_least)) => sleep(at_least).await,
@@ -461,6 +624,28 @@ pub(crate) async fn send(client: Client, live: Arc<Live>, wanted: Arc<Notify>) {
             }
         }
     }
+}
+
+async fn post(
+    client: &Client,
+    message: &Unsent,
+    queue: &str,
+    self_id: u64,
+) -> std::result::Result<u64, (Effect, String)> {
+    let local_id = message.local_id.to_string();
+    let request = NewMessage {
+        to: destination(&message.target, &self_id),
+        content: &message.body(),
+        queue_id: queue,
+        local_id: &local_id,
+        idempotency_key: message.key.as_deref().unwrap_or_default(),
+    };
+    let answer = client.send_message(request).await;
+    if let Err(e) = &answer {
+        tracing::warn!("cannot send a message: {e}");
+    }
+    let answer = answer.map(|SentMessage { id, .. }| id);
+    answer.map_err(|e| (e.effect(), reason(e)))
 }
 
 /// The server's words are in the person's language.
@@ -481,7 +666,7 @@ impl Core {
         text: String,
     ) -> Result<i64> {
         self.with_live(account_id, |live| {
-            live.outbox.add(target, text, now(), |_| Ok(()))
+            live.outbox.add(target, text, false, now(), |_| Ok(()))
         })
     }
 
@@ -489,6 +674,14 @@ impl Core {
     /// twice.
     pub fn resend_message(&self, account_id: i64, local_id: i64) -> Result<()> {
         self.with_live(account_id, |live| live.outbox.resend(local_id, now()))
+    }
+
+    /// For a reply that failed because threads are not allowed: see
+    /// [`crate::vm::OutboxRow::can_go_to_channel`].
+    pub fn send_in_channel(&self, account_id: i64, local_id: i64) -> Result<()> {
+        self.with_live(account_id, |live| {
+            live.outbox.send_in_channel(local_id, now())
+        })
     }
 
     /// Gives up a message that failed or is unclear. Returns its text, for the composer.

@@ -25,7 +25,7 @@ use tokio::{
 use url::Url;
 use zoolip_api::{
     Anchor, Client, Error, EventData, FlagOp, Message, MessagePage, Narrow, Range, Reaction,
-    ReactionType, VisibilityPolicy,
+    ReactionType, TopicsPolicy, VisibilityPolicy,
 };
 
 use super::{
@@ -41,6 +41,7 @@ use crate::{
         outbox::{self, Outbox, Step, Unsent},
     },
     sync::Live,
+    thread::reply::thread_of,
 };
 
 /// Messages per request and direction. Small in tests, to have more pages.
@@ -62,6 +63,14 @@ pub enum TimelineTarget {
     Topic { channel_id: u64, topic: String },
     /// Everyone but us; empty for messages to self.
     Dm { user_ids: Vec<u64> },
+    /// The thread that starts from a main message with the first reply. Becomes a topic then,
+    /// or when someone else starts it.
+    NewThread {
+        channel_id: u64,
+        message_id: u64,
+        /// What the person wants to call it; empty for a name taken from the message.
+        name: String,
+    },
 }
 
 impl TimelineTarget {
@@ -69,6 +78,7 @@ impl TimelineTarget {
         match self {
             Self::Topic { channel_id, topic } => Conversation::topic(*channel_id, &**topic),
             Self::Dm { user_ids } => Conversation::dm(user_ids.clone(), self_id),
+            Self::NewThread { message_id, .. } => Conversation::NewThread(*message_id),
         }
     }
 
@@ -87,6 +97,7 @@ impl TimelineTarget {
             Self::Topic { channel_id, topic } => all.channel(*channel_id).topic(topic),
             Self::Dm { user_ids } if user_ids.is_empty() => all.dm(&[self_id]),
             Self::Dm { user_ids } => all.dm(user_ids),
+            Self::NewThread { message_id, .. } => all.term("id", *message_id),
         }
     }
 }
@@ -101,6 +112,9 @@ pub enum TimelineStart {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TimelineUpdate {
+    /// The message that this thread started from could not be moved, so the thread is a new
+    /// topic with a quote of it.
+    pub is_linked: bool,
     /// Changes when the whole topic is renamed or moved.
     pub target: TimelineTarget,
     pub diffs: Vec<ListDiff<Row>>,
@@ -181,6 +195,9 @@ pub struct ThreadPerson {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OutboxRow {
+    /// It failed because it cannot start a thread, so offer
+    /// [`send_in_channel`](crate::Core::send_in_channel).
+    pub can_go_to_channel: bool,
     pub local_id: i64,
     pub sender_name: String,
     pub avatar_url: String,
@@ -652,7 +669,7 @@ impl Entry {
 /// in the end, because every event sets something rather than counting it.
 pub(crate) struct TimelineState {
     realm: Url,
-    target: TimelineTarget,
+    pub target: TimelineTarget,
     /// For the next [`Part::All`].
     anchor: Anchor,
 
@@ -669,6 +686,7 @@ pub(crate) struct TimelineState {
     older: Progress,
     newer: Progress,
     roots: Progress,
+    is_linked: bool,
     /// Pages in a row that brought hardly any rows, at each end.
     thin_older: u32,
     thin_newer: u32,
@@ -714,6 +732,7 @@ impl TimelineState {
             older: Idle,
             newer: Idle,
             roots: Idle,
+            is_linked: false,
             thin_older: 0,
             thin_newer: 0,
             during_load: vec![],
@@ -739,6 +758,7 @@ impl TimelineState {
         self.sent_target = Some(self.target.clone());
         // fails only when nobody listens
         let _ = self.updates.try_send(TimelineUpdate {
+            is_linked: self.is_linked,
             target: self.target.clone(),
             diffs: vec![ListDiff::Reset(vec![Row::Loading])],
         });
@@ -747,6 +767,13 @@ impl TimelineState {
     /// Loads everything again, but keeps what is there until that has come.
     // ponytail: brings two pages; someone far up in a long topic loses their place. Fetch only
     // the missing messages if that is a nuisance
+    /// A new thread has started.
+    pub fn redirect(&mut self, to: TimelineTarget, is_linked: bool) {
+        self.target = to;
+        self.is_linked = is_linked;
+        self.reload();
+    }
+
     pub fn reload(&mut self) {
         if self.loaded {
             self.anchor = match self.items.get(self.items.len() / 2) {
@@ -869,6 +896,12 @@ impl TimelineState {
             return;
         };
         *progress = Idle;
+        if matches!(self.target, TimelineTarget::NewThread { .. })
+            && let Some(thread) = page.items.iter().find_map(|item| thread_of(&item.message))
+        {
+            // someone started it, and we missed that
+            return self.redirect(thread, false);
+        }
         let found_no_root = part == Part::Roots && page.roots.is_empty();
         if let Some(channel) = self.target.channel() {
             for (topic, id) in page.roots {
@@ -1234,6 +1267,14 @@ impl TimelineState {
         let Some(moved) = topic_move(event) else {
             return;
         };
+        let here = self.place(store);
+        let mut renames = renames(event).into_iter();
+        if let Conversation::NewThread(_) = here {
+            if let Some((_, to)) = renames.find(|(from, _)| *from == here) {
+                self.redirect(to, false);
+            }
+            return;
+        }
         if let TimelineTarget::Topic { channel_id, topic } = &moved.to {
             self.each(moved.message_ids, |item| {
                 item.message.stream_id = Some(*channel_id);
@@ -1466,9 +1507,19 @@ impl TimelineState {
                     show_header,
                     text: message.text.clone(),
                     state: state.clone(),
+                    can_go_to_channel: message.can_go_to_channel() && self.has_main_messages(store),
                 })
             }
         }
+    }
+
+    /// Whether the channel of a new thread takes messages without a topic.
+    fn has_main_messages(&self, store: &Store) -> bool {
+        let TimelineTarget::NewThread { channel_id, .. } = self.target else {
+            return false;
+        };
+        let channel = store.channels.by_id.get(&channel_id);
+        channel.is_some_and(|c| store.topics_policy(c) != TopicsPolicy::DisableEmptyTopic)
     }
 
     fn thread_row(&self, thread: &Thread, store: &Store) -> ThreadRow {
@@ -1557,6 +1608,7 @@ impl TimelineState {
         self.sent_target = Some(self.target.clone());
         // fails only when nobody listens
         let _ = self.updates.try_send(TimelineUpdate {
+            is_linked: self.is_linked,
             target: self.target.clone(),
             diffs,
         });
@@ -1597,6 +1649,25 @@ pub(crate) fn topic_move(event: &EventData) -> Option<TopicMove<'_>> {
         ),
         message_ids,
     })
+}
+
+/// The conversations that are somewhere else after this, for what was written there.
+pub(crate) fn renames(event: &EventData) -> Vec<(Conversation, TimelineTarget)> {
+    let Some(moved) = topic_move(event) else {
+        return vec![];
+    };
+    let is_main = |place: &Conversation| matches!(place, Conversation::Topic(_, topic) if topic.name.is_empty());
+    if !is_main(&moved.from) {
+        let topic = moved.whole.then_some((moved.from, moved.to));
+        return topic.into_iter().collect();
+    }
+    if is_main(&moved.to.place(0)) {
+        return vec![];
+    }
+    // the channel stays, but threads start
+    let threads = moved.message_ids.iter();
+    let threads = threads.map(|id| (Conversation::NewThread(*id), moved.to.clone()));
+    threads.collect()
 }
 
 fn same(a: &Reaction, b: &Reaction) -> bool {

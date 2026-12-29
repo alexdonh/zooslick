@@ -66,6 +66,7 @@ impl Server {
                 json["subject"] = topic.as_str().into();
                 json["display_recipient"] = "general".into();
             }
+            TimelineTarget::NewThread { .. } => unreachable!("no message is there"),
             TimelineTarget::Dm { user_ids } => {
                 let all = user_ids.iter().chain([&ME]);
                 let all = all.map(|id| json!({"id": id, "full_name": "Someone"}));
@@ -547,7 +548,9 @@ fn random_changes_end_as_the_server_has_it() {
                 20 => {
                     texts += 1;
                     let text = format!("text {texts}");
-                    app.outbox.add(target.clone(), text, 0, |_| Ok(())).unwrap();
+                    app.outbox
+                        .add(target.clone(), text, false, 0, |_| Ok(()))
+                        .unwrap();
                     app.show();
                 }
                 21..=24 => match &mut sending {
@@ -1113,7 +1116,7 @@ fn live_timeline_follows_the_server() {
                     stream_id: *channel_id,
                     topic,
                 },
-                TimelineTarget::Dm { .. } => Destination::Direct(&bob),
+                _ => Destination::Direct(&bob),
             };
             let key = uuid(&text);
             let message = NewMessage {

@@ -42,6 +42,7 @@ fn key(place: &Conversation) -> String {
             let ids: Vec<_> = ids.iter().map(u64::to_string).collect();
             format!("dm:{}", ids.join(","))
         }
+        Conversation::NewThread(id) => format!("thread:{id}"),
     }
 }
 

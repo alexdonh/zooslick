@@ -152,6 +152,8 @@ pub(crate) fn address(
             let ids: Vec<_> = ids.iter().map(u64::to_string).collect();
             format!("dm/{}", ids.join(","))
         }
+        // finds it wherever it is
+        Conversation::NewThread(_) => return format!("{realm}#narrow/near/{message_id}"),
     };
     format!("{realm}#narrow/{place}/near/{message_id}")
 }

@@ -147,7 +147,7 @@ fn sending_leaves_no_draft_and_stops_typing() {
     // not saved yet
     composer.edit("\n hello [you]  \n");
     attach_done(&composer, "a [1].png", "/user_uploads/1/a.png");
-    assert!(composer.send().unwrap());
+    assert!(composer.send(false).unwrap());
     assert!(!is_typing(&composer));
     let place = topic("a").place(8);
     let texts = || -> Vec<_> {
@@ -171,7 +171,7 @@ fn sending_leaves_no_draft_and_stops_typing() {
     let composer = core.composer(1, topic("a")).unwrap();
     composer.edit("later");
     core.disconnect(1);
-    assert!(!composer.send().unwrap());
+    assert!(!composer.send(false).unwrap());
     assert_eq!(composer.text(), "later");
 }
 
@@ -248,7 +248,7 @@ fn drafts_go_with_their_topic() {
     drop(write("c", "old c"));
     let a = write("a", "a");
     live.lock().event(renamed("a", "c"));
-    assert!(a.send().unwrap());
+    assert!(a.send(false).unwrap());
     drop(a);
     assert_eq!(draft(&core, topic("c")), "old c");
     drop(write("a", "a"));
@@ -455,7 +455,7 @@ fn live_composer() {
     };
     until("upload", &done);
     std::thread::sleep(Duration::from_millis(300));
-    assert!(composer.send().unwrap());
+    assert!(composer.send(false).unwrap());
 
     // typing, no longer typing, and the message
     let (queue, mut last) = (start.queue_id.clone(), start.last_event_id);

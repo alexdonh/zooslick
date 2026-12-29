@@ -186,10 +186,8 @@ impl Context<'_> {
         }
         let store = self.store;
         let place = self.target.place(store.user_id);
-        let channel = match &place {
-            Conversation::Topic(id, _) => store.channels.subscribed.get(id),
-            Conversation::Dm(_) => None,
-        };
+        let channel = self.channel();
+        let channel = channel.and_then(|id| store.channels.subscribed.get(&id));
         // everything that `sort` needs, best first
         let mut found = vec![];
         for user in store.users.by_id.values() {
@@ -231,6 +229,13 @@ impl Context<'_> {
                 (store.can_mention_all(*id, FEW), !topic.name.is_empty())
             }
             Conversation::Dm(others) => (others.len() > 1, false),
+            Conversation::NewThread(_) => {
+                let channel = self.channel();
+                (
+                    channel.is_some_and(|id| store.can_mention_all(id, FEW)),
+                    true,
+                )
+            }
         };
         if many {
             let names = ["channel", "everyone", "all"];
@@ -285,12 +290,17 @@ impl Context<'_> {
         }
     }
 
+    fn channel(&self) -> Option<u64> {
+        match self.target {
+            TimelineTarget::Topic { channel_id, .. }
+            | TimelineTarget::NewThread { channel_id, .. } => Some(*channel_id),
+            TimelineTarget::Dm { .. } => None,
+        }
+    }
+
     fn channels(&self, query: &str) -> Vec<Completion> {
         let store = self.store;
-        let here = match self.target {
-            TimelineTarget::Topic { channel_id, .. } => Some(*channel_id),
-            TimelineTarget::Dm { .. } => None,
-        };
+        let here = self.channel();
         let mut found = vec![];
         for channel in store.channels.by_id.values().filter(|c| !c.is_archived) {
             let name = fold(&channel.name);

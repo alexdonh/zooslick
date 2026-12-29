@@ -40,7 +40,7 @@ fn topic(topic: &str) -> TimelineTarget {
 fn one(session: &Arc<Session>) -> Outbox {
     let mut outbox = Outbox::load(session.clone(), 1).unwrap();
     outbox
-        .add(topic("a"), "text".into(), 0, |_| Ok(()))
+        .add(topic("a"), "text".into(), false, 0, |_| Ok(()))
         .unwrap();
     outbox
 }
@@ -136,7 +136,8 @@ fn lost_answer_without_keys_asks() {
     let mut o = Outbox::load(session.clone(), 1).unwrap();
     assert!(o.next(true, "q", 2).is_none());
     // the next message goes out
-    o.add(topic("a"), "second".into(), 2, |_| Ok(())).unwrap();
+    o.add(topic("a"), "second".into(), false, 2, |_| Ok(()))
+        .unwrap();
     assert_eq!(o.next(false, "q", 2).unwrap().text, "second");
     assert_eq!(fail(&mut o, OFFLINE), Err(None));
     o.resend(sent.local_id, 3).unwrap();
@@ -165,7 +166,9 @@ fn lost_answer_with_a_key_repeats_it() {
 #[test]
 fn a_message_that_always_breaks_the_server_does_not_block_others() {
     let mut o = one(&session());
-    let id = o.add(topic("a"), "second".into(), 0, |_| Ok(())).unwrap();
+    let id = o
+        .add(topic("a"), "second".into(), false, 0, |_| Ok(()))
+        .unwrap();
     let key = o.next(true, "q", 1).unwrap().key;
     fail(&mut o, LOST).unwrap_err();
     let mut tries = 1;
@@ -195,7 +198,8 @@ fn never_sent_is_sent_after_a_restart() {
     let mut o = Outbox::load(session.clone(), 1).unwrap();
     assert_eq!(steps(&o), [Step::Queued]);
     // days later, and in the order they were written
-    o.add(topic("b"), "second".into(), 9, |_| Ok(())).unwrap();
+    o.add(topic("b"), "second".into(), false, 9, |_| Ok(()))
+        .unwrap();
     let sent = o.next(true, "q", 9 * KEY_LIFE).unwrap();
     assert_eq!((&*sent.text, sent.target), ("text", topic("a")));
 
@@ -260,7 +264,8 @@ fn renamed() -> EventData {
 fn moves_with_its_topic() {
     let session = session();
     let mut o = one(&session);
-    o.add(topic("b"), "other".into(), 0, |_| Ok(())).unwrap();
+    o.add(topic("b"), "other".into(), false, 0, |_| Ok(()))
+        .unwrap();
     o.event(&renamed());
     let o = Outbox::load(session, 1).unwrap();
     let targets: Vec<_> = o.messages.iter().map(|m| m.target.clone()).collect();

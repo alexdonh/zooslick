@@ -56,6 +56,7 @@ impl Store {
                 settings: s.realm,
                 limits: Limits {
                     max_message_length: s.max_message_length,
+                    max_topic_length: s.max_topic_length,
                     max_file_upload_size_mib: s.max_file_upload_size_mib,
                     server_typing_started_expiry_period_milliseconds: s
                         .server_typing_started_expiry_period_milliseconds,

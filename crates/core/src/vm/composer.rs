@@ -27,7 +27,7 @@ pub use self::{
     complete::{Completion, CompletionKind, Completions},
     format::{Edit, Format, toggle_format},
 };
-use super::{TimelineTarget, topic_move};
+use super::{TimelineTarget, renames};
 use crate::{
     AbortOnDrop, Core, Result,
     session::Session,
@@ -285,9 +285,20 @@ impl Composer {
         found.flatten()
     }
 
+    /// How to call the thread that starts with this message. Empty for a name taken from the
+    /// message it starts from.
+    pub fn set_thread_name(&self, wanted: &str) {
+        self.link.with(|open, _| {
+            if let TimelineTarget::NewThread { name, .. } = &mut open.target {
+                wanted.clone_into(name);
+                open.change();
+            }
+        });
+    }
+
     /// Puts the message in the outbox and starts an empty one. Returns false and does nothing
-    /// if it is blocked.
-    pub fn send(&self) -> Result<bool> {
+    /// if it is blocked. `also_in_channel`: a reply in a thread goes to the channel too.
+    pub fn send(&self, also_in_channel: bool) -> Result<bool> {
         let sent = self.link.connected(|_, live| {
             let mut composers = self.link.composers.lock();
             let Some(open) = composers.get_mut(&self.link.id) else {
@@ -299,9 +310,10 @@ impl Composer {
             let (account_id, self_id) = (open.account_id, open.self_id);
             let (target, left, now) = (&open.target, &open.also, now());
             // together, so that a crash neither loses the message nor leaves a sent draft
-            live.outbox.add(target.clone(), open.body(), now, |db| {
-                drafts::save(db, account_id, self_id, target, left, now)
-            })?;
+            live.outbox
+                .add(target.clone(), open.body(), also_in_channel, now, |db| {
+                    drafts::save(db, account_id, self_id, target, left, now)
+                })?;
             open.text.clear();
             open.files.clear();
             open.changed = false;
@@ -504,34 +516,37 @@ impl Composers {
     /// Drafts go with their topic, or the answer to a topic that was resolved would start a
     /// new one with the old name.
     pub fn event(&self, account_id: i64, event: &EventData) {
-        let Some(moved) = topic_move(event).filter(|moved| moved.whole) else {
-            return;
-        };
+        for (from, to) in renames(event) {
+            self.rename(account_id, &from, &to);
+        }
+    }
+
+    pub fn rename(&self, account_id: i64, from: &Conversation, target: &TimelineTarget) {
         let mut composers = self.lock();
         for open in composers.values_mut() {
             open.save(&self.session);
         }
-        let to = moved.to.place(0);
+        let to = target.place(0);
         let ours = composers
             .values_mut()
             .filter(|open| open.account_id == account_id);
         let (mut here, mut there) = (vec![], vec![]);
         for open in ours {
             match open.target.place(0) {
-                place if place == moved.from => here.push(open),
+                place if place == *from => here.push(open),
                 place if place == to => there.push(open),
                 _ => {}
             }
         }
-        if to != moved.from {
+        if to != *from {
             let result = (|| {
                 let mut db = self.session.db.lock();
                 let db = db.transaction()?;
-                let draft = drafts::load(&db, account_id, &moved.from)?;
+                let draft = drafts::load(&db, account_id, from)?;
                 let waiting = drafts::load(&db, account_id, &to)?;
-                drafts::delete(&db, account_id, &moved.from)?;
+                drafts::delete(&db, account_id, from)?;
                 let both = draft.clone().and(waiting.clone());
-                drafts::save(&db, account_id, 0, &moved.to, &both, now())?;
+                drafts::save(&db, account_id, 0, target, &both, now())?;
                 db.commit()?;
                 Ok::<_, rusqlite::Error>((draft, waiting))
             })();
@@ -548,7 +563,7 @@ impl Composers {
             }
         }
         for open in here {
-            open.target = moved.to.clone();
+            open.target = target.clone();
         }
     }
 }
@@ -645,7 +660,13 @@ impl Open {
 
     /// Nothing at all can be sent here.
     fn refused(&self, store: &Store, live: &LiveData) -> Option<Blocked> {
-        match self.target.place(self.self_id) {
+        let place = match &self.target {
+            // the name comes later
+            TimelineTarget::NewThread { channel_id, .. } => Conversation::topic(*channel_id, "…"),
+            target => target.place(self.self_id),
+        };
+        match place {
+            Conversation::NewThread(_) => None,
             Conversation::Dm(others) => {
                 let has_messages = || !live.senders(&self.target).is_empty();
                 let allowed = store.can_send_dm(&others, has_messages);
@@ -668,6 +689,8 @@ impl Open {
     /// `None` if others should not see us typing.
     fn typed(&self, store: &Store) -> Option<Typed<TimelineTarget>> {
         let wanted = match &self.target {
+            // others see it only where a topic is
+            TimelineTarget::NewThread { .. } => false,
             TimelineTarget::Topic { .. } => store.settings.send_stream_typing_notifications,
             TimelineTarget::Dm { user_ids } => {
                 store.settings.send_private_typing_notifications

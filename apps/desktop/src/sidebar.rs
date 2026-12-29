@@ -79,7 +79,8 @@ impl Sidebar {
     /// Marks what is open now.
     pub fn show_open(&mut self, target: &TimelineTarget, cx: &mut Context<Self>) {
         let key = match target {
-            TimelineTarget::Topic { channel_id, .. } => SidebarKey::Channel(*channel_id),
+            TimelineTarget::Topic { channel_id, .. }
+            | TimelineTarget::NewThread { channel_id, .. } => SidebarKey::Channel(*channel_id),
             TimelineTarget::Dm { user_ids } => SidebarKey::Dm(user_ids.clone()),
         };
         self.cursor = Some(key.clone());

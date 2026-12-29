@@ -267,6 +267,14 @@ fn title(store: &Store, realm: &Url, target: &TimelineTarget) -> Title {
             is_direct: true,
             is_private: true,
         },
+        TimelineTarget::NewThread { channel_id, .. } => title(
+            store,
+            realm,
+            &TimelineTarget::Topic {
+                channel_id: *channel_id,
+                topic: String::new(),
+            },
+        ),
     }
 }
 
@@ -392,7 +400,7 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(200));
         }
         assert_eq!(received.typing().try_recv().unwrap(), ["Alice"]);
-        assert!(composer.send().unwrap());
+        assert!(composer.send(false).unwrap());
         let message = wait(&received, &mut theirs, &|m| {
             format!("{:?}", m.content).contains(&text)
         });

@@ -57,7 +57,13 @@ fn topic(name: &str) -> TimelineTarget {
 
 fn send(updates: &Sender<TimelineUpdate>, diffs: Vec<ListDiff<Row>>) {
     let target = topic("a");
-    updates.try_send(TimelineUpdate { target, diffs }).unwrap();
+    updates
+        .try_send(TimelineUpdate {
+            is_linked: false,
+            target,
+            diffs,
+        })
+        .unwrap();
 }
 
 struct Setup {
@@ -307,7 +313,11 @@ fn follows_a_renamed_topic(cx: &mut TestAppContext) {
     let target = topic("b");
     let diffs = vec![];
     s.updates
-        .try_send(TimelineUpdate { target, diffs })
+        .try_send(TimelineUpdate {
+            is_linked: false,
+            target,
+            diffs,
+        })
         .unwrap();
     cx.run_until_parked();
     assert_eq!(*moved.borrow(), Some(topic("b")));
@@ -360,7 +370,7 @@ fn live_actions_from_the_window(cx: &mut TestAppContext) {
     let text = format!("from the window {:?}", std::time::SystemTime::now());
     let composer = core.composer(alice.id, to(bob.user_id)).unwrap();
     composer.edit(&text);
-    assert!(composer.send().unwrap());
+    assert!(composer.send(false).unwrap());
     let shows =
         |row: &MessageRow, text: &str| zoolip_core::content::plain_text(&row.content) == text;
     let id = last(cx, "message", &|row| shows(row, &text)).id;
@@ -393,7 +403,7 @@ fn live_actions_from_the_window(cx: &mut TestAppContext) {
     // only an active window means that someone looks
     let reply = core.composer(bob.id, to(alice.user_id)).unwrap();
     reply.edit("an answer");
-    assert!(reply.send().unwrap());
+    assert!(reply.send(false).unwrap());
     let answer = last(cx, "answer", &|row| row.id > id).id;
     wait(cx, window, "answer here", has(("message", answer)));
     let is_unread = move |window: &mut Window| {

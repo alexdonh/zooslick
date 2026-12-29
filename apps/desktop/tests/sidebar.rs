@@ -55,6 +55,7 @@ fn follows_updates_and_the_keyboard(cx: &mut TestAppContext) {
                 SidebarEvent::Open(TimelineTarget::Topic { channel_id, .. }) => {
                     format!("channel {channel_id}")
                 }
+                SidebarEvent::Open(TimelineTarget::NewThread { .. }) => unreachable!(),
                 SidebarEvent::Open(TimelineTarget::Dm { user_ids }) => format!("dm {user_ids:?}"),
                 SidebarEvent::Collapse(section, to) => format!("{section:?} {to}"),
             });

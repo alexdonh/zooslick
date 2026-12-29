@@ -15,11 +15,12 @@ use url::Url;
 use zoolip_api::{Client, Effect, Error, Event, Result, Snapshot};
 
 use crate::{
-    AbortOnDrop, Core,
+    AbortOnDrop, Core, content,
     store::{
-        EmojiNames, Store, emoji,
+        Conversation, EmojiNames, Store, TopicKey, emoji,
         outbox::{self, Outbox, Unsent},
     },
+    thread::reply::Thread,
     vm::{
         SidebarRow, Timeline, TimelineStart, TimelineState, TimelineTarget,
         accounts::{Accounts, Status},
@@ -95,6 +96,8 @@ pub(crate) struct LiveData {
     /// The event loop can run on for a moment after the connection is gone.
     is_closed: bool,
     pub outbox: Outbox,
+    /// Threads that we answered in.
+    pub to_follow: Vec<(u64, String)>,
     emoji_url: String,
     emoji_wanted: Arc<Notify>,
     /// Empty until it has come.
@@ -124,6 +127,7 @@ impl Live {
             composers,
             is_closed: false,
             outbox,
+            to_follow: vec![],
             emoji_url: String::new(),
             emoji_wanted: Arc::default(),
             emoji: Arc::default(),
@@ -175,6 +179,7 @@ impl LiveData {
                 for timeline in timelines.values_mut() {
                     timeline.apply(&event.data, store);
                 }
+                self.after_sending();
             }
         }
         self.publish();
@@ -245,6 +250,86 @@ impl LiveData {
         Some((next?, self.queue_id.clone(), level, self_id))
     }
 
+    /// See [`Outbox::found_thread`].
+    pub fn found_thread(
+        &mut self,
+        message: &Unsent,
+        thread: std::result::Result<Thread, (Effect, String)>,
+    ) -> std::result::Result<(), Option<Duration>> {
+        if let Ok(Thread::Exists(to)) = &thread {
+            // the event can be on its way, or never come
+            self.redirect(&message.target.place(0), to, false);
+        }
+        let result = self.outbox.found_thread(message.local_id, thread);
+        self.publish();
+        result
+    }
+
+    /// Shows what is open for a new thread, and what was written there, in the topic.
+    fn redirect(&mut self, new: &Conversation, to: &TimelineTarget, is_linked: bool) {
+        for timeline in self.timelines.values_mut() {
+            if timeline.target.place(0) == *new {
+                timeline.redirect(to.clone(), is_linked);
+            }
+        }
+        self.composers.rename(self.account_id, new, to);
+    }
+
+    /// What follows from the messages that the server has now.
+    fn after_sending(&mut self) {
+        let Some(store) = &self.store else {
+            return;
+        };
+        let (mut started, mut copies) = (vec![], vec![]);
+        for (message, id) in self.outbox.take_sent() {
+            let (channel_id, topic) = match &message.target {
+                TimelineTarget::Topic { channel_id, topic } => (*channel_id, topic),
+                TimelineTarget::NewThread {
+                    channel_id, name, ..
+                } => (*channel_id, name),
+                TimelineTarget::Dm { .. } => continue,
+            };
+            if topic.is_empty() {
+                continue;
+            }
+            let to = TimelineTarget::Topic {
+                channel_id,
+                topic: topic.clone(),
+            };
+            if message.also_in_channel {
+                let place = to.place(store.user_id);
+                let channels = &store.channels;
+                let link = content::address(&self.realm, channels, store.user_id, &place, id);
+                let text = format!(
+                    "{}
+[Reply in a thread]({link})",
+                    message.text
+                );
+                copies.push((outbox::main_messages(channel_id), text));
+            }
+            let key = (channel_id, TopicKey::new(&**topic));
+            // what the person chose stays
+            if !store.channels.topic_policies.contains_key(&key) {
+                self.to_follow.push((channel_id, topic.clone()));
+            }
+            if let new @ Conversation::NewThread(_) = message.target.place(0) {
+                started.push((new, to));
+            }
+        }
+        for (new, to) in started {
+            self.outbox.redirect(&new, &to);
+            self.redirect(&new, &to, true);
+        }
+        for (target, text) in copies {
+            let added = self
+                .outbox
+                .add(target, text, false, outbox::now(), |_| Ok(()));
+            if let Err(e) = added {
+                tracing::error!("cannot send a reply to the channel too: {e}");
+            }
+        }
+    }
+
     /// See [`Outbox::answered`].
     pub fn message_answered(
         &mut self,
@@ -253,7 +338,8 @@ impl LiveData {
     ) -> std::result::Result<(), Option<Duration>> {
         let store = self.store.as_ref();
         let has_events = store.is_none_or(|store| match &message.target {
-            TimelineTarget::Topic { channel_id, .. } => {
+            TimelineTarget::Topic { channel_id, .. }
+            | TimelineTarget::NewThread { channel_id, .. } => {
                 store.channels.subscribed.contains_key(channel_id)
             }
             TimelineTarget::Dm { .. } => true,
@@ -273,6 +359,7 @@ impl LiveData {
         let result = self
             .outbox
             .answered(message.local_id, answer, queue, has_events);
+        self.after_sending();
         self.publish();
         result
     }
@@ -937,7 +1024,9 @@ mod tests {
         let session = outbox::tests::session();
         let mut waiting = Outbox::load(session.clone(), 1).unwrap();
         let to_self = TimelineTarget::Dm { user_ids: vec![] };
-        waiting.add(to_self, "text".into(), 0, |_| Ok(())).unwrap();
+        waiting
+            .add(to_self, "text".into(), false, 0, |_| Ok(()))
+            .unwrap();
         let realm = "https://a.example/".parse().unwrap();
         let accounts = Arc::new(Accounts::new(session.clone()));
         let composers = Arc::new(Composers::new(session));

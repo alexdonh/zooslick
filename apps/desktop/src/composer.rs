@@ -277,7 +277,7 @@ impl Composer {
     }
 
     fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match self.composer.send() {
+        match self.composer.send(false) {
             Ok(true) => {
                 self.input
                     .update(cx, |input, cx| input.set_value("", window, cx));

@@ -23,7 +23,7 @@ pub use timeline::{
     Allowed, MessageRow, OutboxRow, OutboxState, ReactionRow, Row, ThreadPerson, ThreadRow,
     Timeline, TimelineStart, TimelineTarget, TimelineUpdate,
 };
-pub(crate) use timeline::{TimelineState, topic_move};
+pub(crate) use timeline::{TimelineState, renames, topic_move};
 
 use crate::store::Store;
 

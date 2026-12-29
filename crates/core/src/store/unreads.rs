@@ -17,6 +17,8 @@ pub(crate) enum Conversation {
     Topic(u64, TopicKey),
     /// Everyone except us, sorted; empty for messages to self.
     Dm(Vec<u64>),
+    /// The thread that will start from this message. No message is there.
+    NewThread(u64),
 }
 
 impl Conversation {
@@ -283,6 +285,7 @@ impl Store {
                     let mentions = if is_muted { 0 } else { mentions };
                     (counts.dms.entry(others.clone()).or_default(), mentions)
                 }
+                Conversation::NewThread(_) => continue,
             };
             for sum in [sum, &mut counts.all] {
                 sum.unread += unread;
@@ -296,6 +299,7 @@ impl Store {
         match place {
             Conversation::Topic(channel, topic) => self.channels.is_topic_muted(*channel, topic),
             Conversation::Dm(others) => self.is_dm_muted(others),
+            Conversation::NewThread(_) => false,
         }
     }
 

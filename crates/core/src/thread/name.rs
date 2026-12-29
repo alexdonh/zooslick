@@ -11,6 +11,8 @@ use crate::{
 const LONGEST: usize = 50;
 
 pub(crate) struct Source<'a> {
+    /// By the person, or empty.
+    pub wanted: &'a str,
     pub content: &'a [Block],
     pub sender: &'a str,
     /// Since 1970.
@@ -23,7 +25,7 @@ pub(crate) struct Source<'a> {
 
 /// Matches none of `existing`, or the reply would land in an unrelated topic.
 pub(crate) fn thread_name(source: &Source, existing: &[TopicKey]) -> String {
-    let limit = source.max_length.min(LONGEST);
+    let mut limit = source.max_length.min(LONGEST);
     let mut found = Found::default();
     found.blocks(source.content);
     let candidates = [
@@ -35,10 +37,15 @@ pub(crate) fn thread_name(source: &Source, existing: &[TopicKey]) -> String {
         },
     ];
     let reserved = ["(no topic)", source.empty_topic].map(TopicKey::new);
-    let name = candidates
-        .iter()
-        .map(|text| clean(text))
-        .find(|name| !name.is_empty() && !reserved.contains(&TopicKey::new(cut(name, limit))));
+    let is_good = |name: &String, limit| {
+        !name.is_empty() && !reserved.contains(&TopicKey::new(cut(name, limit)))
+    };
+    let wanted = Some(clean(source.wanted)).filter(|name| is_good(name, source.max_length));
+    if wanted.is_some() {
+        limit = source.max_length;
+    }
+    let mut automatic = candidates.iter().map(|text| clean(text));
+    let name = wanted.or_else(|| automatic.find(|name| is_good(name, limit)));
     let name = name.unwrap_or_else(|| {
         let time = content::local_short(source.sent);
         clean(&format!("Thread from {}, {time}", source.sender))
@@ -184,6 +191,7 @@ mod tests {
     fn name_with(html: &str, existing: &[&str]) -> String {
         let realm = "https://chat.example.com".parse().unwrap();
         let source = Source {
+            wanted: "",
             content: &parse(html, &realm),
             sender: "Alice",
             sent: 1_798_453_980,
@@ -292,6 +300,7 @@ mod tests {
                 alt: alt.map(Into::into),
             };
             let source = Source {
+                wanted: "",
                 content: &[Block::Images(vec![image])],
                 sender: "Alice",
                 sent: 0,

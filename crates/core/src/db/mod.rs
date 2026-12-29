@@ -16,6 +16,7 @@ const MIGRATIONS: &[M<'_>] = &[
     M::up(include_str!("migrations/3_drafts.sql")),
     M::up(include_str!("migrations/4_settings.sql")),
     M::up(include_str!("migrations/5_ui_state.sql")),
+    M::up(include_str!("migrations/6_threads.sql")),
 ];
 
 impl Core {
