@@ -4,12 +4,16 @@ import android.graphics.Bitmap
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.net.URL
@@ -20,6 +24,7 @@ import java.util.Base64
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManagerFactory
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -54,6 +59,47 @@ abstract class LiveTest {
     fun waitFor(text: String, timeout: Long = 15_000): SemanticsNodeInteraction {
         compose.waitUntil(timeout) { exists(hasText(text, substring = true)) }
         return compose.onAllNodes(hasText(text, substring = true), useUnmergedTree = true).onFirst()
+    }
+
+    fun openGeneral() = open("general")
+
+    fun open(channel: String) {
+        compose.onNode(hasTestTag("tab_home")).performClick()
+        compose.onAllNodes(hasText(channel)).onFirst().performScrollTo().performClick()
+        compose.waitUntilAtLeastOneExists(hasTestTag("timeline_list"), 20_000)
+        if (exists(hasTestTag("jump_to_latest"))) compose.onNode(hasTestTag("jump_to_latest")).performClick()
+    }
+
+    fun back() {
+        compose.onAllNodes(hasContentDescription("Back")).onFirst().performClick()
+    }
+
+    fun act(action: String, on: String) {
+        waitFor(on).performTouchInput { longClick() }
+        compose.waitUntilAtLeastOneExists(hasTestTag("message_actions"), 5_000)
+        compose.onNode(hasText(action)).performScrollTo().performClick()
+    }
+
+    fun serverMessages(topic: String? = null): List<JSONObject> {
+        val narrow = JSONArray().put(JSONObject().put("operator", "channel").put("operand", "general"))
+        topic?.let { narrow.put(JSONObject().put("operator", "topic").put("operand", it)) }
+        val page = call(
+            "bob", "GET", "messages",
+            mapOf(
+                "anchor" to "newest", "num_before" to "20", "num_after" to "0", "narrow" to narrow.toString(),
+                "apply_markdown" to "false", "allow_empty_topic_name" to "true",
+            ),
+        ).getJSONArray("messages")
+        return (0 until page.length()).map { page.getJSONObject(it) }
+    }
+
+    fun eventually(what: String, timeout: Long = 10_000, isTrue: () -> Boolean) {
+        val end = System.currentTimeMillis() + timeout
+        while (System.currentTimeMillis() < end) {
+            if (isTrue()) return
+            Thread.sleep(500)
+        }
+        throw AssertionError("not so: $what")
     }
 
     /** Lands in the app's own files, for `adb pull /sdcard/Android/data/com.zooslack.app/files/shots`. */

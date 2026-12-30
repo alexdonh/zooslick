@@ -1,19 +1,13 @@
 package com.zooslack.app
 
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import org.json.JSONArray
-import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -23,45 +17,6 @@ import org.junit.runner.RunWith
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class ThreadTest : LiveTest() {
-    private fun openGeneral() {
-        compose.onNode(hasTestTag("tab_home")).performClick()
-        waitFor("general").performClick()
-        compose.waitUntilAtLeastOneExists(hasTestTag("timeline_list"), 20_000)
-        if (exists(hasTestTag("jump_to_latest"))) compose.onNode(hasTestTag("jump_to_latest")).performClick()
-    }
-
-    private fun back() {
-        compose.onAllNodes(hasContentDescription("Back")).onFirst().performClick()
-    }
-
-    private fun act(action: String, on: String) {
-        waitFor(on).performTouchInput { longClick() }
-        compose.waitUntilAtLeastOneExists(hasTestTag("message_actions"), 5_000)
-        compose.onNode(hasText(action)).performScrollTo().performClick()
-    }
-
-    private fun serverMessages(topic: String? = null): List<JSONObject> {
-        val narrow = JSONArray().put(JSONObject().put("operator", "channel").put("operand", "general"))
-        topic?.let { narrow.put(JSONObject().put("operator", "topic").put("operand", it)) }
-        val page = call(
-            "bob", "GET", "messages",
-            mapOf(
-                "anchor" to "newest", "num_before" to "20", "num_after" to "0", "narrow" to narrow.toString(),
-                "apply_markdown" to "false", "allow_empty_topic_name" to "true",
-            ),
-        ).getJSONArray("messages")
-        return (0 until page.length()).map { page.getJSONObject(it) }
-    }
-
-    private fun eventually(what: String, timeout: Long = 10_000, isTrue: () -> Boolean) {
-        val end = System.currentTimeMillis() + timeout
-        while (System.currentTimeMillis() < end) {
-            if (isTrue()) return
-            Thread.sleep(500)
-        }
-        throw AssertionError("not so: $what")
-    }
-
     @Test
     fun channelThreadAndBack() {
         shot("home")
