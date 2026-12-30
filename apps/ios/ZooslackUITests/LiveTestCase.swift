@@ -212,6 +212,7 @@ class LiveTestCase: XCTestCase {
     }
 
     func assertMoves(_ picture: XCUIElement) {
+        XCTAssertTrue(picture.isHittable, "\(picture) at \(picture.frame) is not in view")
         let first = picture.screenshot().pngRepresentation
         eventually("\(picture) moves") { picture.screenshot().pngRepresentation != first }
     }

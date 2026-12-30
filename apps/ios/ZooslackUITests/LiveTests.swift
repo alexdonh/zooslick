@@ -62,7 +62,7 @@ final class LiveTests: LiveTestCase {
             let after = try inView()
             let moved = try XCTUnwrap(after.tops[id], "message \(id) is gone") - y
             // it goes on a little when released; a new page is many screens high
-            XCTAssertGreaterThan(moved, distance - 30)
+            XCTAssertGreaterThan(moved, distance - 30, "above: \(before.above), then \(after.above)")
             XCTAssertLessThan(moved, height)
             hasLoaded = after.above > before.above + height * 2
         }
