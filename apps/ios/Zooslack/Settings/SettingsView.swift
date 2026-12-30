@@ -136,6 +136,9 @@ private struct ServerToggle: View {
             Task {
                 do {
                     try await app.core.setServerBoolSetting(accountId: accountId, setting: setting, value: value)
+                    // another client may have put it back before we saw the change
+                    try? await Task.sleep(for: .seconds(2))
+                    if wanted == value { wanted = nil }
                 } catch {
                     wanted = nil
                     report(error)
