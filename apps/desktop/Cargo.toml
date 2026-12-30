@@ -32,3 +32,4 @@ objc2-foundation.workspace = true
 [dev-dependencies]
 gpui-kit = { workspace = true, features = ["test-support"] }
 tokio.workspace = true
+wiremock.workspace = true

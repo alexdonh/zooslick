@@ -30,6 +30,7 @@ gpui_kit::assets::icon_assets!(
         StickyNote,
         ChartBar,
         ListTodo,
+        ImagePlay,
         SendHorizontal,
         MessageSquareText,
         Clock,

@@ -10,6 +10,7 @@ pub mod content;
 mod dialog;
 mod emoji_picker;
 pub mod gallery;
+mod gif_picker;
 mod icons;
 pub mod image_loader;
 mod keymap;
@@ -191,6 +192,7 @@ pub fn init(core: Arc<Core>, cx: &mut App) {
     sidebar::init(cx);
     timeline::init(cx);
     emoji_picker::init(cx);
+    gif_picker::init(cx);
     lightbox::init(cx);
     message_row::init(cx);
     threads_view::init(cx);

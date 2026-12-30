@@ -22,8 +22,9 @@ use gpui_kit::{
     *,
 };
 use zoolip_core::{
-    Result,
+    GifProvider, Result,
     content::Block,
+    gif_markdown,
     vm::{
         self, Attachment, AttachmentState, Completion, CompletionKind, Completions, ComposerState,
         Format, TimelineTarget, global_time, html_to_markdown, link_over_selection, toggle_format,
@@ -37,6 +38,7 @@ use crate::{
     content::{ContentEvent, Handler, message_content},
     core,
     emoji_picker::{EmojiPicker, PickerEvent, emoji_image},
+    gif_picker::{GifPicker, GifPickerEvent},
     icons::IconName,
     image_loader::Picture,
     key, log_error,
@@ -124,6 +126,7 @@ pub struct Composer {
     /// The text and the cursor that `completions` belong to.
     completed: (SharedString, usize),
     picker: Option<(Entity<EmojiPicker>, Subscription)>,
+    gif_picker: Option<(Entity<GifPicker>, Subscription)>,
     /// Rendered view of what would be sent now, when toggled on.
     preview: Option<Preview>,
     preview_task: Task<()>,
@@ -180,6 +183,7 @@ impl Composer {
                 dismissed: None,
                 completed: (text.clone(), text.len()),
                 picker: None,
+                gif_picker: None,
                 preview: None,
                 preview_task: Task::ready(()),
                 open_spoilers: HashSet::new(),
@@ -671,6 +675,35 @@ impl Composer {
         cx.notify();
     }
 
+    fn show_gif_picker(
+        &mut self,
+        providers: Vec<GifProvider>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let view = cx.new(|cx| GifPicker::new(self.account, providers, window, cx));
+        let picked = cx.subscribe_in(&view, window, |this, _, event, window, cx| {
+            this.gif_picker = None;
+            match event {
+                GifPickerEvent::Picked(url) => {
+                    let (text, cursor) = this.cursor(cx);
+                    let needs_nl = !text[..cursor].is_empty() && !text[..cursor].ends_with('\n');
+                    let markdown = gif_markdown(url);
+                    let insert = match needs_nl {
+                        true => format!("\n{markdown}\n"),
+                        false => format!("{markdown}\n"),
+                    };
+                    this.insert(&insert, window, cx);
+                }
+                GifPickerEvent::Close => this.focus_handle(cx).focus(window, cx),
+            }
+            cx.notify();
+        });
+        GifPicker::focus_later(&view, window, cx);
+        self.gif_picker = Some((view, picked));
+        cx.notify();
+    }
+
     fn find_placeholder(&self, cx: &App) -> String {
         let target = self.state.as_ref().map(|state| &state.target);
         let title = target.and_then(|target| core(cx).title(self.account, target).ok());
@@ -928,6 +961,24 @@ impl Composer {
                 popover.content(move |_, _, _| view.clone())
             });
         let state = self.state.as_ref();
+        let gif_providers = state.map(|s| s.gif_providers.clone()).unwrap_or_default();
+        let gif = (!gif_providers.is_empty()).then(|| {
+            let view = self.gif_picker.as_ref().map(|(view, _)| view.clone());
+            Popover::new("composer-gif-picker")
+                .anchor(Anchor::BottomLeft)
+                .open(view.is_some())
+                .on_open_change(cx.listener(move |this, open, window, cx| match open {
+                    true => this.show_gif_picker(gif_providers.clone(), window, cx),
+                    false => {
+                        this.gif_picker = None;
+                        cx.notify();
+                    }
+                }))
+                .trigger(button("composer-gif", IconName::ImagePlay, "GIF"))
+                .when_some(view, |popover, view| {
+                    popover.content(move |_, _, _| view.clone())
+                })
+        });
         let can_send = state.is_some_and(|s| s.blocked.is_none()) && !self.is_scheduling;
         let can_write = state.is_some_and(|s| s.can_write);
         let is_preview = self.preview.is_some();
@@ -954,6 +1005,7 @@ impl Composer {
                     .on_click(cx.listener(|this, _, _, cx| this.pick_files(cx))),
             )
             .child(emoji)
+            .children(gif)
             .child(
                 button("mention", IconName::AtSign, "Mention someone")
                     .on_click(cx.listener(|this, _, window, cx| this.mention(window, cx))),
@@ -1143,7 +1195,11 @@ impl Render for Composer {
             (Some(_), _) => "Composer Previewing",
             (None, Some(_)) => "Composer Completing",
             // the picker has a text field and arrow keys of its own
-            (None, None) if self.picker.is_none() && self.input.read(cx).value().is_empty() => {
+            (None, None)
+                if self.picker.is_none()
+                    && self.gif_picker.is_none()
+                    && self.input.read(cx).value().is_empty() =>
+            {
                 "Composer Empty"
             }
             (None, None) => "Composer",
