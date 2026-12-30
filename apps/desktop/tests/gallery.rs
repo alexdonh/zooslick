@@ -120,3 +120,20 @@ fn images_open_and_close(cx: &mut TestAppContext) {
     act(cx, window, |window, cx| window.click("close-image", cx));
     assert!(!is_open(cx));
 }
+
+#[gpui_kit::test]
+fn math_and_code_copy_render(cx: &mut TestAppContext) {
+    start(cx);
+    let (window, _) = open(cx, Gallery::new);
+    // Display math blocks exist with TeX aria labels
+    assert!(act(cx, window, has("math/1-math")));
+    assert!(act(cx, window, has("math/2-math")));
+    // Code block copy button copies exact code to clipboard
+    scroll_to(cx, window, "code/0-copy");
+    act(cx, window, |window, cx| window.click("code/0-copy", cx));
+    let copied = cx
+        .read_from_clipboard()
+        .and_then(|item| item.text())
+        .unwrap_or_default();
+    assert!(!copied.is_empty(), "expected code text on clipboard");
+}

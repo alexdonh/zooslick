@@ -27,6 +27,7 @@ use crate::{
     core,
     files::{ConversationFilesView, FilesEvent},
     icons::IconName,
+    message_details::MessageDetails,
     timeline::{TimelineEvent, TimelineView},
 };
 
@@ -303,6 +304,15 @@ impl ThreadPane {
         let title = core(cx).title(self.account, target).ok();
         let (channel, topic) = title.map(|t| (t.name, t.topic)).unwrap_or_default();
         let is_new = matches!(target, TimelineTarget::NewThread { .. });
+        let summarize = match target {
+            TimelineTarget::Topic { channel_id, topic }
+                if !topic.is_empty()
+                    && core(cx).can_summarize_topics(self.account).unwrap_or(false) =>
+            {
+                Some((*channel_id, topic.clone()))
+            }
+            _ => None,
+        };
         let close = Button::new("close-thread")
             .ghost()
             .small()
@@ -335,6 +345,32 @@ impl ThreadPane {
                             .text_color(theme.muted_foreground)
                             .child(format!("#{channel}")),
                     )
+                    .children(summarize.map(|(channel_id, topic)| {
+                        Button::new("summarize-thread")
+                            .ghost()
+                            .small()
+                            .icon(IconName::Sparkles)
+                            .accessibility_label("Summarize thread")
+                            .tooltip("Summarize thread")
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                let open = std::rc::Rc::new({
+                                    let pane = cx.weak_entity();
+                                    move |target, start, _: &mut Window, cx: &mut App| {
+                                        let _ = pane.update(cx, |_, cx| {
+                                            cx.emit(ThreadEvent::Open(target, start));
+                                        });
+                                    }
+                                });
+                                MessageDetails::summary(
+                                    this.account,
+                                    channel_id,
+                                    topic.clone(),
+                                    open,
+                                    window,
+                                    cx,
+                                );
+                            }))
+                    }))
                     .when(!is_new, |line| line.child(self.menu(cx)))
                     .child(close),
             )

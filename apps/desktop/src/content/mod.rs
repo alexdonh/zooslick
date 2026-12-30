@@ -1,8 +1,11 @@
 //! Draws the content of messages.
 
+mod code;
 mod flatten;
+mod math;
 pub(crate) mod poll;
 mod text;
+pub(crate) mod todo;
 
 use std::{collections::HashSet, rc::Rc};
 
@@ -203,7 +206,7 @@ impl Drawing<'_> {
                     .children(picture)
                     .into_any_element()
             }
-            Block::MathBlock(tex) => self.code_box(path, StyledRuns::plain(tex)),
+            Block::MathBlock(tex) => math::math_block(path, tex, self.cx),
             Block::UnknownBlock(text) => {
                 self.text(path, StyledRuns::plain(text)).into_any_element()
             }
@@ -216,57 +219,39 @@ impl Drawing<'_> {
     }
 
     fn inlines(&self, path: &str, content: &[Inline]) -> Div {
-        let pieces = flatten(content, &self.colors, self.account.is_some())
+        let pieces = flatten(content, &self.colors, self.account.is_some());
+        let has_inline_math = pieces.iter().any(|p| matches!(p, Piece::Math(_)));
+        let children = pieces
             .into_iter()
-            .enumerate();
-        v_flex()
-            .w_full()
-            .min_w_0()
-            .gap_2()
-            .children(pieces.map(|(i, piece)| match piece {
+            .enumerate()
+            .map(|(i, piece)| match piece {
                 Piece::Text(runs) => self.text(format!("{path}:{i}"), runs).into_any_element(),
                 Piece::Image(image) => self.picture(format!("{path}:{i}"), &image),
-            }))
+                Piece::Math(tex) => math::inline_math_element(format!("{path}:{i}"), &tex, self.cx),
+            });
+        if has_inline_math {
+            h_flex()
+                .w_full()
+                .min_w_0()
+                .flex_wrap()
+                .items_center()
+                .gap_1()
+                .children(children)
+        } else {
+            v_flex().w_full().min_w_0().gap_2().children(children)
+        }
     }
 
     fn code(&self, path: String, language: Option<&str>, spans: &[CodeSpan]) -> AnyElement {
-        let code = self.code_box(path, flatten::code(spans, &self.colors));
-        let Some(language) = language else {
-            return code;
-        };
-        v_flex()
-            .w_full()
-            .gap_1()
-            .child(
-                div()
-                    .text_size(px(12.))
-                    .line_height(px(16.))
-                    .text_color(self.cx.theme().muted_foreground)
-                    .child(language.to_owned()),
-            )
-            .child(code)
-            .into_any_element()
-    }
-
-    /// Long lines scroll instead of breaking.
-    fn code_box(&self, path: String, runs: StyledRuns) -> AnyElement {
-        let theme = self.cx.theme();
-        div()
-            .id(ElementId::Name(format!("{path}-box").into()))
-            .w_full()
-            .p_2()
-            .rounded(px(4.))
-            .border_1()
-            .border_color(theme.border)
-            .bg(self.colors.code_background)
-            .overflow_x_scroll()
-            .restrict_scroll_to_axis()
-            .font_family(theme.mono_font_family.clone())
-            .text_size(px(13.))
-            .line_height(px(19.))
-            .whitespace_nowrap()
-            .child(div().flex().child(self.text(path, runs)))
-            .into_any_element()
+        code::code_block(
+            path,
+            language,
+            spans,
+            self.account,
+            &self.colors,
+            self.handler.clone(),
+            self.cx,
+        )
     }
 
     fn spoiler(&self, path: String, header: &[Block], body: &[Block]) -> AnyElement {

@@ -179,8 +179,16 @@ fn messages() -> Vec<(&'static str, Vec<Block>)> {
         (
             "math",
             vec![
-                Block::Paragraph(vec![text("where "), Inline::Math("x^2 + y^2".into())]),
-                Block::MathBlock("\\int_0^1 \\frac{x}{2}\\,dx".into()),
+                Block::Paragraph(vec![
+                    text("where "),
+                    Inline::Math("x^2 + y^2 = r^2".into()),
+                    text(" and "),
+                    Inline::Math(r"\frac{\alpha}{\beta}".into()),
+                ]),
+                Block::MathBlock(r"\int_0^1 \frac{x}{2}\,dx = \frac{1}{4}".into()),
+                Block::MathBlock(
+                    r"\sum_{k=1}^{n} k^2 = \frac{n(n+1)(2n+1)}{6}, \quad \sqrt{a^2 + b^2}".into(),
+                ),
             ],
         ),
         (

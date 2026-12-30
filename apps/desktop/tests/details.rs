@@ -180,3 +180,102 @@ fn live_message_details(cx: &mut TestAppContext) {
     wait(cx, window, "readers", has(("reader", bob.user_id)));
     assert!(!act(cx, window, has(("reader", alice.user_id))));
 }
+
+#[gpui_kit::test]
+fn live_todo_list_syncs_between_two_clients(cx: &mut TestAppContext) {
+    if !is_live() {
+        return;
+    }
+    let runtime = Runtime::new().unwrap();
+    let (core, phone) = (start(cx), device());
+    let [bob, alice] = [(&core, "bob"), (&phone, "alice")].map(|(core, name)| {
+        let email = format!("{name}@zoolip.test");
+        let login = core.login_password(common::SERVER.into(), email, common::PASSWORD.into());
+        let account = runtime.block_on(login).unwrap();
+        core.connect(account.id).unwrap();
+        account
+    });
+    let (window, _) = open_workspace(cx);
+    cx.simulate_window_resize(window, size(px(1280.), px(820.)));
+    act(cx, window, |window, _| window.activate_window());
+    cx.update(|cx| Accounts::global(cx).update(cx, |all, cx| all.signed_in(&bob, cx)));
+    wait(cx, window, "everyone connected", |window, _| {
+        window.try_find("me").is_some() && phone.me(alice.id).is_ok()
+    });
+
+    let to_bob = TimelineTarget::Dm {
+        user_ids: vec![bob.user_id],
+    };
+    let to_alice = TimelineTarget::Dm {
+        user_ids: vec![alice.user_id],
+    };
+    runtime
+        .block_on(core.mark_read(bob.id, Some(to_alice)))
+        .unwrap();
+
+    let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis();
+    let timeline = phone
+        .timeline(alice.id, to_bob.clone(), TimelineStart::Newest)
+        .unwrap();
+    let mut rows = vec![];
+    let mut find = |cx: &mut TestAppContext, what: &str, pred: &dyn Fn(&vm::TodoList) -> bool| {
+        let mut found = None;
+        wait(cx, window, what, |_, _| {
+            while let Ok(update) = timeline.updates().try_recv() {
+                vm::apply(&mut rows, update.diffs);
+            }
+            found = rows.iter().rev().find_map(|row| match row {
+                Row::Message(row)
+                    if row
+                        .todo
+                        .as_ref()
+                        .is_some_and(|t| t.title.ends_with(&now.to_string()) && pred(t)) =>
+                {
+                    Some(row.clone())
+                }
+                _ => None,
+            });
+            found.is_some()
+        });
+        found.unwrap()
+    };
+
+    let msg = format!("/todo Checklist {now}\nBuild: release\nShip");
+    phone.send_message(alice.id, to_bob, msg).unwrap();
+    let id = find(cx, "todo sent", &|t| t.tasks.len() == 2).id;
+
+    let named = |name: String| ElementId::Name(name.into());
+    let click = |cx: &mut TestAppContext, id: ElementId| {
+        act(cx, window, |window, cx| window.click(id, cx));
+    };
+    let dm = named(format!("dm-{:?}", [alice.user_id]));
+    wait(cx, window, "dm row", has(dm.clone()));
+    click(cx, dm);
+
+    let task0 = named(format!("todo-task-{id}-0"));
+    let task1 = named(format!("todo-task-{id}-1"));
+    wait(cx, window, "todo rendered", has(task0.clone()));
+
+    // Bob ticks task 0 in the UI -> Alice sees it completed live
+    click(cx, task0.clone());
+    find(cx, "alice sees bob tick", &|t| t.tasks[0].completed);
+
+    // Alice ticks task 1 via core -> Bob sees it completed in UI
+    runtime
+        .block_on(phone.toggle_todo(alice.id, id, "1,canned".into()))
+        .unwrap();
+    wait(cx, window, "bob sees alice tick", |window, _| {
+        window.find(task1.clone()).label() == Some("Ship, completed")
+    });
+
+    // Bob adds a new task via UI -> Alice sees it live
+    click(cx, named(format!("add-task-{id}")));
+    wait(cx, window, "todo input", has("todo-input"));
+    act(cx, window, |window, cx| {
+        window.input("Celebrate", cx);
+        window.press("enter", cx);
+    });
+    find(cx, "alice sees new task", &|t| {
+        t.tasks.last().is_some_and(|task| task.task == "Celebrate")
+    });
+}

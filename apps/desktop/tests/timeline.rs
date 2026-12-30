@@ -36,6 +36,7 @@ fn message(id: u64) -> MessageRow {
             })
             .collect(),
         poll: None,
+        todo: None,
         is_me_message: false,
         reactions: vec![],
         edited: false,

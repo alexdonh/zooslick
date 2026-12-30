@@ -192,6 +192,9 @@ impl TimelineView {
         if let Some(poll) = &row.poll {
             return self.poll(row.id, poll, cx);
         }
+        if let Some(todo) = &row.todo {
+            return self.todo(row.id, todo, cx);
+        }
         let blocks = if row.is_me_message {
             me = with_name(&row.sender_name, &row.content);
             &me

@@ -12,6 +12,7 @@ use crate::theme::ContentColors;
 pub(crate) enum Piece {
     Text(StyledRuns),
     Image(Image),
+    Math(String),
 }
 
 /// All ranges are bytes of `text`, in order and without overlap, except that spots can nest.
@@ -231,7 +232,20 @@ impl Flattener<'_> {
                     this.push(&local_time(*seconds), look);
                 });
             }
-            Inline::Math(tex) => self.push(tex, self.code_look(look)),
+            Inline::Math(tex) => {
+                if let Some(segments) = super::math::try_inline_segments(tex) {
+                    for (text, italic) in segments {
+                        let mut seg_look = look;
+                        if italic {
+                            seg_look.style.font_style = Some(FontStyle::Italic);
+                        }
+                        self.push(&text, seg_look);
+                    }
+                } else {
+                    self.finish_text();
+                    self.pieces.push(Piece::Math(tex.clone()));
+                }
+            }
             Inline::UnknownInline(text) => self.push(text, look),
         }
     }
@@ -284,6 +298,7 @@ mod tests {
         match pieces.remove(0) {
             Piece::Text(runs) => runs,
             Piece::Image(_) => panic!("an image"),
+            Piece::Math(_) => panic!("inline math"),
         }
     }
 

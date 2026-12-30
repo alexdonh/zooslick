@@ -30,6 +30,7 @@ use crate::{
     accounts::Accounts,
     content::ContentEvent,
     content::poll::PollInput,
+    content::todo::TodoInput,
     core,
     dialog::{Open, follow},
     emoji_picker::{EmojiPicker, PickerEvent, watch_emoji},
@@ -38,6 +39,7 @@ use crate::{
     key,
     keymap::SearchHere,
     lightbox::{Lightbox, LightboxEvent},
+    message_details::MessageDetails,
     message_dialogs::ChooseDay,
     people::ShowPerson,
     settings::Settings,
@@ -117,6 +119,7 @@ pub struct TimelineView {
     pub(crate) quick: Vec<Completion>,
     pub(crate) editing: Option<Editing>,
     pub(crate) poll_input: Option<PollInput>,
+    pub(crate) todo_input: Option<TodoInput>,
     /// Gets the focus back after editing.
     before_edit: Option<FocusHandle>,
     pub(crate) open_spoilers: HashSet<SharedString>,
@@ -238,6 +241,7 @@ impl TimelineView {
             quick: vec![],
             editing: None,
             poll_input: None,
+            todo_input: None,
             before_edit: None,
             open_spoilers: HashSet::new(),
             revealed: HashSet::new(),
@@ -981,6 +985,15 @@ impl TimelineView {
         let call = is_dm
             .then(|| core(cx).call_provider(self.account).ok().flatten())
             .flatten();
+        let summarize = match &self.target {
+            TimelineTarget::Topic { channel_id, topic }
+                if !topic.is_empty()
+                    && core(cx).can_summarize_topics(self.account).unwrap_or(false) =>
+            {
+                Some((*channel_id, topic.clone()))
+            }
+            _ => None,
+        };
         // what someone says in their status has the place of a topic
         let title = title.map(|title| (title.name, title.topic.or(title.status)));
         let (name, topic) = title.unwrap_or_default();
@@ -1029,6 +1042,24 @@ impl TimelineView {
                     .disabled(self.is_calling)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.start_dm_call(room.clone(), cx);
+                    }))
+            }))
+            .children(summarize.map(|(channel_id, topic)| {
+                Button::new("summarize-topic")
+                    .ghost()
+                    .small()
+                    .icon(IconName::Sparkles)
+                    .accessibility_label("Summarize thread")
+                    .tooltip("Summarize thread")
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        MessageDetails::summary(
+                            this.account,
+                            channel_id,
+                            topic.clone(),
+                            this.opener(cx),
+                            window,
+                            cx,
+                        );
                     }))
             }))
             .children(person.map(|id| {

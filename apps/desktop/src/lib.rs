@@ -72,7 +72,7 @@ actions!(
     [Quit, Hide, HideOthers, ShowAll, CloseWindow, Minimize, Zoom]
 );
 
-struct GlobalCore(Arc<Core>);
+pub(crate) struct GlobalCore(Arc<Core>);
 
 impl Global for GlobalCore {}
 

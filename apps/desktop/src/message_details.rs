@@ -31,6 +31,8 @@ enum Details {
     Versions(Vec<VersionRow>),
     /// Markdown.
     Source(String),
+    /// AI summary of a thread.
+    Summary(Vec<Block>),
 }
 
 pub(crate) struct MessageDetails {
@@ -63,6 +65,23 @@ impl MessageDetails {
         let core = core(cx);
         let load = async move { Ok(Details::Source(core.message_source(account, id).await?)) };
         Self::show(account, "Source", load, open, window, cx);
+    }
+
+    pub fn summary(
+        account: i64,
+        channel_id: u64,
+        topic: String,
+        open: Open,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let core = core(cx);
+        let load = async move {
+            Ok(Details::Summary(
+                core.summarize_thread(account, channel_id, &topic).await?,
+            ))
+        };
+        Self::show(account, "Thread summary", load, open, window, cx);
     }
 
     fn show(
@@ -216,6 +235,38 @@ impl Render for MessageDetails {
                 let text = message_content("source", &text, None, &self.open_spoilers, ignore, cx);
                 let font = cx.theme().mono_font_family.clone();
                 vec![text.font_family(font).into_any_element()]
+            }
+            Details::Summary(blocks) => {
+                let this = cx.entity();
+                let handler = std::rc::Rc::new(move |event, _: &mut Window, cx: &mut App| {
+                    this.update(cx, |this, cx| {
+                        match event {
+                            ContentEvent::OpenLink(url) => {
+                                open_link(this.account, url, DialogEvent::Go, cx);
+                            }
+                            ContentEvent::OpenImage(_) => {}
+                            ContentEvent::ToggleSpoiler(key) => {
+                                if !this.open_spoilers.remove(&key) {
+                                    this.open_spoilers.insert(key);
+                                }
+                            }
+                        }
+                        cx.notify();
+                    });
+                });
+                let note = div()
+                    .text_size(px(12.))
+                    .text_color(cx.theme().muted_foreground)
+                    .child("AI summaries may have errors.");
+                let body = message_content(
+                    "summary",
+                    blocks,
+                    Some(self.account),
+                    &self.open_spoilers,
+                    handler,
+                    cx,
+                );
+                vec![note.into_any_element(), body.into_any_element()]
             }
         };
         v_flex()
