@@ -135,6 +135,18 @@ impl Core {
             Ok(updates)
         })
     }
+
+    /// Only the direct messages of the sidebar, whatever its filter hides or is collapsed.
+    pub fn direct_messages(
+        &self,
+        account_id: i64,
+    ) -> Result<async_channel::Receiver<Vec<ListDiff<SidebarRow>>>> {
+        self.with_live(account_id, |live| {
+            let (listener, updates) = Listener::new();
+            live.dm_lists.push(listener);
+            Ok(updates)
+        })
+    }
 }
 
 const COLLAPSED: &str = "collapsed";
@@ -391,14 +403,9 @@ pub(crate) fn rows(
         }
     }
 
-    let mut dms: Vec<_> = store.recent_dms.iter().collect();
-    dms.retain(|(user_ids, _)| !store.is_dm_muted(user_ids));
-    dms.sort_by_key(|(_, last_message)| std::cmp::Reverse(**last_message));
     let section = Section::Dms;
     let is_collapsed = !has_query && collapsed.contains(&section.key());
-    let dms: Vec<_> = dms
-        .into_iter()
-        .map(|(user_ids, _)| dm_row(store, counts, realm, user_ids))
+    let dms: Vec<_> = dm_rows(store, counts, realm)
         .filter(|row| !only_unread || row.unread > 0)
         .filter(|row| !has_query || fold(&row.name).contains(&query))
         .filter(|row| !is_collapsed || row.unread > 0)
@@ -411,6 +418,15 @@ pub(crate) fn rows(
         out.extend(dms.into_iter().map(SidebarRow::Dm));
     }
     out
+}
+
+/// The latest first.
+pub(crate) fn dm_rows(store: &Store, counts: &Counts, realm: &Url) -> impl Iterator<Item = DmRow> {
+    let mut dms: Vec<_> = store.recent_dms.iter().collect();
+    dms.retain(|(user_ids, _)| !store.is_dm_muted(user_ids));
+    dms.sort_by_key(|(_, last_message)| std::cmp::Reverse(**last_message));
+    dms.into_iter()
+        .map(|(user_ids, _)| dm_row(store, counts, realm, user_ids))
 }
 
 pub(crate) fn channel_row(store: &Store, counts: &Counts, channel: &Channel) -> ChannelRow {
@@ -762,6 +778,52 @@ mod tests {
         assert!(is_collapsed(&list));
         let saved = core.collapsed_sections(account).unwrap();
         assert_eq!(saved, [Section::Channels.key()].into());
+    }
+
+    #[test]
+    fn the_list_of_direct_messages_ignores_the_sidebar_filter() {
+        let core = crate::tests::core_with(Default::default());
+        let account = 1;
+        let sql =
+            "INSERT INTO accounts VALUES (1, 'https://127.0.0.1:1/', '', '', 8, '', 498, '', 0)";
+        core.session.db.lock().execute(sql, []).unwrap();
+        let _live = core.pretend(account, quiet());
+        let (sidebar, dms) = (
+            core.sidebar(account).unwrap(),
+            core.direct_messages(account).unwrap(),
+        );
+        core.with_live(account, |live| {
+            for json in [
+                message(1, To::Dm(&[BOB]), &["read"]),
+                message(2, To::Dm(&[CAROL]), &["read"]),
+            ] {
+                live.store.as_mut().unwrap().apply(event(json)).unwrap();
+            }
+            Ok(())
+        })
+        .unwrap();
+        core.collapse_section(account, &Section::Dms, true).unwrap();
+        let filter = SidebarFilter {
+            unread_only: true,
+            ..Default::default()
+        };
+        core.set_sidebar_filter(account, filter).unwrap();
+
+        let shown = |updates: async_channel::Receiver<_>| {
+            let mut list = vec![];
+            while let Ok(diffs) = updates.try_recv() {
+                apply(&mut list, diffs);
+            }
+            let mut names = vec![];
+            for row in list {
+                if let SidebarRow::Dm(row) = row {
+                    names.push(row.name);
+                }
+            }
+            names
+        };
+        assert!(shown(sidebar).is_empty());
+        assert_eq!(shown(dms), ["Carol", "Bob"]);
     }
 
     #[test]

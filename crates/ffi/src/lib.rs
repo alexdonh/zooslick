@@ -395,6 +395,26 @@ impl ZooslackCore {
         })
     }
 
+    /// Only the direct messages, whatever the filter of the sidebar hides.
+    pub fn subscribe_direct_messages(
+        &self,
+        account_id: i64,
+        listener: Arc<dyn SidebarListener>,
+    ) -> FfiResult<Arc<Subscription>> {
+        catch_sync(|| {
+            let rx = self.core.direct_messages(account_id)?;
+            Ok(Subscription::spawn(
+                &self.core.runtime_handle(),
+                async move {
+                    while let Ok(diffs) = rx.recv().await {
+                        listener.on_diffs(diffs.into_iter().map(Into::into).collect());
+                    }
+                    listener.on_closed();
+                },
+            ))
+        })
+    }
+
     pub fn set_sidebar_filter(&self, account_id: i64, filter: SidebarFilter) -> FfiResult<()> {
         catch_sync(|| Ok(self.core.set_sidebar_filter(account_id, filter)?))
     }
@@ -1687,6 +1707,12 @@ pub fn channel_colors() -> Vec<FfiColorOption> {
 #[uniffi::export]
 pub fn iana_timezones(query: String) -> Vec<String> {
     timezones(&query)
+}
+
+/// What to show when an image is opened.
+#[uniffi::export]
+pub fn image_full_url(image: content::Image) -> String {
+    image.full_url().to_owned()
 }
 
 /// Parses Zulip message HTML into content blocks. Useful for gallery previews and unit tests.

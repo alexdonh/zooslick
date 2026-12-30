@@ -84,6 +84,7 @@ impl Drop for Connection {
         // ends their channels
         live.timelines.clear();
         live.sidebars.clear();
+        live.dm_lists.clear();
         live.planned.close();
         live.drafts.close();
         live.thread_lists.clear();
@@ -136,6 +137,7 @@ pub(crate) struct LiveData {
     pub started: Vec<(u64, String, Vec<u64>)>,
     started_some: Arc<Notify>,
     pub sidebars: Vec<Listener<SidebarRow>>,
+    pub dm_lists: Vec<Listener<SidebarRow>>,
     pub sidebar_filter: SidebarFilter,
     pub planned: Planned,
     pub drafts: DraftSync,
@@ -177,6 +179,7 @@ impl Live {
             started: vec![],
             started_some: Arc::default(),
             sidebars: vec![],
+            dm_lists: vec![],
             sidebar_filter: SidebarFilter::default(),
             planned: Planned::default(),
             drafts: DraftSync::default(),
@@ -356,6 +359,12 @@ impl LiveData {
                 };
                 let sidebars = &mut self.sidebars;
                 sidebars.retain_mut(|sidebar| sidebar.publish(&rows, SidebarRow::key));
+            }
+            if !self.dm_lists.is_empty() {
+                let rows = sidebar::dm_rows(store, &counts, &self.realm);
+                let rows: Vec<_> = rows.map(SidebarRow::Dm).collect();
+                let lists = &mut self.dm_lists;
+                lists.retain_mut(|list| list.publish(&rows, SidebarRow::key));
             }
             for timeline in self.timelines.values_mut() {
                 timeline.publish(store, &self.outbox);
