@@ -1,14 +1,15 @@
 package com.zooslack.app
 
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
@@ -43,8 +44,9 @@ class ScreenTest : LiveTest() {
 
     private fun waitGone(text: String) = compose.waitUntil(15_000) { !exists(hasText(text, substring = true)) }
 
-    private fun isSubscribed(channel: String): Boolean {
-        val all = call("bob", "GET", "users/me/subscriptions").getJSONArray("subscriptions")
+    /** Null when Zulip fails (500), which it does while a channel is just being made. */
+    private fun isSubscribed(channel: String): Boolean? {
+        val all = call("bob", "GET", "users/me/subscriptions").optJSONArray("subscriptions") ?: return null
         return (0 until all.length()).any { all.getJSONObject(it).getString("name") == channel }
     }
 
@@ -59,16 +61,18 @@ class ScreenTest : LiveTest() {
         compose.waitUntilAtLeastOneExists(hasTestTag("channel_name"), 5_000)
         compose.onNode(hasTestTag("channel_name")).performTextInput(name)
         shot("create channel")
+        cleanUp += { call("bob", "DELETE", "users/me/subscriptions", mapOf("subscriptions" to JSONArray().put(name).toString())) }
         compose.onNode(hasTestTag("channel_form_save")).performClick()
-        eventually("created", 15_000) { isSubscribed(name) }
+        eventually("created", 15_000) { isSubscribed(name) == true }
         compose.waitUntilAtLeastOneExists(hasTestTag("composer_text"), 15_000)
         // the title leads to the details
+        compose.waitUntilAtLeastOneExists(hasText("#$name") and hasClickAction(), 10_000)
         compose.onNode(hasText("#$name") and hasClickAction()).performClick()
         compose.waitUntilAtLeastOneExists(hasTestTag("channel_details_list"), 10_000)
         shot("channel details")
         compose.onNode(hasTestTag("channel_details_list")).performScrollToNode(hasTestTag("channel_leave"))
         compose.onNode(hasTestTag("channel_leave")).performClick()
-        eventually("left", 15_000) { !isSubscribed(name) }
+        eventually("left", 15_000) { isSubscribed(name) == false }
     }
 
     @Test
@@ -89,11 +93,17 @@ class ScreenTest : LiveTest() {
         compose.onNode(hasTestTag("group_name")).performTextInput(group)
         shot("new group")
         compose.onNode(hasText("Create")).performClick()
+        var id = 0L
         eventually("the group") {
             val all = call("bob", "GET", "user_groups").getJSONArray("user_groups")
-            (0 until all.length()).any { all.getJSONObject(it).getString("name") == group }
+            val made = (0 until all.length()).map { all.getJSONObject(it) }.firstOrNull { it.getString("name") == group }
+            made?.let { id = it.getLong("id") } != null
         }
-        waitFor(group)
+        cleanUp += { call("bob", "POST", "user_groups/$id/deactivate") }
+        // the list is sorted, so other groups can push it off the screen
+        eventually("the group in the list") {
+            runCatching { compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(group, substring = true)) }.isSuccess
+        }
         shot("groups")
     }
 
@@ -192,8 +202,9 @@ class ScreenTest : LiveTest() {
         compose.waitUntilAtLeastOneExists(hasSetTextAction() and isFocused(), 5_000)
         compose.onNode(hasSetTextAction() and isFocused()).performTextInput("sandb")
         shot("jump to")
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText("sandbox") and hasClickAction()).fetchSemanticsNodes().size > 1 }
-        compose.onAllNodes(hasText("sandbox") and hasClickAction()).onLast().performClick()
+        val found = hasText("sandbox") and hasClickAction() and hasAnyAncestor(hasTestTag("switcher_results"))
+        compose.waitUntilAtLeastOneExists(found, 5_000)
+        compose.onAllNodes(found).onFirst().performClick()
         compose.waitUntilAtLeastOneExists(hasText("#sandbox"), 10_000)
         back()
     }

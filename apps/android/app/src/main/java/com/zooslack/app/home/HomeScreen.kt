@@ -771,7 +771,7 @@ fun QuickSwitcherSheet(
             )
             // in here, because the sheet has its own window that opens later
             LaunchedEffect(Unit) { focus.requestFocus() }
-            LazyColumn(modifier = Modifier.fillMaxWidth()) {
+            LazyColumn(modifier = Modifier.fillMaxWidth().testTag("switcher_results")) {
                 items(results) { row ->
                     when (row) {
                         is SwitcherRow.Channel -> ChannelSidebarRowView(

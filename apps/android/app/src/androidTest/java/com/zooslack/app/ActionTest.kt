@@ -52,6 +52,9 @@ class ActionTest : LiveTest() {
         compose.onNode(hasTestTag("edit_text")).performTextInput(" changed")
         shot("edit")
         compose.onNode(hasText("Save")).performClick()
+        compose.waitUntil(5_000) { !exists(hasTestTag("edit_text")) }
+        // Zulip can go on answering with the old text when it is asked at the moment of the change
+        waitFor("$mine changed")
         eventually("edited") { serverMessage(id).getString("content").contains("changed") }
 
         act("Quote", mine)

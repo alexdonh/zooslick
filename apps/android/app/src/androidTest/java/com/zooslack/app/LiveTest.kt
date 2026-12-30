@@ -1,6 +1,7 @@
 package com.zooslack.app
 
 import android.graphics.Bitmap
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -78,6 +79,13 @@ abstract class LiveTest {
     }
 
     fun act(action: String, on: String) {
+        // the keyboard coming or going moves the message away from under the finger
+        var place: Rect? = null
+        eventually("the message stands still") {
+            val before = place
+            place = waitFor(on).fetchSemanticsNode().boundsInRoot
+            place == before
+        }
         waitFor(on).performTouchInput { longClick() }
         compose.waitUntilAtLeastOneExists(hasTestTag("message_actions"), 5_000)
         compose.onNode(hasText(action)).performScrollTo().performClick()
