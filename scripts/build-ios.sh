@@ -34,13 +34,16 @@ compute_stamp() {
     } | shasum -a 256 | awk '{print $1}'
 }
 
+# Does nothing unless project.yml or the list of Swift files changed.
+generate_project() {
+    (cd apps/ios && xcodegen generate --quiet --use-cache --spec project.yml)
+}
+
 NEW_STAMP="$(compute_stamp)"
 
 if [[ -f "$STAMP_FILE" ]] && [[ "$(cat "$STAMP_FILE")" == "$NEW_STAMP" ]] \
     && [[ -d "$XCFRAMEWORK" ]] && [[ -f "$SWIFT_DIR/ZooslackBindings.swift" ]]; then
-    if [[ -f "apps/ios/project.yml" ]] && [[ ! -d "apps/ios/Zooslack.xcodeproj" ]]; then
-        (cd apps/ios && xcodegen generate --spec project.yml)
-    fi
+    generate_project
     echo "build-ios: up to date, skipping."
     exit 0
 fi
@@ -48,8 +51,8 @@ fi
 export IPHONEOS_DEPLOYMENT_TARGET="17.0"
 
 echo "build-ios: building zooslack-ffi ($PROFILE) for iOS device and simulator..."
-cargo build --locked -p zooslack-ffi --lib $CARGO_PROFILE_FLAG --target aarch64-apple-ios
-cargo build --locked -p zooslack-ffi --lib $CARGO_PROFILE_FLAG --target aarch64-apple-ios-sim
+cargo build --locked -p zooslack-ffi --lib $CARGO_PROFILE_FLAG \
+    --target aarch64-apple-ios --target aarch64-apple-ios-sim
 
 echo "build-ios: building host dylib and uniffi-bindgen-swift..."
 cargo build --locked -p zooslack-ffi --lib --bin uniffi-bindgen-swift
@@ -80,9 +83,6 @@ xcodebuild -create-xcframework \
 
 printf '%s\n' "$NEW_STAMP" > "$STAMP_FILE"
 
-if [[ -f "apps/ios/project.yml" ]]; then
-    echo "build-ios: generating Zooslack.xcodeproj via xcodegen..."
-    (cd apps/ios && xcodegen generate --spec project.yml)
-fi
+generate_project
 
 echo "build-ios: done."
