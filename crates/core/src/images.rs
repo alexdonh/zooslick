@@ -157,6 +157,16 @@ impl ImageCache {
         Ok(true)
     }
 
+    /// Removes a deleted attachment from the local cache (both image and media forms).
+    pub fn remove(&self, account_id: i64, url: &str) {
+        let path = self.path(account_id, url);
+        let _ = fs::remove_file(&path);
+        if let Some(name) = media_name(url) {
+            let id = path.file_name().expect("a hash").to_string_lossy();
+            let _ = fs::remove_file(path.with_file_name(format!("{id}-{name}")));
+        }
+    }
+
     /// For an account that signs out.
     pub fn forget(&self, account_id: i64) {
         match fs::remove_dir_all(self.dir.join(account_id.to_string())) {

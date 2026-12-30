@@ -21,6 +21,29 @@ pub struct Upload {
     pub filename: String,
 }
 
+/// An uploaded file owned by the current user, from `GET /attachments`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ServerAttachment {
+    pub id: u64,
+    pub name: String,
+    /// Relative to `/user_uploads/`.
+    pub path_id: String,
+    /// Size in bytes.
+    pub size: u64,
+    /// Seconds since 1970 (Zulip 12.0+, feature level 443+).
+    pub create_time: i64,
+    /// IDs of messages referencing this attachment (Zulip 12.0+, feature level 472+).
+    #[serde(default)]
+    pub message_ids: Vec<u64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Attachments {
+    pub attachments: Vec<ServerAttachment>,
+    /// Total upload space used across the organization, in bytes.
+    pub upload_space_used: u64,
+}
+
 impl Client {
     /// `progress` receives the number of bytes handed to the network so far. A file that is
     /// too large, or over the organization's quota, gives [`Error::Malformed`] with status 413.
@@ -84,6 +107,17 @@ impl Client {
         Ok(response.has_thumbnail)
     }
 
+    /// Lists files uploaded by the current user along with organization upload usage.
+    pub async fn attachments(&self) -> Result<Attachments> {
+        self.get("attachments", Params::new()).await
+    }
+
+    /// Permanently deletes an uploaded file owned by the current user.
+    pub async fn delete_attachment(&self, attachment_id: u64) -> Result<()> {
+        let path = format!("attachments/{attachment_id}");
+        self.run(Method::DELETE, &path, Params::new()).await
+    }
+
     /// The part after `/user_uploads/`. Links come from messages, so anything else is refused.
     fn path_id(&self, upload_url: &str) -> Result<String> {
         let url = self.resolve(upload_url)?;
@@ -122,23 +156,37 @@ mod tests {
 
     /// Removes an upload no message uses.
     async fn delete(client: &Client, upload: &Upload) {
-        #[derive(Deserialize)]
-        struct Attachment {
-            id: u64,
-            path_id: String,
-        }
-        #[derive(Deserialize)]
-        struct Response {
-            attachments: Vec<Attachment>,
-        }
-        let list: Response = client.get("attachments", Params::new()).await.unwrap();
-        let ours = |a: &&Attachment| upload.url.ends_with(&a.path_id);
+        let list = client.attachments().await.unwrap();
+        let ours = |a: &&ServerAttachment| upload.url.ends_with(&a.path_id);
         let id = list.attachments.iter().find(ours).unwrap().id;
-        let path = format!("attachments/{id}");
-        client
-            .run(Method::DELETE, &path, Params::new())
+        client.delete_attachment(id).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn live_attachments_list_and_delete() {
+        let Some(alice) = live::user("alice").await else {
+            return;
+        };
+        let payload = b"zoolip attachment test payload".to_vec();
+        let upload = alice
+            .upload("p618-check.txt", payload.clone(), |_| {})
             .await
             .unwrap();
+        let list = alice.attachments().await.unwrap();
+        let item = list
+            .attachments
+            .iter()
+            .find(|a| upload.url.ends_with(&a.path_id))
+            .expect("uploaded file listed in /attachments");
+        assert_eq!(item.name, "p618-check.txt");
+        assert_eq!(item.size, payload.len() as u64);
+        assert!(list.upload_space_used >= item.size);
+
+        alice.delete_attachment(item.id).await.unwrap();
+        // Once deleted, fetching the temporary URL fails on the server.
+        assert!(alice.temporary_url(&upload.url).await.is_err());
+        let after = alice.attachments().await.unwrap();
+        assert!(!after.attachments.iter().any(|a| a.id == item.id));
     }
 
     #[tokio::test]
