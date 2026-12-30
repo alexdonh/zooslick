@@ -175,6 +175,8 @@ final class AppModel: ObservableObject {
     @Published var activeAccountId: Int64?
     @Published var connectionState: ConnectionState?
     @Published var sidebarRows: [SidebarRow] = []
+    /// All direct messages, whatever the filter of the sidebar hides.
+    @Published var dmRows: [SidebarRow] = []
     @Published var selectedTab: AppTab = .home
     @Published var showAddAccountSheet = false
     @Published var showContentGallery = false
@@ -188,6 +190,7 @@ final class AppModel: ObservableObject {
     private var accountsSub: Subscription?
     private var connectionSubs: [Int64: Subscription] = [:]
     private var sidebarSub: Subscription?
+    private var dmsSub: Subscription?
     private var changesSub: Subscription?
 
     static func defaultStoragePaths() -> (db: String, cache: String) {
@@ -264,7 +267,7 @@ final class AppModel: ObservableObject {
                 if let next = self.activeAccountId {
                     self.selectAccount(next)
                 } else {
-                    self.sidebarRows = []
+                    self.stopLists()
                     self.connectionState = nil
                 }
             }
@@ -298,17 +301,30 @@ final class AppModel: ObservableObject {
     }
 
     private func subscribeSidebar(_ accountId: Int64) {
-        sidebarSub?.stop()
-        sidebarSub = nil
+        stopLists()
         changesSub?.stop()
         changesSub = nil
-        sidebarRows = []
 
         let listener = MainSidebarListener { [weak self] diffs in
             guard let self, self.activeAccountId == accountId else { return }
             DiffApplier.applySidebar(diffs, to: &self.sidebarRows)
         }
         sidebarSub = try? core.subscribeSidebar(accountId: accountId, listener: listener)
+
+        let dms = MainSidebarListener { [weak self] diffs in
+            guard let self, self.activeAccountId == accountId else { return }
+            DiffApplier.applySidebar(diffs, to: &self.dmRows)
+        }
+        dmsSub = try? core.subscribeDirectMessages(accountId: accountId, listener: dms)
+    }
+
+    private func stopLists() {
+        sidebarSub?.stop()
+        sidebarSub = nil
+        sidebarRows = []
+        dmsSub?.stop()
+        dmsSub = nil
+        dmRows = []
     }
 
     func onSignedIn(_ account: Account) {
@@ -321,9 +337,7 @@ final class AppModel: ObservableObject {
         connectionSubs[accountId]?.stop()
         connectionSubs.removeValue(forKey: accountId)
         if activeAccountId == accountId {
-            sidebarSub?.stop()
-            sidebarSub = nil
-            sidebarRows = []
+            stopLists()
             connectionState = nil
         }
         do {
@@ -363,15 +377,18 @@ final class AppModel: ObservableObject {
         }
     }
 
+    func cachedImage(accountId: Int64, url: String) -> UIImage? {
+        imageCache.object(forKey: "\(accountId):\(url)" as NSString)
+    }
+
     func loadImage(accountId: Int64, url: String) async -> UIImage? {
-        let cacheKey = "\(accountId):\(url)" as NSString
-        if let cached = imageCache.object(forKey: cacheKey) {
+        if let cached = cachedImage(accountId: accountId, url: url) {
             return cached
         }
         guard let data = try? await core.image(accountId: accountId, url: url),
               let image = UIImage(data: data)
         else { return nil }
-        imageCache.setObject(image, forKey: cacheKey)
+        imageCache.setObject(image, forKey: "\(accountId):\(url)" as NSString)
         return image
     }
 }

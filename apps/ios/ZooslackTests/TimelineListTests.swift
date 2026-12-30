@@ -1,0 +1,121 @@
+import SwiftUI
+import XCTest
+@testable import Zooslack
+
+@MainActor
+final class TimelineListTests: XCTestCase {
+    private var window: UIWindow!
+    private var seen: Set<UInt64> = []
+
+    private func message(_ id: UInt64, unread: Bool = false) -> FfiRow {
+        // heights differ, and the table does not know them before it draws a row
+        let text = String(repeating: "word ", count: Int(id * 37 % 90) + 1)
+        return .message(row: FfiMessageRow(
+            id: id, senderId: 1, senderName: "Alice", senderIsBot: false, avatarUrl: "", senderStatus: nil,
+            timestamp: 1_798_000_000 + Int64(id), showHeader: true,
+            content: [.paragraph([.text(text: text, mark: nil)])], poll: nil, todo: nil, isMeMessage: false,
+            reactions: [], edited: false, collapsed: false, hidesPreviews: false, starred: false, unread: unread,
+            mentionsUs: false, senderMuted: false, thread: nil
+        ))
+    }
+
+    private func list(_ start: TimelineStart) -> TimelineListController {
+        let list = TimelineListController(start: start)
+        list.content = { row in
+            guard case .message(let message) = row, case .paragraph(let inlines) = message.content[0],
+                  case .text(let text, _) = inlines[0]
+            else { return AnyView(Color.gray.frame(height: 40)) }
+            return AnyView(Text(text).frame(maxWidth: .infinity, alignment: .leading).padding(8))
+        }
+        list.onSeen = { [weak self] in self?.seen.formUnion($0) }
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first!
+        window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 600)
+        let screen = UIViewController()
+        screen.view.addSubview(list.table)
+        list.table.frame = window.bounds
+        window.rootViewController = screen
+        window.isHidden = false
+        window.layoutIfNeeded()
+        return list
+    }
+
+    override func tearDown() {
+        window?.isHidden = true
+        window = nil
+    }
+
+    private func top(_ list: TimelineListController, _ row: Int) -> CGFloat {
+        list.table.rectForRow(at: IndexPath(row: row, section: 0)).minY - list.table.contentOffset.y
+    }
+
+    private func isAtEnd(_ list: TimelineListController) -> Bool {
+        abs(list.table.contentOffset.y - (list.table.contentSize.height - list.table.bounds.height)) < 1
+    }
+
+    func testOlderMessagesDoNotMoveWhatIsInView() {
+        let list = list(.newest)
+        var rows = [FfiRow.loadOlder(failed: false, paused: false)] + (1000..<1100).map { message($0) }
+        list.show(rows)
+        XCTAssertTrue(isAtEnd(list))
+
+        for page in 1...3 {
+            list.table.contentOffset.y = 30
+            list.table.layoutIfNeeded()
+            let before = top(list, 1)
+            // first the row turns into a spinner, then the messages come
+            rows[0] = .loading
+            list.show(rows)
+            XCTAssertEqual(top(list, 1), before, accuracy: 1, "page \(page)")
+            let first = UInt64(1000 - page * 100)
+            rows = [.loadOlder(failed: false, paused: false)] + (first..<first + 100).map { message($0) } + rows.dropFirst()
+            list.show(rows)
+            XCTAssertEqual(top(list, 101), before, accuracy: 1, "page \(page)")
+        }
+    }
+
+    func testStartsAtTheFirstUnreadAndMarksOnlyWhatIsInView() {
+        let list = list(.firstUnread)
+        list.show([.loading])
+        let old = (1...50).map { message($0) }
+        let new = (51...150).map { message($0, unread: true) }
+        list.show(old + [.unreadMarker] + new)
+        XCTAssertEqual(top(list, 50), 24, accuracy: 1)
+        XCTAssertTrue(seen.contains(51))
+        XCTAssertFalse(seen.contains(150))
+    }
+
+    func testFollowsTheEndOnlyWhenThere() {
+        let list = list(.firstUnread)
+        var rows = (1...80).map { message($0) }
+        list.show(rows)
+        XCTAssertTrue(isAtEnd(list), "all read, so it starts at the end")
+        rows.append(message(81))
+        list.show(rows)
+        XCTAssertTrue(isAtEnd(list))
+        // the keyboard
+        list.table.frame.size.height = 300
+        list.table.layoutIfNeeded()
+        XCTAssertTrue(isAtEnd(list))
+    }
+
+    func testStartsAtALinkedMessageAndJumpsToTheNewest() {
+        let list = list(.message(40))
+        list.show((1...80).map { message($0) } + [.loadNewer(failed: false, paused: true)])
+        XCTAssertEqual(top(list, 39), 24, accuracy: 1)
+        XCTAssertTrue(list.goToNewest(), "there are newer messages to load")
+        list.show((200...300).map { message($0) })
+        XCTAssertTrue(isAtEnd(list))
+        XCTAssertFalse(list.goToNewest())
+    }
+
+    func testKeysAreUniqueWhenADayComesTwice() {
+        let keys = rowKeys([
+            .loading, .dateSeparator(timestamp: 1_798_000_000), message(1), .dateSeparator(timestamp: 1_798_000_001),
+            .unreadMarker, message(2), .loading,
+        ])
+        XCTAssertEqual(Set(keys).count, keys.count)
+        XCTAssertEqual(keys.first, .top)
+        XCTAssertEqual(keys.last, .bottom)
+    }
+}

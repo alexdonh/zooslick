@@ -60,15 +60,30 @@ targets:
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Zooslack.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Zooslack"
         BUNDLE_LOADER: "$(TEST_HOST)"
 
+  ZooslackUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: ZooslackUITests
+    dependencies:
+      - target: Zooslack
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.zooslack.app.uitests
+        GENERATE_INFOPLIST_FILE: "YES"
+
 schemes:
   Zooslack:
     build:
       targets:
         Zooslack: all
         ZooslackTests: [test]
+        ZooslackUITests: [test]
     run:
       config: Debug
     test:
       config: Debug
       targets:
         - ZooslackTests
+        - ZooslackUITests

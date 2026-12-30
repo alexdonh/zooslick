@@ -47,14 +47,16 @@ struct RootView: View {
         }
         .sheet(isPresented: $app.showContentGallery) {
             NavigationStack {
-                ContentGalleryPreview()
+                ContentGalleryView()
                     .navigationTitle("Content Gallery")
+                    .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Done") { app.showContentGallery = false }
                         }
                     }
             }
+            .environmentObject(app)
         }
     }
 }
@@ -63,14 +65,38 @@ struct RootView: View {
 struct MainTabView: View {
     @EnvironmentObject private var app: AppModel
     @Environment(\.colorScheme) private var scheme
+    @State private var homePath = NavigationPath()
 
     var body: some View {
         TabView(selection: $app.selectedTab) {
-            HomeTabPlaceholder()
-                .tabItem { Label("Home", systemImage: "house") }
-                .tag(AppTab.home)
+            NavigationStack(path: $homePath) {
+                HomeView(path: $homePath)
+                    .navigationDestination(for: ConversationDestination.self) { dest in
+                        TimelineScreen(core: app.core, destination: dest)
+                    }
+                    .navigationDestination(for: SpecialDestination.self) { special in
+                        switch special {
+                        case .unreads:
+                            ContentUnavailableView("Unreads", systemImage: "tray.full")
+                                .navigationTitle("Unreads")
+                        case .feed:
+                            ContentUnavailableView("All Messages", systemImage: "text.bubble")
+                                .navigationTitle("All Messages")
+                        case .threads:
+                            ContentUnavailableView("Threads", systemImage: "bubble.left.and.text.bubble.right")
+                                .navigationTitle("Threads")
+                        case .outgoing:
+                            ContentUnavailableView("Drafts & Sent", systemImage: "paperplane")
+                                .navigationTitle("Drafts & Sent")
+                        }
+                    }
+            }
+            .environment(\.openConversation) { homePath.append($0) }
+            .onChange(of: app.activeAccountId) { _, _ in homePath = NavigationPath() }
+            .tabItem { Label("Home", systemImage: "house") }
+            .tag(AppTab.home)
 
-            DmsTabPlaceholder()
+            DmsTabView()
                 .tabItem { Label("DMs", systemImage: "bubble.left.and.bubble.right") }
                 .tag(AppTab.dms)
 
@@ -87,50 +113,11 @@ struct MainTabView: View {
                 .tag(AppTab.search)
         }
         .tint(ZooslackTheme.accent(scheme))
-    }
-}
-
-private struct HomeTabPlaceholder: View {
-    @EnvironmentObject private var app: AppModel
-
-    var body: some View {
-        NavigationStack {
-            List {
-                if let account = app.activeAccount {
-                    SwiftUI.Section("Organization") {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(account.name.isEmpty ? account.realmUrl : account.name)
-                                .font(.headline)
-                            Text(account.email)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                SwiftUI.Section("Channels & Places") {
-                    Text("\(app.sidebarRows.count) sidebar rows loaded")
-                        .foregroundStyle(.secondary)
-                }
+        .onChange(of: app.pendingNavigation) { _, dest in
+            if let dest {
+                homePath.append(dest)
+                app.pendingNavigation = nil
             }
-            .navigationTitle(app.activeAccount?.name ?? "Home")
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        app.showAddAccountSheet = true
-                    } label: {
-                        Image(systemName: "plus")
-                    }
-                }
-            }
-        }
-    }
-}
-
-private struct DmsTabPlaceholder: View {
-    var body: some View {
-        NavigationStack {
-            ContentUnavailableView("Direct Messages", systemImage: "bubble.left.and.bubble.right")
-                .navigationTitle("DMs")
         }
     }
 }
@@ -158,18 +145,6 @@ private struct SearchTabPlaceholder: View {
         NavigationStack {
             ContentUnavailableView("Search", systemImage: "magnifyingglass")
                 .navigationTitle("Search")
-        }
-    }
-}
-
-struct ContentGalleryPreview: View {
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Content gallery loads in P7.4.")
-                    .foregroundStyle(.secondary)
-            }
-            .padding()
         }
     }
 }
