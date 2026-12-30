@@ -23,7 +23,7 @@ final class WritingTests: LiveTestCase {
         app.buttons.matching(NSPredicate(format: "label CONTAINS 'Yes'")).allElementsBoundByIndex.last?.tap()
 
         // the keyboard has an "Emoji" too
-        app.buttons["face.smiling"].firstMatch.tap()
+        app.buttons["composer_emoji"].tap()
         XCTAssertTrue(app.navigationBars["Emoji"].waitForExistence(timeout: 5))
         shot("emoji")
         let search = app.searchFields.firstMatch

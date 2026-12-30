@@ -27,7 +27,8 @@ struct RootView: View {
 
     var body: some View {
         Group {
-            if app.accounts.isEmpty {
+            // the rows of saved accounts come a moment later
+            if app.accounts.isEmpty, app.activeAccountId == nil {
                 LoginView(isModal: false)
             } else {
                 MainTabView()

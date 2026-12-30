@@ -33,7 +33,7 @@ final class OtherClientTests: LiveTestCase {
     func testCustomEmoji() throws {
         openAtEnd("general")
         clearField()
-        app.buttons["face.smiling"].firstMatch.tap()
+        app.buttons["composer_emoji"].tap()
         let add = app.buttons["Add emoji"]
         XCTAssertTrue(add.waitForExistence(timeout: 5))
 

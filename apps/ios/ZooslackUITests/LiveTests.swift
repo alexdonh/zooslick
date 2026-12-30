@@ -100,7 +100,7 @@ final class LiveTests: LiveTestCase {
         field.typeText("Tiếng Việt 👋 \(word) @ali")
         let alice = app.descendants(matching: .any)["completions"].buttons.firstMatch
         XCTAssertTrue(alice.waitForExistence(timeout: 5), "no suggestions")
-        XCTAssertLessThanOrEqual(alice.frame.maxY, field.frame.minY)
+        eventually("the suggestions are above the text") { alice.frame.maxY <= field.frame.minY }
         shot("completions")
         alice.tap()
         XCTAssertTrue((field.value as? String ?? "").hasSuffix("@**Alice** "), "\(field.value ?? "")")
@@ -148,7 +148,7 @@ final class LiveTests: LiveTestCase {
         XCTAssertTrue(hasChip, "the photo is not attached")
         app.buttons["composer_add"].tap()
         // the other one is a tab of the channel
-        let files = app.buttons.matching(NSPredicate(format: "label == 'Files' AND identifier == 'doc'")).firstMatch
+        let files = app.collectionViews.buttons["Files"].firstMatch
         XCTAssertTrue(files.waitForExistence(timeout: 5))
         files.tap()
         let file = app.cells.matching(NSPredicate(format: "label BEGINSWITH 'zooslack-test'")).firstMatch
@@ -182,7 +182,7 @@ final class LiveTests: LiveTestCase {
 
     func testGallery() {
         app.buttons["Switch organization"].tap()
-        app.buttons["Content Gallery"].tap()
+        app.buttons["Content gallery"].tap()
         let gallery = app.scrollViews["content_gallery"]
         XCTAssertTrue(gallery.waitForExistence(timeout: 5))
         for page in 1...4 {

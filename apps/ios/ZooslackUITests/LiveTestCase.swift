@@ -192,7 +192,10 @@ class LiveTestCase: XCTestCase {
     func assertAboveKeyboard(_ element: XCUIElement) {
         let keyboard = app.keyboards.firstMatch
         XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
-        XCTAssertLessThanOrEqual(element.frame.maxY, keyboard.frame.minY + 1)
+        // both move for a moment
+        eventually("\(element) at \(element.frame) is above the keyboard", timeout: 5) {
+            element.frame.maxY <= keyboard.frame.minY + 1
+        }
     }
 
     /// A moving picture of the desktop tests. A new emoji if the path is that of one.
@@ -229,7 +232,9 @@ class LiveTestCase: XCTestCase {
     func openTile(_ name: String) {
         let tile = app.buttons[name].firstMatch
         XCTAssertTrue(tile.waitForExistence(timeout: 20), "no \(name)")
-        for _ in 0..<4 where !tile.isHittable { app.scrollViews["home_tiles"].swipeLeft() }
+        // one outside the screen cannot be asked whether it is hittable
+        let screen = app.windows.firstMatch.frame
+        for _ in 0..<6 where tile.frame.midX > screen.maxX { app.scrollViews["home_tiles"].swipeLeft() }
         tile.tap()
     }
 

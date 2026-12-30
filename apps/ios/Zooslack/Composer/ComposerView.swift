@@ -158,7 +158,7 @@ struct ComposerView: View {
         HStack(spacing: 0) {
             addMenu
             button("Formatting", "typography", isOn: showsFormats) { showsFormats.toggle() }
-            button("Emoji", "mood-smile") { sheet = .emoji }
+            button("Emoji", "mood-smile") { sheet = .emoji }.accessibilityIdentifier("composer_emoji")
             button("Mention someone", "at") { model.mention() }
             button(model.preview == nil ? "Preview" : "Edit message", "eye", isOn: model.preview != nil) {
                 model.togglePreview()

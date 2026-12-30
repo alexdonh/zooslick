@@ -62,7 +62,7 @@ final class SystemTests: LiveTestCase {
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
         XCTAssertTrue(app.navigationBars["#general"].waitForExistence(timeout: 20))
         XCTAssertTrue(text(linked).waitForExistence(timeout: 10))
-        XCTAssertTrue(text(linked).isHittable)
+        eventually("in view") { text(linked).exists && text(linked).isHittable }
         shot("linked")
     }
 
