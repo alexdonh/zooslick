@@ -88,6 +88,7 @@ struct LoginView: View {
                         }
                     }
 
+                    #if DEBUG
                     Divider().padding(.top, 12)
                     Button {
                         app.showContentGallery = true
@@ -97,6 +98,7 @@ struct LoginView: View {
                     }
                     .foregroundStyle(ZooslackTheme.accent(scheme))
                     .accessibilityIdentifier("open_content_gallery_button")
+                    #endif
                 }
                 .padding(20)
             }
