@@ -99,7 +99,8 @@ class LiveTestCase: XCTestCase {
 
     /// Asks the server itself, as `alice` or `bob`.
     @discardableResult
-    func call(_ user: String, _ method: String, _ path: String, _ fields: [String: String] = [:]) throws -> [String: Any] {
+    func call(_ user: String, _ method: String, _ path: String, _ fields: [String: String] = [:], body: Data? = nil,
+              type: String? = nil) throws -> [String: Any] {
         if Self.logins[user] == nil, path != "fetch_api_key" {
             let email = "\(user)@zooslack.test"
             let login = try call(user, "POST", "fetch_api_key", ["username": email, "password": "zooslack-dev-password"])
@@ -114,7 +115,8 @@ class LiveTestCase: XCTestCase {
         if method == "GET", !fields.isEmpty { url.percentEncodedQuery = query }
         var request = URLRequest(url: url.url!)
         request.httpMethod = method
-        if method != "GET" { request.httpBody = Data(query.utf8) }
+        if method != "GET" { request.httpBody = body ?? Data(query.utf8) }
+        if let type { request.setValue(type, forHTTPHeaderField: "Content-Type") }
         if let login = Self.logins[user] {
             request.setValue("Basic \(login)", forHTTPHeaderField: "Authorization")
         }

@@ -1,3 +1,4 @@
+import Network
 import XCTest
 
 /// What the composer sends besides text, and what is written but not sent yet.
@@ -144,4 +145,111 @@ final class WritingTests: LiveTestCase {
         Thread.sleep(forTimeInterval: 1)
         shot("recent")
     }
+
+    /// The dev server has no key for a GIF provider, so this test plays GIPHY.
+    func testGif() throws {
+        let gif = try upload("party.gif")
+        let picture = ["url": "https://zulip.localhost:8443\(gif)"]
+        let answer = try JSONSerialization.data(withJSONObject: [
+            "data": [["title": "Party parrot", "images": ["fixed_height": picture, "downsized_medium": picture]]],
+            "pagination": ["total_count": 1, "count": 1, "offset": 0],
+        ])
+        let provider = try GifProvider(answer: answer)
+        self.provider = provider
+        app.terminate()
+        app.launchEnvironment[Self.gifUrl] = "http://127.0.0.1:\(try provider.start())"
+        app.launch()
+
+        openAtEnd("sandbox")
+        clearField()
+        fromAddMenu("GIF")
+        let parrot = app.buttons["Party parrot"]
+        XCTAssertTrue(parrot.waitForExistence(timeout: 10), "no GIFs")
+        XCTAssertTrue(text("sent directly to GIPHY").exists)
+        assertMoves(parrot)
+        shot("gifs")
+        let search = app.searchFields.firstMatch
+        search.tap()
+        search.typeText("parrot\n")
+        eventually("the search went to the provider") { provider.asked.contains("/search?") }
+        XCTAssertTrue(provider.asked.contains("q=parrot"))
+        XCTAssertFalse(provider.asked.lowercased().contains("authorization"))
+        XCTAssertTrue(parrot.waitForExistence(timeout: 10))
+        parrot.tap()
+
+        eventually("the GIF in the text") { (field.value as? String ?? "").contains(gif) }
+        sendButton.tap()
+        eventually("sent") { !(field.value as? String ?? "").contains(gif) }
+        let pictures = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Image attachment'"))
+        XCTAssertTrue(pictures.firstMatch.waitForExistence(timeout: 15), "no GIF in the message")
+        shot("gif sent")
+        assertMoves(try XCTUnwrap(pictures.allElementsBoundByIndex.last))
+    }
+
+    private static let gifUrl = "ZOOSLACK_DEV_GIF_URL"
+    private var provider: GifProvider?
+
+    private func assertMoves(_ picture: XCUIElement) {
+        let first = picture.screenshot().pngRepresentation
+        eventually("the GIF moves") { picture.screenshot().pngRepresentation != first }
+    }
+
+    /// As Bob, a picture of the desktop tests. Returns its path on the server.
+    private func upload(_ name: String) throws -> String {
+        let file = URL(fileURLWithPath: #filePath)
+            .appendingPathComponent("../../../desktop/tests/fixtures/\(name)").standardized
+        var body = Data("--part\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(name)\"\r\n".utf8)
+        body += Data("Content-Type: image/gif\r\n\r\n".utf8)
+        body += try Data(contentsOf: file) + Data("\r\n--part--\r\n".utf8)
+        let answer = try call("bob", "POST", "user_uploads", body: body, type: "multipart/form-data; boundary=part")
+        return try XCTUnwrap(answer["url"] as? String)
+    }
+
+    override func tearDown() {
+        if let provider {
+            provider.stop()
+            self.provider = nil
+            app.launchEnvironment[Self.gifUrl] = nil
+            app.terminate()
+            app.launch()
+        }
+        super.tearDown()
+    }
+}
+
+/// Gives every request the same answer and keeps what was asked.
+private final class GifProvider {
+    private let listener: NWListener
+    private let queue = DispatchQueue(label: "gifs")
+    private let answer: Data
+    private var requests = ""
+    var asked: String { queue.sync { requests } }
+
+    init(answer: Data) throws {
+        self.answer = answer
+        let options = NWParameters.tcp
+        options.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        listener = try NWListener(using: options)
+    }
+
+    func start() throws -> UInt16 {
+        let ready = XCTestExpectation(description: "listening")
+        listener.stateUpdateHandler = { if $0 == .ready { ready.fulfill() } }
+        listener.newConnectionHandler = { [unowned self] connection in
+            connection.start(queue: queue)
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 16) { data, _, _, _ in
+                self.requests += String(decoding: data ?? Data(), as: UTF8.self)
+                let head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+                    + "Content-Length: \(self.answer.count)\r\nConnection: close\r\n\r\n"
+                connection.send(content: Data(head.utf8) + self.answer, completion: .contentProcessed { _ in
+                    connection.cancel()
+                })
+            }
+        }
+        listener.start(queue: queue)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 5), .completed)
+        return try XCTUnwrap(listener.port?.rawValue)
+    }
+
+    func stop() { listener.cancel() }
 }
