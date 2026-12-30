@@ -685,6 +685,7 @@ struct PollCardView: View {
 
             HStack(spacing: 8) {
                 TextField("Add option…", text: $newOption)
+                    .accessibilityLabel("Add option")
                     .textFieldStyle(.roundedBorder)
                     .font(.footnote)
                 Button("Add") {
@@ -775,6 +776,7 @@ struct TodoCardView: View {
 
             HStack(spacing: 8) {
                 TextField("New task…", text: $newTask)
+                    .accessibilityLabel("New task")
                     .textFieldStyle(.roundedBorder)
                     .font(.footnote)
                 Button("Add") {

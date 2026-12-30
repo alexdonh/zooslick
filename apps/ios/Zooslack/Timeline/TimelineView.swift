@@ -484,7 +484,7 @@ private struct TimelineRow: View {
         case .loading:
             HStack {
                 Spacer()
-                ProgressView().padding(12)
+                ProgressView().padding(12).accessibilityLabel("Loading messages")
                 Spacer()
             }
 
@@ -502,7 +502,7 @@ private struct TimelineRow: View {
                     }
                     .font(.footnote.weight(.medium))
                 } else {
-                    ProgressView()
+                    ProgressView().accessibilityLabel("Loading messages")
                 }
                 Spacer()
             }
@@ -517,7 +517,7 @@ private struct TimelineRow: View {
                     }
                     .font(.footnote)
                 } else {
-                    ProgressView()
+                    ProgressView().accessibilityLabel("Loading messages")
                 }
                 Spacer()
             }
