@@ -1297,10 +1297,10 @@ mod tests {
             wake.notify_one();
             sleep(Duration::from_secs(1)).await;
         };
-        let _ = tokio::select! {
+        tokio::select! {
             () = run(&server, &wake, &mut sus_rx, on_update) => {}
             () = driver => {}
-        };
+        }
         let calls = server.calls.into_inner().unwrap();
         // register + 1 hanging poll before suspend, then 0 calls for 120s, then 1 immediate non-blocking poll on resume + next hang
         assert_eq!(calls[0].1, "register");
