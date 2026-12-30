@@ -41,6 +41,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zooslack.app.AppModel
@@ -279,12 +281,12 @@ fun MessageActionsSheet(
 @Composable
 private fun EditMessageDialog(app: AppModel, accountId: Long, messageId: ULong, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
-    var text by remember { mutableStateOf<String?>(null) }
+    var text by remember { mutableStateOf<TextFieldValue?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(messageId) {
         try {
-            text = app.core.messageSource(accountId, messageId)
+            text = app.core.messageSource(accountId, messageId).let { TextFieldValue(it, TextRange(it.length)) }
         } catch (e: Throwable) {
             problem = describeError(e)
         }
@@ -307,9 +309,9 @@ private fun EditMessageDialog(app: AppModel, accountId: Long, messageId: ULong, 
         },
         confirmButton = {
             TextButton(
-                enabled = !text.isNullOrBlank(),
+                enabled = !text?.text.isNullOrBlank(),
                 onClick = {
-                    val value = text ?: return@TextButton
+                    val value = text?.text ?: return@TextButton
                     onDismiss()
                     perform(scope, app) { app.core.editMessage(accountId, messageId, value) }
                 },

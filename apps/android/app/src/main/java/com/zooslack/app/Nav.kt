@@ -156,7 +156,8 @@ fun ZooslackRoot(app: AppModel) {
                     app = app,
                     onClose = { app.showContentGallery = false },
                 )
-                app.accounts.isEmpty() -> LoginScreen(app = app, isModal = false, onDismiss = {})
+                // the rows of saved accounts come a moment later
+                app.accounts.isEmpty() && app.activeAccountId == null -> LoginScreen(app = app, isModal = false, onDismiss = {})
                 else -> MainTabScaffold(app = app)
             }
 
