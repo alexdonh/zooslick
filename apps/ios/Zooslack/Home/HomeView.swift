@@ -394,7 +394,7 @@ struct ChannelSidebarRowView: View {
                 .lineLimit(1)
             Spacer()
             if channel.mentions > 0 {
-                BadgePill(count: channel.mentions, highlight: true)
+                BadgePill(count: channel.mentions, highlight: true, spoken: "\(channel.mentions) mentions")
             } else if channel.unread > 0 && !channel.isMuted {
                 BadgePill(count: channel.unread, highlight: false)
             }
@@ -464,9 +464,11 @@ struct BadgePill: View {
     @Environment(\.colorScheme) private var scheme
     let count: UInt32
     let highlight: Bool
+    var spoken: String?
 
     var body: some View {
         Text("\(count)")
+            .accessibilityLabel(spoken ?? "\(count) unread")
             .font(.caption2.weight(.bold).monospacedDigit())
             .foregroundStyle(highlight ? .white : ZooslackTheme.textPrimary(scheme))
             .padding(.horizontal, 7)
