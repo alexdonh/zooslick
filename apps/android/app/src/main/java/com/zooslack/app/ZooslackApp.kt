@@ -3,6 +3,8 @@ package com.zooslack.app
 import android.app.Application
 import android.content.Context
 import android.system.Os
+import com.sun.jna.CallbackThreadInitializer
+import com.sun.jna.Native
 import java.io.File
 
 class ZooslackApp : Application() {
@@ -11,6 +13,12 @@ class ZooslackApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // A coroutine may resume inside this callback and poll Rust again, whose nested callback
+        // would otherwise detach the thread while the outer one still runs Java code.
+        Native.setCallbackThreadInitializer(
+            com.zooslack.ffi.uniffiRustFutureContinuationCallbackImpl,
+            CallbackThreadInitializer(true, false, "zooslack-rust"),
+        )
         initTlsVerifier(this)
         if (BuildConfig.DEBUG) {
             installDebugDevCa()
