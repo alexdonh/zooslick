@@ -31,6 +31,7 @@ import com.zooslack.app.shared.LoadMoreRow
 import com.zooslack.app.shared.LoadingRow
 import com.zooslack.app.shared.MessageCard
 import com.zooslack.app.shared.RootBar
+import com.zooslack.app.shared.rememberTopListState
 import com.zooslack.core.MessageScope
 import com.zooslack.ffi.FfiMessageListRow
 
@@ -54,7 +55,7 @@ fun MessagesListView(
     val rows = list.rows
     Box(modifier = modifier.fillMaxSize()) {
         if (!rows.isNullOrEmpty()) {
-            LazyColumn(modifier = Modifier.fillMaxSize()) {
+            LazyColumn(state = rememberTopListState(rows), modifier = Modifier.fillMaxSize()) {
                 items(
                     items = rows,
                     key = { row ->

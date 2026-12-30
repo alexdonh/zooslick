@@ -46,6 +46,7 @@ import com.zooslack.app.shared.DiffLiveList
 import com.zooslack.app.shared.EmptyOrErrorState
 import com.zooslack.app.shared.perform
 import com.zooslack.app.shared.placeName
+import com.zooslack.app.shared.rememberTopListState
 import com.zooslack.app.shared.report
 import com.zooslack.app.shared.shortTime
 import com.zooslack.core.DraftId
@@ -90,7 +91,7 @@ private fun RemindersListView(app: AppModel, accountId: Long, onOpenConversation
     val rows = list.rows
     Box(modifier = Modifier.fillMaxSize()) {
         if (!rows.isNullOrEmpty()) {
-            LazyColumn(modifier = Modifier.fillMaxSize()) {
+            LazyColumn(state = rememberTopListState(rows), modifier = Modifier.fillMaxSize()) {
                 items(rows, key = { it.id.toLong() }) { row ->
                     Column(
                         modifier = Modifier
@@ -225,7 +226,7 @@ private fun ScheduledListView(app: AppModel, accountId: Long, onOpenConversation
     val rows = list.rows
     Box(modifier = Modifier.fillMaxSize()) {
         if (!rows.isNullOrEmpty()) {
-            LazyColumn(modifier = Modifier.fillMaxSize()) {
+            LazyColumn(state = rememberTopListState(rows), modifier = Modifier.fillMaxSize()) {
                 items(rows, key = { it.id.toLong() }) { row ->
                     Column(
                         modifier = Modifier

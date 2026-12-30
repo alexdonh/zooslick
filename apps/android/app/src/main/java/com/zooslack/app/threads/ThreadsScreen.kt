@@ -52,6 +52,7 @@ import com.zooslack.app.shared.LoadMoreRow
 import com.zooslack.app.shared.LoadingRow
 import com.zooslack.app.shared.ZooslackAsyncImage
 import com.zooslack.app.shared.perform
+import com.zooslack.app.shared.rememberTopListState
 import com.zooslack.app.shared.shortTime
 import com.zooslack.core.ThreadItem
 import com.zooslack.core.ThreadLevel
@@ -80,7 +81,7 @@ fun ThreadsScreen(
         val rows = list.rows
         Box(modifier = mod.fillMaxSize().testTag("thread_list")) {
             if (!rows.isNullOrEmpty()) {
-                LazyColumn(modifier = Modifier.fillMaxSize()) {
+                LazyColumn(state = rememberTopListState(rows), modifier = Modifier.fillMaxSize()) {
                     items(rows, key = { it.key() }) { row ->
                         when (row) {
                             is ThreadsRow.Thread -> ThreadRowItem(

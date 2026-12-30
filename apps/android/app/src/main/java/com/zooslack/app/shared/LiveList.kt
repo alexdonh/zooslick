@@ -8,14 +8,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -238,4 +242,19 @@ fun EmptyOrErrorState(
             }
         }
     }
+}
+
+/** Of a list with keys: whoever looks at its top sees what is new there. Without, the list keeps the row it shows in place. */
+@Composable
+fun rememberTopListState(rows: List<Any>): LazyListState {
+    val state = rememberLazyListState()
+    val shown = remember { arrayOf(rows) }
+    // after the new rows are here, and before the list measures them
+    SideEffect {
+        if (shown[0] != rows) {
+            shown[0] = rows
+            if (state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0) state.requestScrollToItem(0)
+        }
+    }
+    return state
 }

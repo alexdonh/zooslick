@@ -112,7 +112,7 @@ internal fun ActionRow(
             modifier = Modifier.weight(1f),
         )
         if (value != null) {
-            Text(value, color = colors.textMuted, textAlign = TextAlign.End, modifier = Modifier.weight(1f, fill = false))
+            Text(value, color = colors.textMuted, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
         }
         if (showsChevron) Icon(R.drawable.tabler_chevron_right, contentDescription = null, tint = colors.textMuted)
     }

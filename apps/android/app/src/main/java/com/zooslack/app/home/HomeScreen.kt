@@ -85,6 +85,7 @@ import com.zooslack.app.shared.RootBar
 import com.zooslack.app.shared.ZooslackAsyncImage
 import com.zooslack.app.shared.copyToClipboard
 import com.zooslack.app.shared.perform
+import com.zooslack.app.shared.rememberTopListState
 import com.zooslack.core.Availability
 import com.zooslack.core.ChannelRow
 import com.zooslack.core.ConnectionState
@@ -665,19 +666,24 @@ fun DmSidebarRowView(app: AppModel, accountId: Long, dm: DmRow, modifier: Modifi
                 )
             }
         }
-        Text(
-            text = dm.name,
-            fontWeight = if (dm.unread > 0u) FontWeight.SemiBold else FontWeight.Normal,
-            color = colors.textPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
-        )
-        dm.statusEmoji?.let { status ->
-            EmojiView(app, accountId, status.emoji, status.imageUrl, status.name)
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = dm.name,
+                fontWeight = if (dm.unread > 0u) FontWeight.SemiBold else FontWeight.Normal,
+                color = colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            dm.statusEmoji?.let { status ->
+                EmojiView(app, accountId, status.emoji, status.imageUrl, status.name)
+            }
+            if (dm.isBot) BotBadge()
         }
-        if (dm.isBot) BotBadge()
-        Spacer(Modifier.weight(1f))
         if (dm.unread > 0u) BadgePill(dm.unread, highlight = true)
     }
 }
@@ -710,6 +716,7 @@ fun DmsScreen(
             }
         } else {
             LazyColumn(
+                state = rememberTopListState(dms),
                 modifier = Modifier.fillMaxSize().padding(padding).testTag("dm_list"),
                 contentPadding = PaddingValues(top = 8.dp, bottom = 88.dp),
             ) {
@@ -741,7 +748,6 @@ fun QuickSwitcherSheet(
     var results by remember { mutableStateOf<List<SwitcherRow>>(emptyList()) }
 
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
     LaunchedEffect(accountId, query) {
         results = runCatching { app.core.findPlaces(accountId, query) }.getOrDefault(emptyList())
     }
@@ -763,6 +769,8 @@ fun QuickSwitcherSheet(
                 singleLine = true,
                 modifier = Modifier.focusRequester(focus).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             )
+            // in here, because the sheet has its own window that opens later
+            LaunchedEffect(Unit) { focus.requestFocus() }
             LazyColumn(modifier = Modifier.fillMaxWidth()) {
                 items(results) { row ->
                     when (row) {
