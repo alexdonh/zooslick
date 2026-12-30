@@ -653,7 +653,7 @@ fn random_changes_end_as_the_server_has_it() {
             app.show();
         }
         app.settle(&mut server);
-        assert!(app.outbox.is_decided(), "round {round}");
+        assert!(!app.outbox.is_sending(), "round {round}");
         // nothing twice
         let count = written.len();
         written.sort();

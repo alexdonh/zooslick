@@ -324,6 +324,21 @@ impl Outbox {
         }
     }
 
+    /// Whether a message is on its way that the person does not have to decide about.
+    pub fn is_sending(&self) -> bool {
+        let mut steps = self.messages.iter().map(|m| &m.step);
+        steps.any(|step| matches!(step, Step::Queued | Step::Sending))
+    }
+
+    /// Why the last message was not sent.
+    pub fn problem(&self) -> Option<String> {
+        match &self.messages.last()?.step {
+            Step::Failed(reason) => Some(reason.clone()),
+            Step::Unclear => Some("It is unclear whether the message was sent.".into()),
+            _ => None,
+        }
+    }
+
     pub fn take_sent(&mut self) -> Vec<(Unsent, u64)> {
         std::mem::take(&mut self.sent)
     }
@@ -436,15 +451,6 @@ impl Outbox {
             tracing::error!("cannot write the outbox: {e}");
         }
         result.ok()
-    }
-}
-
-#[cfg(test)]
-impl Outbox {
-    /// Nothing is left but what the person has to decide about.
-    pub fn is_decided(&self) -> bool {
-        let mut steps = self.messages.iter().map(|m| &m.step);
-        steps.all(|step| matches!(step, Step::Failed(_) | Step::Unclear))
     }
 }
 

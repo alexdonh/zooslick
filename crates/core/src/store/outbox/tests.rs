@@ -356,6 +356,7 @@ fn live_sent_messages_show_once() {
         }
     }
     assert!(echoed && sent.is_sorted());
+    assert_eq!(block_on(core.finish_sending(id)).unwrap(), None);
 
     // refused by the server
     let nowhere = TimelineTarget::Topic {
@@ -363,6 +364,7 @@ fn live_sent_messages_show_once() {
         topic: "x".into(),
     };
     let refused = core.send_message(id, nowhere, "lost".into()).unwrap();
+    assert!(block_on(core.finish_sending(id)).unwrap().is_some());
     let text = loop {
         assert!(start.elapsed() < Duration::from_secs(20));
         if let Some(text) = core.discard_message(id, refused).unwrap() {

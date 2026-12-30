@@ -49,11 +49,21 @@ pub struct Core {
     images: Option<Arc<ImageCache>>,
     last_input: presence::LastInput,
     suspended: watch::Sender<bool>,
+    /// Off for a share extension, which would delete or duplicate the drafts of the app.
+    has_drafts: bool,
 }
 
 impl Core {
     pub fn new(database: &Path, secrets: Arc<dyn SecretStore>) -> Result<Self> {
         Ok(Self::with_db(Db::open(database)?, secrets))
+    }
+
+    /// For a second process that only sends, such as a share extension. It knows the accounts of
+    /// `database` and shares nothing else, or both would send what waits there.
+    pub fn for_sharing(database: &Path, secrets: Arc<dyn SecretStore>) -> Result<Self> {
+        let mut core = Self::with_db(Db::accounts_of(database)?, secrets);
+        core.has_drafts = false;
+        Ok(core)
     }
 
     fn with_db(db: Db, secrets: Arc<dyn SecretStore>) -> Self {
@@ -67,6 +77,7 @@ impl Core {
             images: None,
             last_input: presence::LastInput::new(None),
             suspended: watch::Sender::new(false),
+            has_drafts: true,
         }
     }
 

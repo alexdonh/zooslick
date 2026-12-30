@@ -633,7 +633,12 @@ impl Core {
             live.lock().drafts.wake.clone(),
         );
         let drafts = sync_drafts(client.clone(), live.clone(), changed, wake_drafts);
-        let drafts = self.rt.spawn(drafts);
+        let has_drafts = self.has_drafts;
+        let drafts = self.rt.spawn(async move {
+            if has_drafts {
+                drafts.await;
+            }
+        });
         let connected = live.lock().presence_wanted.clone();
         let input = self.last_input.subscribe();
         let suspended_presence = self.suspended.subscribe();
@@ -725,6 +730,28 @@ impl Core {
         if !suspended && was_suspended {
             self.wake();
         }
+    }
+
+    /// Waits until no message of the account is on its way any more, and says why the last one
+    /// was not sent. Without a connection to the server that never ends.
+    pub async fn finish_sending(&self, account_id: i64) -> crate::Result<Option<String>> {
+        let connections = self.connections.clone();
+        self.run(async move {
+            loop {
+                {
+                    let connections = connections.lock();
+                    let connection = connections.get(&account_id);
+                    let connection = connection.ok_or(crate::Error::NotConnected)?;
+                    let live = connection.live.lock();
+                    if !live.outbox.is_sending() {
+                        return Ok(live.outbox.problem());
+                    }
+                }
+                // ponytail: asks again and again, as this runs for seconds at most
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        })
+        .await
     }
 
     fn connections(&self) -> MutexGuard<'_, HashMap<i64, Connection>> {

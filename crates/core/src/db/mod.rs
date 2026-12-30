@@ -59,6 +59,20 @@ impl Db {
         Self::prepare(Connection::open(path)?)
     }
 
+    /// In memory, with nothing but the accounts of the database at `path`.
+    pub fn accounts_of(path: &Path) -> Result<Self> {
+        let db = Self::prepare(Connection::open_in_memory()?)?;
+        let path = path
+            .to_str()
+            .ok_or(rusqlite::Error::InvalidPath(path.into()))?;
+        db.lock().execute("ATTACH ?1 AS app", [path])?;
+        db.lock().execute_batch(
+            "INSERT INTO main.accounts SELECT * FROM app.accounts;
+             DETACH app;",
+        )?;
+        Ok(db)
+    }
+
     fn prepare(mut connection: Connection) -> Result<Self> {
         connection.pragma_update(None, "journal_mode", "WAL")?;
         connection.pragma_update(None, "foreign_keys", true)?;
@@ -87,6 +101,30 @@ mod tests {
     #[test]
     fn migrations_are_valid() {
         Migrations::from_slice(MIGRATIONS).validate().unwrap();
+    }
+
+    #[test]
+    fn a_second_process_gets_only_the_accounts() {
+        let folder = std::env::temp_dir().join(format!("zooslack-share-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("it's.sqlite");
+        let app = Db::open(&path).unwrap();
+        app.lock()
+            .execute_batch(
+                "INSERT INTO accounts VALUES (3, 'https://a.example/', '', '', 8, '', 517, '', 0);
+                 INSERT INTO outbox (account_id, dest, content, step, created_at)
+                 VALUES (3, '', '', 'queued', 0);",
+            )
+            .unwrap();
+        let count = |db: &Db, table: &str| -> i64 {
+            let sql = format!("SELECT count(*) FROM {table}");
+            db.lock().query_row(&sql, [], |row| row.get(0)).unwrap()
+        };
+        let share = Db::accounts_of(&path).unwrap();
+        assert_eq!((count(&share, "accounts"), count(&share, "outbox")), (1, 0));
+        share.lock().execute("DELETE FROM accounts", []).unwrap();
+        assert_eq!((count(&app, "accounts"), count(&app, "outbox")), (1, 1));
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]
