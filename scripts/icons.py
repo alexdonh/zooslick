@@ -14,7 +14,7 @@ from pathlib import Path
 
 ICONS = """
 adjustments-horizontal alarm alert-triangle arrow-bar-to-up arrow-down arrow-left at ball-football
-bell bell-filled bell-off bold bookmark bookmark-filled building bulb calendar calendar-time camera car
+bell bell-filled bell-off bold bookmark bookmark-filled bookmark-off braces building bulb calendar calendar-time camera car
 chart-bar check checks chevron-down chevron-right chevron-up circle circle-check circle-check-filled circle-plus
 clock code copy corner-up-right device-mobile dots dots-vertical edit eye eye-off file file-text filter
 filter-filled flag folder gif hand-stop hash heart history home home-filled inbox info-circle italic key
