@@ -104,7 +104,7 @@ struct AccountSettings<Content: View>: View {
             if let data { content(data) }
         }
         .overlay {
-            if data == nil { ListState(isEmpty: nil, problem: problem, nothing: "", icon: "gearshape", retry: load) }
+            if data == nil { ListState(isEmpty: nil, problem: problem, nothing: "", icon: "settings", retry: load) }
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)

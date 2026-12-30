@@ -36,7 +36,7 @@ struct ConversationFilesView: View {
                 ListState(
                     isEmpty: true, problem: problem,
                     nothing: filter == .images ? "No images shared here yet." : "No files shared here yet.",
-                    icon: "doc", retry: { Task { await load(before: nil) } }
+                    icon: "file", retry: { Task { await load(before: nil) } }
                 )
             }
         }
@@ -56,7 +56,7 @@ struct ConversationFilesView: View {
                     if let preview = file.previewUrl {
                         ZooslackAsyncImage(accountId: accountId, url: preview)
                     } else {
-                        Image(systemName: file.isImage ? "photo" : "doc").font(.title3)
+                        Icon(file.isImage ? "photo" : "file", size: 22)
                     }
                 }
                 .frame(width: 44, height: 44)
@@ -141,7 +141,7 @@ struct MyFilesView: View {
         .overlay {
             ListState(
                 isEmpty: mine.map { $0.files.isEmpty }, problem: mine == nil ? problem : nil,
-                nothing: "You have not uploaded any files yet.", icon: "doc", retry: { Task { await load() } }
+                nothing: "You have not uploaded any files yet.", icon: "file", retry: { Task { await load() } }
             )
         }
         .navigationTitle("My files")

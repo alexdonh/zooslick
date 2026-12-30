@@ -88,7 +88,7 @@ private struct RecentLine: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            ZooslackAsyncImage(accountId: accountId, url: row.avatarUrl, placeholder: "person.fill")
+            ZooslackAsyncImage(accountId: accountId, url: row.avatarUrl, placeholder: "user")
                 .frame(width: 36, height: 36)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
                 .accessibilityHidden(true)

@@ -255,7 +255,7 @@ final class OtherClientTests: LiveTestCase {
     }
 
     func testListsFollowAnotherClient() throws {
-        app.tabBars.buttons["Later"].tap()
+        openTile("Later")
         let star = word("star")
         let id = try send(star, topic: "")
         try call("bob", "POST", "messages/flags", ["messages": "[\(id)]", "op": "add", "flag": "starred"])

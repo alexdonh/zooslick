@@ -2,6 +2,7 @@ import SwiftUI
 
 /// First where to, then a message with what is shared.
 struct ShareView: View {
+    @Environment(\.colorScheme) private var scheme
     @ObservedObject var model: ShareModel
 
     var body: some View {
@@ -9,7 +10,7 @@ struct ShareView: View {
             Group {
                 if model.accounts.isEmpty {
                     ContentUnavailableView(
-                        "Not signed in", systemImage: "person.crop.circle.badge.questionmark",
+                        "Not signed in", icon: "user-question",
                         description: Text(model.problem ?? "Open Zooslack and sign in first.")
                     )
                 } else if let place = model.place {
@@ -55,7 +56,7 @@ struct ShareView: View {
                                 Text(detail).font(.caption).foregroundStyle(.secondary)
                             }
                         }
-                    } icon: { Image(systemName: place.icon) }
+                    } icon: { Icon(place.icon) }
                 }
                 .foregroundStyle(.primary)
             }
@@ -87,8 +88,8 @@ struct ShareView: View {
                             Spacer()
                             switch file.state {
                             case .uploading(let percent): Text("\(percent)%").foregroundStyle(.secondary)
-                            case .done: Image(systemName: "checkmark").accessibilityLabel("uploaded")
-                            case .failed(let error): Text(uploadErrorText(error: error)).foregroundStyle(ZooslackTheme.badge)
+                            case .done: Icon("check", label: "uploaded")
+                            case .failed(let error): Text(uploadErrorText(error: error)).foregroundStyle(ZooslackTheme.danger(scheme))
                             }
                         }
                         .accessibilityElement(children: .combine)
@@ -106,16 +107,16 @@ struct ShareView: View {
 
     @ViewBuilder
     private var problem: some View {
-        if let problem = model.problem { Text(problem).foregroundStyle(ZooslackTheme.badge) }
+        if let problem = model.problem { Text(problem).foregroundStyle(ZooslackTheme.danger(scheme)) }
     }
 
     private func describe(_ row: SwitcherRow) -> (target: TimelineTarget, name: String, detail: String?, icon: String) {
         switch row {
         case .channel(let channel):
-            (.topic(channelId: channel.id, topic: ""), channel.name, nil, channel.isPrivate ? "lock.fill" : "number")
-        case .dm(let dm): (.dm(userIds: dm.userIds), dm.name, nil, dm.userIds.count > 1 ? "person.2" : "person")
+            (.topic(channelId: channel.id, topic: ""), channel.name, nil, channel.isPrivate ? "lock" : "hash")
+        case .dm(let dm): (.dm(userIds: dm.userIds), dm.name, nil, dm.userIds.count > 1 ? "users" : "user")
         case .topic(let channelId, let channel, let topic):
-            (.topic(channelId: channelId, topic: topic), topic, "#\(channel)", "bubble.left.and.text.bubble.right")
+            (.topic(channelId: channelId, topic: topic), topic, "#\(channel)", "messages")
         }
     }
 }

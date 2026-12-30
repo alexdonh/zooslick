@@ -23,7 +23,7 @@ struct ZooslackAsyncImage: View {
             } else {
                 ZStack {
                     Color.secondary.opacity(0.15)
-                    Image(systemName: placeholder)
+                    Icon(placeholder)
                         .foregroundStyle(.secondary)
                         .font(.caption)
                 }
@@ -214,8 +214,7 @@ private struct BlockView: View {
                     }
                 } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: spoilerOpen ? "chevron.down" : "chevron.right")
-                            .font(.caption.weight(.semibold))
+                        Icon(spoilerOpen ? "chevron-down" : "chevron-right", size: 15)
                         if header.isEmpty {
                             Text("Spoiler")
                                 .font(.subheadline.weight(.semibold))
@@ -272,8 +271,7 @@ private struct BlockView: View {
                 onOpenLink?(url)
             } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: "play.circle.fill")
-                        .font(.title2)
+                    Icon("player-play-filled", size: 26)
                         .foregroundStyle(ZooslackTheme.accent(scheme))
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Video attachment")
@@ -298,8 +296,7 @@ private struct BlockView: View {
                 ZStack {
                     ZooslackAsyncImage(accountId: accountId, url: preview, placeholder: "video")
                         .frame(maxWidth: 260, minHeight: 140, maxHeight: 160)
-                    Image(systemName: "play.circle.fill")
-                        .font(.largeTitle)
+                    Icon("player-play-filled", size: 40)
                         .foregroundStyle(.white)
                         .shadow(radius: 4)
                 }
@@ -665,7 +662,7 @@ struct PollCardView: View {
                     }
                 } label: {
                     HStack {
-                        Image(systemName: opt.mine ? "checkmark.square.fill" : "square")
+                        Icon(opt.mine ? "square-check-filled" : "square")
                             .foregroundStyle(opt.mine ? ZooslackTheme.accent(scheme) : ZooslackTheme.textMuted(scheme))
                         Text(opt.text)
                             .foregroundStyle(ZooslackTheme.textPrimary(scheme))
@@ -753,7 +750,7 @@ struct TodoCardView: View {
                     }
                 } label: {
                     HStack(alignment: .top, spacing: 8) {
-                        Image(systemName: task.completed ? "checkmark.circle.fill" : "circle")
+                        Icon(task.completed ? "circle-check-filled" : "circle")
                             .foregroundStyle(task.completed ? .green : ZooslackTheme.textMuted(scheme))
                         VStack(alignment: .leading, spacing: 2) {
                             Text(task.task)

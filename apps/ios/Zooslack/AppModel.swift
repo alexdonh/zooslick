@@ -150,7 +150,7 @@ enum DiffApplier {
 }
 
 enum AppTab: Hashable {
-    case home, dms, activity, later, search
+    case home, dms, activity, search
 }
 
 struct ConversationDestination: Hashable {

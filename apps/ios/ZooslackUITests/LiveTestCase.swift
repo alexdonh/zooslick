@@ -225,9 +225,17 @@ class LiveTestCase: XCTestCase {
         button.tap()
     }
 
+    /// One of the lists in the row on top of Home.
+    func openTile(_ name: String) {
+        let tile = app.buttons[name].firstMatch
+        XCTAssertTrue(tile.waitForExistence(timeout: 20), "no \(name)")
+        for _ in 0..<4 where !tile.isHittable { app.scrollViews["home_tiles"].swipeLeft() }
+        tile.tap()
+    }
+
     func openOutgoing(_ part: String) {
         goHome()
-        app.staticTexts["Drafts & Sent"].firstMatch.tap()
+        openTile("Drafts & sent")
         let tab = app.buttons[part].firstMatch
         XCTAssertTrue(tab.waitForExistence(timeout: 10))
         tab.tap()

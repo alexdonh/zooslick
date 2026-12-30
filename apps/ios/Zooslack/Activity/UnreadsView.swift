@@ -53,7 +53,7 @@ struct UnreadsView: View {
         .overlay {
             ListState(
                 isEmpty: overview.map { $0.total == 0 }, problem: nil, nothing: "All caught up",
-                icon: "checkmark.circle", retry: {}
+                icon: "circle-check", retry: {}
             )
         }
         .navigationTitle("Unreads")
@@ -85,7 +85,7 @@ struct UnreadsView: View {
                 collapsed.formSymmetricDifference([key])
             } label: {
                 HStack {
-                    Image(systemName: collapsed.contains(key) ? "chevron.right" : "chevron.down").font(.caption2)
+                    Icon(collapsed.contains(key) ? "chevron.right" : "chevron.down", size: 13)
                     Text(name).font(.subheadline.weight(.bold)).lineLimit(1)
                     BadgePill(count: unread, highlight: false)
                     Spacer(minLength: 0)
@@ -95,7 +95,7 @@ struct UnreadsView: View {
             }
             .accessibilityHint(collapsed.contains(key) ? "Shows its conversations" : "Hides its conversations")
             Button(action: read) {
-                Image(systemName: "checkmark.circle").frame(width: 44, height: 44).contentShape(Rectangle())
+                Icon("circle-check").frame(width: 44, height: 44).contentShape(Rectangle())
             }
             .accessibilityLabel("Mark \(name) as read")
         }

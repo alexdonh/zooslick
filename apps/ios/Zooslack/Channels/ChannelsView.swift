@@ -30,7 +30,7 @@ struct ChannelsSheet: View {
                 .tint(.primary)
             }
             .overlay {
-                if channels.isEmpty { ContentUnavailableView("Nothing found.", systemImage: "number") }
+                if channels.isEmpty { ContentUnavailableView("Nothing found.", icon: "hash") }
             }
             .searchable(text: $query, prompt: "Find a channel")
             .autocorrectionDisabled()
@@ -73,7 +73,7 @@ struct ChannelsSheet: View {
             }
             .multilineTextAlignment(.leading)
         } icon: {
-            Image(systemName: channel.isPrivate ? "lock.fill" : "number")
+            Icon(channel.isPrivate ? "lock" : "hash")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
@@ -82,6 +82,7 @@ struct ChannelsSheet: View {
 }
 
 private struct CreateChannelSheet: View {
+    @Environment(\.colorScheme) private var scheme
     @EnvironmentObject private var app: AppModel
     let accountId: Int64
     let created: (UInt64) -> Void
@@ -105,7 +106,7 @@ private struct CreateChannelSheet: View {
                 TextField("For example: marketing", text: $name).accessibilityLabel("Name")
                 TextField("What is it about?", text: $description, axis: .vertical).accessibilityLabel("Description")
             } footer: {
-                if let problem = problem ?? refusal { Text(problem).foregroundStyle(ZooslackTheme.badge) }
+                if let problem = problem ?? refusal { Text(problem).foregroundStyle(ZooslackTheme.danger(scheme)) }
             }
             Toggle("Private: only people who are added can find and read it", isOn: $isPrivate)
         }
@@ -151,7 +152,7 @@ struct ChannelDetailsSheet: View {
                 }
             }
             .overlay {
-                if channel == nil { ListState(isEmpty: nil, problem: problem, nothing: "", icon: "number", retry: load) }
+                if channel == nil { ListState(isEmpty: nil, problem: problem, nothing: "", icon: "hash", retry: load) }
             }
             .searchable(text: $query, prompt: "Find members")
             .autocorrectionDisabled()
@@ -321,6 +322,7 @@ struct ChannelDetailsSheet: View {
 }
 
 private struct EditChannelSheet: View {
+    @Environment(\.colorScheme) private var scheme
     @EnvironmentObject private var app: AppModel
     let accountId: Int64
     let channel: FfiChannelDetails
@@ -343,7 +345,7 @@ private struct EditChannelSheet: View {
                 TextField("Name", text: $name)
                 TextField("Description", text: $description, axis: .vertical)
             } footer: {
-                if let problem { Text(problem).foregroundStyle(ZooslackTheme.badge) }
+                if let problem { Text(problem).foregroundStyle(ZooslackTheme.danger(scheme)) }
             }
         }
     }
@@ -385,17 +387,17 @@ struct ChannelMenu: View {
 
     var body: some View {
         Button { perform { try await app.core.markRead(accountId: accountId, target: target) } } label: {
-            Label("Mark as read", systemImage: "checkmark")
+            Label("Mark as read", icon: "check")
         }
         Button {
             perform { try await app.core.setChannelMuted(accountId: accountId, channelId: channel.id, muted: !channel.isMuted) }
         } label: {
-            Label(channel.isMuted ? "Unmute channel" : "Mute channel", systemImage: channel.isMuted ? "bell" : "bell.slash")
+            Label(channel.isMuted ? "Unmute channel" : "Mute channel", icon: channel.isMuted ? "bell" : "bell-off")
         }
         Button {
             perform { try await app.core.starChannel(accountId: accountId, channelId: channel.id, star: !channel.isPinned) }
         } label: {
-            Label(channel.isPinned ? "Unpin from top" : "Pin to top", systemImage: channel.isPinned ? "pin.slash" : "pin")
+            Label(channel.isPinned ? "Unpin from top" : "Pin to top", icon: channel.isPinned ? "pinned-off" : "pin")
         }
         Menu {
             ForEach(channelColors(), id: \.hex) { color in
@@ -405,16 +407,16 @@ struct ChannelMenu: View {
                     }
                 }
             }
-        } label: { Label("Color", systemImage: "paintpalette") }
+        } label: { Label("Color", icon: "palette") }
         CopyLinkButton(accountId: accountId, target: target)
-        Button(action: showDetails) { Label("Channel details", systemImage: "info.circle") }
+        Button(action: showDetails) { Label("Channel details", icon: "info-circle") }
         Button(role: .destructive) {
             if channel.leavesForGood {
                 askToLeave()
             } else {
                 perform { try await app.core.leaveChannel(accountId: accountId, channelId: channel.id) }
             }
-        } label: { Label("Leave channel", systemImage: "rectangle.portrait.and.arrow.right") }
+        } label: { Label("Leave channel", icon: "logout") }
     }
 }
 
@@ -425,12 +427,12 @@ struct DmMenu: View {
 
     var body: some View {
         Button { perform { try await app.core.markRead(accountId: accountId, target: .dm(userIds: userIds)) } } label: {
-            Label("Mark as read", systemImage: "checkmark")
+            Label("Mark as read", icon: "check")
         }
         CopyLinkButton(accountId: accountId, target: .dm(userIds: userIds))
         if userIds.count == 1 {
             Button { perform { try await app.core.mutePerson(accountId: accountId, userId: userIds[0], mute: true) } } label: {
-                Label("Mute person", systemImage: "speaker.slash")
+                Label("Mute person", icon: "volume-off")
             }
         }
     }
@@ -446,6 +448,6 @@ struct CopyLinkButton: View {
             do {
                 UIPasteboard.general.string = try app.core.conversationLink(accountId: accountId, target: target)
             } catch { report(error) }
-        } label: { Label("Copy link", systemImage: "link") }
+        } label: { Label("Copy link", icon: "link") }
     }
 }

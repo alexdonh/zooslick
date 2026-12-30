@@ -154,14 +154,14 @@ struct ListState: View {
     var body: some View {
         if let problem {
             ContentUnavailableView {
-                Label(problem, systemImage: "exclamationmark.triangle")
+                Label(problem, icon: "alert-triangle")
             } actions: {
                 Button("Try again", action: retry)
             }
         } else if isEmpty == nil {
             ProgressView()
         } else if isEmpty == true {
-            ContentUnavailableView { Label(nothing, systemImage: icon) }
+            ContentUnavailableView { Label(nothing, icon: icon) }
         }
     }
 }

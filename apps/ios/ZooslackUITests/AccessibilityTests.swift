@@ -19,7 +19,7 @@ final class AccessibilityTests: LiveTestCase {
     private func walk(_ prefix: String, _ kinds: XCUIAccessibilityAuditType) throws {
         let news = word("audit")
         try send(news, topic: "")
-        XCTAssertTrue(app.staticTexts["Unreads"].firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["Unreads"].firstMatch.waitForExistence(timeout: 20))
         try audit("\(prefix) home", kinds)
         openAtEnd("general")
         try audit("\(prefix) channel", kinds)
@@ -29,11 +29,15 @@ final class AccessibilityTests: LiveTestCase {
         try audit("\(prefix) actions", kinds)
         app.swipeDown(velocity: .fast)
         goHome()
-        for tab in ["DMs", "Activity", "Later", "Search"] {
+        for tab in ["DMs", "Activity", "Search"] {
             app.tabBars.buttons[tab].tap()
             Thread.sleep(forTimeInterval: 1)
             try audit("\(prefix) \(tab)", kinds)
         }
+        goHome()
+        openTile("Later")
+        Thread.sleep(forTimeInterval: 1)
+        try audit("\(prefix) Later", kinds)
         goHome()
         app.buttons["More"].firstMatch.tap()
         app.buttons["Settings"].tap()

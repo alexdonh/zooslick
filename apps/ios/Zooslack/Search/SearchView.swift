@@ -58,7 +58,7 @@ struct SearchView: View {
         .listStyle(.plain)
         .overlay {
             if asked != nil, hits.isEmpty, !isLoading {
-                ListState(isEmpty: true, problem: problem, nothing: "Nothing found.", icon: "magnifyingglass", retry: search)
+                ListState(isEmpty: true, problem: problem, nothing: "Nothing found.", icon: "search", retry: search)
             }
         }
         .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search messages")

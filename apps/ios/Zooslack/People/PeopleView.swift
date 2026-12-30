@@ -44,7 +44,7 @@ struct PeopleSheet: View {
             }
             .overlay {
                 if part == .people ? people.isEmpty : groups.isEmpty {
-                    ContentUnavailableView("Nothing found.", systemImage: "person.2")
+                    ContentUnavailableView("Nothing found.", icon: "users")
                 }
             }
             .safeAreaInset(edge: .top, spacing: 0) {
@@ -180,6 +180,7 @@ extension View {
 }
 
 private struct GroupForm: View {
+    @Environment(\.colorScheme) private var scheme
     @EnvironmentObject private var app: AppModel
     let accountId: Int64
     /// `nil` for a new one.
@@ -219,7 +220,7 @@ private struct GroupForm: View {
                 TextField("Group name", text: $name)
                 TextField("Description (optional)", text: $description, axis: .vertical)
             } footer: {
-                if !name.isEmpty, let problem { Text(problem).foregroundStyle(ZooslackTheme.badge) }
+                if !name.isEmpty, let problem { Text(problem).foregroundStyle(ZooslackTheme.danger(scheme)) }
             }
         }
     }
@@ -260,7 +261,7 @@ struct PeoplePicker: View {
                 }
             }
             .overlay {
-                if found.isEmpty, chosen.isEmpty { ContentUnavailableView("Nobody found.", systemImage: "person.2") }
+                if found.isEmpty, chosen.isEmpty { ContentUnavailableView("Nobody found.", icon: "users") }
             }
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find by name")
             .autocorrectionDisabled()
@@ -288,7 +289,7 @@ struct PeoplePicker: View {
             HStack {
                 PersonLine(accountId: accountId, person: person)
                 Spacer()
-                Image(systemName: isChosen ? "checkmark.circle.fill" : "circle").foregroundStyle(.tint)
+                Icon(isChosen ? "circle-check-filled" : "circle").foregroundStyle(.tint)
             }
             .contentShape(Rectangle())
         }

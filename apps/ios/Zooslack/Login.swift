@@ -92,7 +92,7 @@ struct LoginView: View {
                     Button {
                         app.showContentGallery = true
                     } label: {
-                        Label("Preview Content Gallery", systemImage: "doc.richtext")
+                        Label("Preview Content Gallery", icon: "file-text")
                             .font(.footnote)
                     }
                     .foregroundStyle(ZooslackTheme.accent(scheme))
@@ -137,7 +137,7 @@ struct LoginView: View {
                             startSSO(method: method)
                         } label: {
                             HStack {
-                                Image(systemName: "person.badge.key")
+                                Icon("key")
                                 Text("Log in with \(method.displayName)")
                                     .fontWeight(.medium)
                             }

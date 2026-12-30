@@ -47,6 +47,16 @@ enum ZooslackTheme {
 
     static let badge = Color(hex: "#E01E5A")
 
+    /// The badge colour as text: the badge itself is too dark to read on a dark background.
+    static func danger(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(hex: "#F2738F") : badge
+    }
+
+    /// On top of `accent`, where white is not readable in the dark.
+    static func onAccent(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(hex: "#1A1D21") : .white
+    }
+
     static func mentionHighlight(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? Color(hex: "#4A3F1A") : Color(hex: "#FCF4DA")
     }

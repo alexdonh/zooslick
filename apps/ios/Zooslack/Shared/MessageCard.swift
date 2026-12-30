@@ -35,7 +35,7 @@ struct MessageCard<Footer: View>: View {
             }
             .buttonStyle(.plain)
             HStack(alignment: .top, spacing: 10) {
-                ZooslackAsyncImage(accountId: accountId, url: hit.avatarUrl, placeholder: "person.fill")
+                ZooslackAsyncImage(accountId: accountId, url: hit.avatarUrl, placeholder: "user")
                     .frame(width: 32, height: 32)
                     .clipShape(RoundedRectangle(cornerRadius: 6))
                     .accessibilityHidden(true)
@@ -142,7 +142,7 @@ struct MessagesView: View {
         .listStyle(.plain)
         .overlay {
             ListState(
-                isEmpty: list.rows?.isEmpty, problem: list.problem, nothing: nothing, icon: "tray", retry: list.start
+                isEmpty: list.rows?.isEmpty, problem: list.problem, nothing: nothing, icon: "inbox", retry: list.start
             )
         }
         .accessibilityIdentifier("message_list")

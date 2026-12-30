@@ -140,7 +140,7 @@ struct SnippetsSheet: View {
             .overlay {
                 if shown.isEmpty {
                     ContentUnavailableView(
-                        query.isEmpty ? "No saved snippets" : "No snippets match.", systemImage: "note.text",
+                        query.isEmpty ? "No saved snippets" : "No snippets match.", icon: "note",
                         description: query.isEmpty ? Text("Save text you send often to reuse it.") : nil
                     )
                 }
@@ -275,7 +275,7 @@ struct GifPickerSheet: View {
                 } else if isLoading, items.isEmpty {
                     ProgressView()
                 } else if items.isEmpty {
-                    ContentUnavailableView("No GIFs found.", systemImage: "play.square")
+                    ContentUnavailableView("No GIFs found.", icon: "gif")
                 }
             }
             .searchable(

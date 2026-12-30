@@ -6,7 +6,6 @@ struct HomeView: View {
     @Environment(\.colorScheme) private var scheme
 
     @Environment(\.openConversation) private var openConversation
-    @State private var query = ""
     @State private var unreadOnly = false
     @State private var showInactive = false
     @State private var showSwitcher = false
@@ -31,14 +30,24 @@ struct HomeView: View {
                 }
                 .listRowBackground(Color.clear)
             } else {
-                ForEach(app.sidebarRows, id: \.id) { row in
-                    sidebarRowView(row)
+                Group {
+                    jumpField
+                        .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                    HomeTiles(rows: app.sidebarRows)
+                        .listRowInsets(EdgeInsets())
+                    unreadFilter
+                        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                }
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+                ForEach(app.sidebarRows.filter { !$0.isShortcut }, id: \.id) { row in
+                    sidebarRowView(row).listRowSeparator(.hidden)
                 }
             }
         }
-        .listStyle(.insetGrouped)
-        .searchable(text: $query, prompt: "Filter channels & DMs")
-        .onChange(of: query) { _, _ in applyFilter() }
+        .listStyle(.plain)
+        .environment(\.defaultMinListRowHeight, 48)
+        .animation(.default, value: app.sidebarRows.map(\.id))
         .onChange(of: unreadOnly) { _, _ in applyFilter() }
         .onChange(of: showInactive) { _, _ in applyFilter() }
         .navigationTitle(app.activeAccount?.name.isEmpty == false ? app.activeAccount!.name : "Home")
@@ -52,7 +61,7 @@ struct HomeView: View {
                             HStack {
                                 Text(account.name.isEmpty ? account.realmUrl : account.name)
                                 if account.id == app.activeAccountId {
-                                    Image(systemName: "checkmark")
+                                    Icon("check")
                                 }
                             }
                         }
@@ -61,47 +70,35 @@ struct HomeView: View {
                     Button {
                         app.showAddAccountSheet = true
                     } label: {
-                        Label("Add Organization", systemImage: "plus")
+                        Label("Add organization", icon: "plus")
                     }
+                    #if DEBUG
                     Button {
                         app.showContentGallery = true
                     } label: {
-                        Label("Content Gallery", systemImage: "doc.richtext")
+                        Label("Content gallery", icon: "file-text")
                     }
+                    #endif
                 } label: {
-                    Image(systemName: "building.2.crop.circle")
-                        .accessibilityLabel("Switch organization")
+                    organizationMark
                 }
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
-                Button {
-                    unreadOnly.toggle()
-                } label: {
-                    Image(systemName: unreadOnly ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
-                        .accessibilityLabel("Unread only")
-                }
-                Button {
-                    showSwitcher = true
-                } label: {
-                    Image(systemName: "command")
-                        .accessibilityLabel("Quick switcher")
-                }
+                Button { showNewMessage = true } label: { Icon("edit", label: "New message") }
                 Menu {
-                    Button { showNewMessage = true } label: { Label("New message", systemImage: "square.and.pencil") }
-                    Button { showBrowseChannels = true } label: { Label("Browse channels", systemImage: "number") }
-                    Button { showPeople = true } label: { Label("People and groups", systemImage: "person.2") }
-                    Button { showSettings = true } label: { Label("Settings", systemImage: "gearshape") }
+                    Button { showBrowseChannels = true } label: { Label("Browse channels", icon: "hash") }
+                    Button { showPeople = true } label: { Label("People and groups", icon: "users") }
+                    Button { showSettings = true } label: { Label("Settings", icon: "settings") }
                     if let accountId = app.activeAccountId {
                         Divider()
                         Button {
                             perform { try await app.core.markRead(accountId: accountId, target: nil) }
                         } label: {
-                            Label("Mark all read", systemImage: "checkmark.circle")
+                            Label("Mark all read", icon: "circle-check")
                         }
                     }
                 } label: {
-                    Image(systemName: "ellipsis.circle")
-                        .accessibilityLabel("More")
+                    Icon("dots", label: "More")
                 }
             }
         }
@@ -151,11 +148,66 @@ struct HomeView: View {
         }
     }
 
+    private var organizationName: String {
+        guard let account = app.activeAccount else { return "Home" }
+        return account.name.isEmpty ? account.realmUrl : account.name
+    }
+
+    /// In the colour that the person chose for the sidebar.
+    private var organizationMark: some View {
+        Text(organizationName.prefix(1).uppercased())
+            .font(.subheadline.weight(.bold))
+            .foregroundStyle(.white)
+            .frame(width: 30, height: 30)
+            .background(
+                ZooslackTheme.sidebarBackground(scheme, customHex: app.sidebarColorHex), in: RoundedRectangle(cornerRadius: 8)
+            )
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Switch organization")
+    }
+
+    /// Looks like a search field and opens the switcher, where the keyboard comes up.
+    private var jumpField: some View {
+        Button { showSwitcher = true } label: {
+            HStack(spacing: 10) {
+                Icon("search", size: 18)
+                Text("Jump to…")
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(ZooslackTheme.textMuted(scheme))
+            .padding(.horizontal, 14)
+            .frame(minHeight: 44)
+            .background(ZooslackTheme.secondaryBackground(scheme), in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var unreadFilter: some View {
+        Button { unreadOnly.toggle() } label: {
+            HStack(spacing: 6) {
+                Icon(unreadOnly ? "check" : "filter", size: 16)
+                Text("Unread only")
+            }
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(unreadOnly ? ZooslackTheme.onAccent(scheme) : ZooslackTheme.textPrimary(scheme))
+            .padding(.horizontal, 12)
+            .frame(minHeight: 32)
+            .background(unreadOnly ? ZooslackTheme.accent(scheme) : ZooslackTheme.secondaryBackground(scheme), in: Capsule())
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(unreadOnly ? .isSelected : [])
+        .sensoryFeedback(.selection, trigger: unreadOnly)
+    }
+
     private func applyFilter() {
         guard let accountId = app.activeAccountId else { return }
         try? app.core.setSidebarFilter(
             accountId: accountId,
-            filter: SidebarFilter(query: query, unreadOnly: unreadOnly, showInactive: showInactive)
+            filter: SidebarFilter(query: "", unreadOnly: unreadOnly, showInactive: showInactive)
         )
     }
 
@@ -192,61 +244,8 @@ struct HomeView: View {
     @ViewBuilder
     private func sidebarRowView(_ row: SidebarRow) -> some View {
         switch row {
-        case .unreads(let unread):
-            PlaceLink(.special(.unreads)) {
-                HStack {
-                    Label("Unreads", systemImage: "tray.full")
-                    Spacer()
-                    if unread > 0 { BadgePill(count: unread, highlight: false) }
-                }
-            }
-
-        case .feed:
-            PlaceLink(.special(.feed)) {
-                Label("All Messages & Recent", systemImage: "text.bubble")
-            }
-
-        case .threads(let unread):
-            PlaceLink(.special(.threads)) {
-                HStack {
-                    Label("Threads", systemImage: "bubble.left.and.text.bubble.right")
-                    Spacer()
-                    if unread > 0 { BadgePill(count: unread, highlight: false) }
-                }
-            }
-
-        case .activity(let unread):
-            Button {
-                app.selectedTab = .activity
-            } label: {
-                HStack {
-                    Label("Activity", systemImage: "bell")
-                    Spacer()
-                    if unread > 0 { BadgePill(count: unread, highlight: true) }
-                }
-                .foregroundStyle(ZooslackTheme.textPrimary(scheme))
-            }
-
-        case .later:
-            Button {
-                app.selectedTab = .later
-            } label: {
-                Label("Later", systemImage: "bookmark")
-                    .foregroundStyle(ZooslackTheme.textPrimary(scheme))
-            }
-
-        case .outgoing(let drafts, let hasFailed):
-            PlaceLink(.special(.outgoing)) {
-                HStack {
-                    Label("Drafts & Sent", systemImage: "paperplane")
-                    Spacer()
-                    if hasFailed {
-                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
-                    } else if drafts > 0 {
-                        BadgePill(count: drafts, highlight: false)
-                    }
-                }
-            }
+        case .unreads, .feed, .threads, .activity, .later, .outgoing:
+            EmptyView() // tiles
 
         case .section(let section, let isCollapsed):
             Button {
@@ -255,11 +254,9 @@ struct HomeView: View {
                 }
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: isCollapsed ? "chevron.right" : "chevron.down")
-                        .font(.caption2.weight(.semibold))
+                    Icon(isCollapsed ? "chevron-right" : "chevron-down", size: 13)
                     Text(sectionTitle(section))
-                        .font(.caption.weight(.semibold))
-                        .textCase(.uppercase)
+                        .font(.subheadline.weight(.semibold))
                     Spacer()
                 }
                 .foregroundStyle(ZooslackTheme.textMuted(scheme))
@@ -271,8 +268,7 @@ struct HomeView: View {
                 showInactive = !isExpanded
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                        .font(.caption2)
+                    Icon(isExpanded ? "chevron-down" : "chevron-right", size: 13)
                     Text("\(count) inactive channels")
                         .font(.footnote)
                 }
@@ -305,8 +301,81 @@ struct HomeView: View {
         case .starred: return "Starred"
         case .folder(_, let name): return name
         case .channels: return "Channels"
-        case .dms: return "Direct Messages"
+        case .dms: return "Direct messages"
         }
+    }
+}
+
+private extension SidebarRow {
+    /// Activity has a tab, everything else that is no conversation is a tile.
+    var isShortcut: Bool {
+        switch self {
+        case .unreads, .feed, .threads, .activity, .later, .outgoing: true
+        default: false
+        }
+    }
+}
+
+/// The lists that people come back to, in one row that scrolls sideways.
+private struct HomeTiles: View {
+    let rows: [SidebarRow]
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(alignment: .top, spacing: 8) {
+                ForEach(rows, id: \.id) { row in
+                    switch row {
+                    case .unreads(let unread): Tile(to: .unreads, icon: "inbox", name: "Unreads", count: unread)
+                    case .threads(let unread): Tile(to: .threads, icon: "messages", name: "Threads", count: unread)
+                    case .later: Tile(to: .later, icon: "bookmark", name: "Later")
+                    case .outgoing(let drafts, let hasFailed):
+                        Tile(to: .outgoing, icon: "send", name: "Drafts & sent", count: drafts, hasFailed: hasFailed)
+                    case .feed: Tile(to: .feed, icon: "message", name: "All messages")
+                    default: EmptyView()
+                    }
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+        }
+        .accessibilityIdentifier("home_tiles")
+    }
+}
+
+private struct Tile: View {
+    @Environment(\.openPlace) private var openPlace
+    @Environment(\.colorScheme) private var scheme
+    let to: SpecialDestination
+    let icon: String
+    let name: String
+    var count: UInt32 = 0
+    var hasFailed = false
+
+    var body: some View {
+        Button { openPlace(.special(to)) } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Icon(hasFailed ? "alert-triangle" : icon)
+                    if hasFailed {
+                        Text("Not sent").font(.footnote.weight(.bold))
+                    } else if count > 0 {
+                        Text("\(count)").font(.footnote.weight(.bold).monospacedDigit())
+                            .foregroundStyle(ZooslackTheme.accent(scheme))
+                    }
+                }
+                .foregroundStyle(hasFailed ? ZooslackTheme.danger(scheme) : ZooslackTheme.textPrimary(scheme))
+                Text(name).font(.footnote).foregroundStyle(ZooslackTheme.textPrimary(scheme)).lineLimit(1)
+            }
+            .padding(12)
+            .frame(minWidth: 104, maxHeight: .infinity, alignment: .topLeading)
+            .background(ZooslackTheme.secondaryBackground(scheme), in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(ZooslackTheme.border(scheme), lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name)
+        .accessibilityValue(hasFailed ? "Not sent" : count > 0 ? "\(count)" : "")
     }
 }
 
@@ -316,8 +385,7 @@ struct ChannelSidebarRowView: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: channel.isPrivate ? "lock.fill" : "number")
-                .font(.caption.weight(.semibold))
+            Icon(channel.isPrivate ? "lock" : "hash", size: 15)
                 .foregroundStyle(channel.color.isEmpty ? ZooslackTheme.textMuted(scheme) : Color(hex: channel.color))
                 .frame(width: 18)
             Text(channel.name)
@@ -343,14 +411,14 @@ struct DmSidebarRowView: View {
         HStack(spacing: 10) {
             ZStack(alignment: .bottomTrailing) {
                 if let avatar = dm.avatarUrl, !avatar.isEmpty {
-                    ZooslackAsyncImage(accountId: accountId, url: avatar, placeholder: "person.circle")
+                    ZooslackAsyncImage(accountId: accountId, url: avatar, placeholder: "user")
                         .frame(width: 28, height: 28)
                         .clipShape(RoundedRectangle(cornerRadius: 6))
                 } else {
                     RoundedRectangle(cornerRadius: 6)
                         .fill(ZooslackTheme.secondaryBackground(scheme))
                         .frame(width: 28, height: 28)
-                        .overlay(Image(systemName: "person.2.fill").font(.system(size: 11)).foregroundStyle(.secondary))
+                        .overlay(Icon("users").font(.system(size: 11)).foregroundStyle(.secondary))
                 }
                 if let availability = dm.availability {
                     Circle()
@@ -434,14 +502,14 @@ struct DmsView: View {
         .overlay {
             if dms.isEmpty {
                 ContentUnavailableView(
-                    "No direct messages", systemImage: "bubble.left.and.bubble.right",
+                    "No direct messages", icon: "messages",
                     description: Text("Start a conversation with teammates.")
                 )
             }
         }
         .navigationTitle("DMs")
         .toolbar {
-            Button { showNewDm = true } label: { Image(systemName: "square.and.pencil") }
+            Button { showNewDm = true } label: { Icon("edit") }
                 .accessibilityLabel("New message")
         }
         .sheet(isPresented: $showNewDm) { NewMessageSheet(accountId: accountId, open: openConversation) }
@@ -490,6 +558,7 @@ enum SpecialDestination: Hashable {
     case unreads
     case feed
     case threads
+    case later
     case outgoing
 }
 
@@ -499,11 +568,13 @@ struct QuickSwitcherSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     let accountId: Int64
-    var title = "Jump To"
+    var title = "Jump to"
     let onSelect: (TimelineTarget) -> Void
 
     @State private var query = ""
     @State private var results: [SwitcherRow] = []
+    /// The keyboard comes up at once.
+    @State private var isSearching = true
 
     var body: some View {
         NavigationStack {
@@ -529,7 +600,7 @@ struct QuickSwitcherSheet: View {
                     }
                 }
             }
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Jump to channel, person, or thread…")
+            .searchable(text: $query, isPresented: $isSearching, placement: .navigationBarDrawer(displayMode: .always), prompt: "Channel, person or thread")
             .onChange(of: query) { _, next in refresh(next) }
             .onAppear { refresh("") }
             .navigationTitle(title)

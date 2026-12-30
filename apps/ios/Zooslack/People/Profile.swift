@@ -24,7 +24,7 @@ struct PersonLine: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            ZooslackAsyncImage(accountId: accountId, url: person.avatarUrl, placeholder: "person.fill")
+            ZooslackAsyncImage(accountId: accountId, url: person.avatarUrl, placeholder: "user")
                 .frame(width: 32, height: 32)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
                 .overlay(alignment: .bottomTrailing) {
@@ -86,7 +86,7 @@ struct ProfileView: View {
         }
         .overlay {
             if profile == nil {
-                ListState(isEmpty: nil, problem: problem, nothing: "", icon: "person", retry: load)
+                ListState(isEmpty: nil, problem: problem, nothing: "", icon: "user", retry: load)
             }
         }
         .navigationTitle("Profile")
@@ -109,7 +109,7 @@ struct ProfileView: View {
         let person = profile.person
         Section {
             HStack(alignment: .top, spacing: 16) {
-                ZooslackAsyncImage(accountId: accountId, url: profile.pictureUrl, placeholder: "person.fill")
+                ZooslackAsyncImage(accountId: accountId, url: profile.pictureUrl, placeholder: "user")
                     .frame(width: 88, height: 88)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .accessibilityHidden(true)
@@ -232,7 +232,7 @@ struct StatusSheet: View {
         if case .emoji(let name, let emoji, let url) = exact?.kind {
             EmojiView(accountId: accountId, emoji: emoji, imageUrl: url, name: name, base: 22).font(.title3)
         } else {
-            Image(systemName: "face.smiling")
+            Icon("mood-smile")
         }
     }
 }

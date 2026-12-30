@@ -13,6 +13,8 @@ struct ComposerView: View {
 
     @AppStorage("composer_format_bar") private var showsFormats = false
     @State private var sheet: Sheet?
+    @State private var sent = 0
+    @Environment(\.accessibilityReduceMotion) private var isReduced
     @State private var showPhotos = false
     @State private var showFiles = false
     @State private var showCamera = false
@@ -21,9 +23,14 @@ struct ComposerView: View {
     private var state: FfiComposerState? { model.state }
     private var canWrite: Bool { state?.canWrite == true }
 
+    /// One line until it is used, so that the conversation has the room.
+    private var isOpen: Bool {
+        model.isWriting || model.hasText || state?.attachments.isEmpty == false || model.preview != nil
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if showsFormats {
+            if showsFormats, isOpen {
                 formatBar
             }
             if let files = state?.attachments, !files.isEmpty {
@@ -38,18 +45,21 @@ struct ComposerView: View {
             if let preview = model.preview {
                 PreviewBox(accountId: model.accountId, preview: preview)
             } else {
-                ComposerField(field: model.field)
-                    .padding(.horizontal, 6)
+                HStack(spacing: 0) {
+                    if !isOpen { addMenu }
+                    ComposerField(field: model.field)
+                        .padding(.horizontal, isOpen ? 8 : 0)
+                }
             }
             if let problem = state?.blockedMessage {
                 Text(problem)
                     .font(.footnote)
-                    .foregroundStyle(ZooslackTheme.badge)
+                    .foregroundStyle(ZooslackTheme.danger(scheme))
                     .padding(.horizontal, 12)
                     .padding(.bottom, 4)
                     .accessibilityIdentifier("composer_problem")
             }
-            buttons
+            if isOpen { buttons }
             if state?.canCopyToChannel == true {
                 Toggle("Also send to channel", isOn: $model.alsoInChannel)
                     .font(.footnote)
@@ -59,6 +69,15 @@ struct ComposerView: View {
             }
         }
         .background(ZooslackTheme.contentBackground(scheme))
+        .clipShape(RoundedRectangle(cornerRadius: 22))
+        .overlay {
+            RoundedRectangle(cornerRadius: 22)
+                .stroke(model.isWriting ? ZooslackTheme.accent(scheme) : ZooslackTheme.border(scheme), lineWidth: 1)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .animation(isReduced ? nil : .snappy(duration: 0.2), value: isOpen)
+        .sensoryFeedback(.impact(weight: .light), trigger: sent)
         .photosPicker(
             isPresented: $showPhotos, selection: $photos, matching: .any(of: [.images, .videos]),
             preferredItemEncoding: .compatible
@@ -106,35 +125,40 @@ struct ComposerView: View {
 
     // MARK: Buttons
 
-    private var buttons: some View {
-        HStack(spacing: 0) {
+    private var addMenu: some View {
             Menu {
-                Button { showPhotos = true } label: { Label("Photos and videos", systemImage: "photo.on.rectangle") }
+                Button { showPhotos = true } label: { Label("Photos and videos", icon: "photo") }
                 if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                    Button { openCamera() } label: { Label("Take a photo", systemImage: "camera") }
+                    Button { openCamera() } label: { Label("Take a photo", icon: "camera") }
                 }
-                Button { showFiles = true } label: { Label("Files", systemImage: "doc") }
+                Button { showFiles = true } label: { Label("Files", icon: "file") }
                 if state?.gifProviders.isEmpty == false {
-                    Button { sheet = .gif } label: { Label("GIF", systemImage: "play.square") }
+                    Button { sheet = .gif } label: { Label("GIF", icon: "gif") }
                 }
                 Divider()
-                Button { sheet = .snippets } label: { Label("Saved snippets", systemImage: "note.text") }
-                Button { sheet = .time } label: { Label("Insert time", systemImage: "clock") }
-                Button { sheet = .poll } label: { Label("Create a poll", systemImage: "chart.bar") }.disabled(!canWrite)
-                Button { sheet = .todo } label: { Label("Create a to-do list", systemImage: "checklist") }.disabled(!canWrite)
+                Button { sheet = .snippets } label: { Label("Saved snippets", icon: "note") }
+                Button { sheet = .time } label: { Label("Insert time", icon: "clock") }
+                Button { sheet = .poll } label: { Label("Create a poll", icon: "chart-bar") }.disabled(!canWrite)
+                Button { sheet = .todo } label: { Label("Create a to-do list", icon: "list-check") }.disabled(!canWrite)
                 if let provider = state?.callProvider {
                     Button { model.startCall() } label: {
-                        Label("Start a \(callProviderName(provider: provider)) call", systemImage: "video")
+                        Label("Start a \(callProviderName(provider: provider)) call", icon: "video")
                     }
                     .disabled(!canWrite || model.isCalling)
                 }
             } label: {
-                icon("plus.circle")
+                icon("circle-plus")
             }
             .accessibilityLabel("Add")
             .accessibilityIdentifier("composer_add")
-            button("Formatting", "textformat", isOn: showsFormats) { showsFormats.toggle() }
-            button("Emoji", "face.smiling") { sheet = .emoji }
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+    }
+
+    private var buttons: some View {
+        HStack(spacing: 0) {
+            addMenu
+            button("Formatting", "typography", isOn: showsFormats) { showsFormats.toggle() }
+            button("Emoji", "mood-smile") { sheet = .emoji }
             button("Mention someone", "at") { model.mention() }
             button(model.preview == nil ? "Preview" : "Edit message", "eye", isOn: model.preview != nil) {
                 model.togglePreview()
@@ -147,18 +171,21 @@ struct ComposerView: View {
                     TimeChoices(pick: { model.schedule($0) }, chooseOther: { sheet = .sendLater })
                 }
             } label: {
-                icon("calendar.badge.clock").opacity(model.canSend && model.scheduleProblem == nil ? 1 : 0.4)
+                icon("calendar-time").opacity(model.canSend && model.scheduleProblem == nil ? 1 : 0.4)
             }
             .disabled(!model.canSend)
             .accessibilityLabel("Send later")
-            Button { model.send() } label: {
-                Image(systemName: "paperplane.fill")
+            Button {
+                sent += 1
+                model.send()
+            } label: {
+                Icon("send-2")
                     .font(.body)
-                    .foregroundStyle(model.canSend ? .white : ZooslackTheme.textMuted(scheme))
-                    .frame(width: 36, height: 32)
+                    .foregroundStyle(model.canSend ? ZooslackTheme.onAccent(scheme) : ZooslackTheme.textMuted(scheme))
+                    .frame(width: 36, height: 36)
                     .background(
                         model.canSend ? ZooslackTheme.accent(scheme) : ZooslackTheme.secondaryBackground(scheme),
-                        in: RoundedRectangle(cornerRadius: 8)
+                        in: Circle()
                     )
                     .frame(width: 48, height: 44)
                     .contentShape(Rectangle())
@@ -173,7 +200,7 @@ struct ComposerView: View {
     }
 
     private func icon(_ name: String, isOn: Bool = false) -> some View {
-        Image(systemName: name)
+        Icon(name)
             .font(.body)
             .foregroundStyle(isOn ? ZooslackTheme.accent(scheme) : ZooslackTheme.textMuted(scheme))
             .frame(width: 44, height: 44)
@@ -191,10 +218,10 @@ struct ComposerView: View {
     private var formatBar: some View {
         let formats: [(String, String, Format)] = [
             ("Bold", "bold", .bold), ("Italic", "italic", .italic), ("Strikethrough", "strikethrough", .strike),
-            ("Link", "link", .link), ("Numbered list", "list.number", .numberedList),
-            ("Bulleted list", "list.bullet", .bulletList), ("Quote", "text.quote", .quote),
-            ("Code", "chevron.left.forwardslash.chevron.right", .code), ("Code block", "curlybraces", .codeBlock),
-            ("Spoiler", "eye.slash", .spoiler),
+            ("Link", "link", .link), ("Numbered list", "list-numbers", .numberedList),
+            ("Bulleted list", "list", .bulletList), ("Quote", "quote", .quote),
+            ("Code", "code", .code), ("Code block", "braces", .codeBlock),
+            ("Spoiler", "eye-off", .spoiler),
         ]
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 0) {
@@ -309,19 +336,19 @@ private struct AttachmentChip: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: "doc").accessibilityHidden(true)
+            Icon("file").accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 0) {
                 Text(file.name).lineLimit(1).truncationMode(.middle)
                 if let detail {
                     Text(detail.text)
                         .font(.caption2)
-                        .foregroundStyle(detail.isProblem ? ZooslackTheme.badge : ZooslackTheme.textMuted(scheme))
+                        .foregroundStyle(detail.isProblem ? ZooslackTheme.danger(scheme) : ZooslackTheme.textMuted(scheme))
                 }
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("attachment")
             Button { remove(file.id) } label: {
-                Image(systemName: "xmark").font(.caption).frame(width: 44, height: 44).contentShape(Rectangle())
+                Icon("x", size: 15).frame(width: 44, height: 44).contentShape(Rectangle())
             }
             .accessibilityLabel("Remove \(file.name)")
         }
@@ -337,6 +364,7 @@ private struct AttachmentChip: View {
 }
 
 private struct PreviewBox: View {
+    @Environment(\.colorScheme) private var scheme
     let accountId: Int64
     let preview: ComposerModel.Preview
 
@@ -345,7 +373,7 @@ private struct PreviewBox: View {
             Group {
                 switch preview {
                 case .loading: Text("Rendering preview…").foregroundStyle(.secondary)
-                case .failed(let reason): Text(reason).foregroundStyle(ZooslackTheme.badge)
+                case .failed(let reason): Text(reason).foregroundStyle(ZooslackTheme.danger(scheme))
                 case .ready(let blocks) where blocks.isEmpty: Text("Nothing to preview.").foregroundStyle(.secondary)
                 case .ready(let blocks):
                     MessageContentView(accountId: accountId, blocks: blocks, onOpenLink: { _ in }, onOpenImage: { _ in })
@@ -414,13 +442,13 @@ struct CompletionRow: View {
             Group {
                 switch kind {
                 case .person(_, _, let avatar, _):
-                    ZooslackAsyncImage(accountId: accountId, url: avatar, placeholder: "person.fill")
+                    ZooslackAsyncImage(accountId: accountId, url: avatar, placeholder: "user")
                         .clipShape(RoundedRectangle(cornerRadius: 5))
-                case .group: Image(systemName: "person.3.fill")
-                case .channelwide, .topicwide: Image(systemName: "megaphone")
-                case .channel(_, _, let isPrivate, _): Image(systemName: isPrivate ? "lock.fill" : "number")
+                case .group: Icon("users-group")
+                case .channelwide, .topicwide: Icon("speakerphone")
+                case .channel(_, _, let isPrivate, _): Icon(isPrivate ? "lock" : "hash")
                 case .emoji(let name, let emoji, let url): EmojiView(accountId: accountId, emoji: emoji, imageUrl: url, name: name)
-                case .command: Image(systemName: "slash.circle")
+                case .command: Icon("slash")
                 }
             }
             .frame(width: 26, height: 26)

@@ -235,7 +235,11 @@ struct TimelineScreen: View {
         .background(ZooslackTheme.contentBackground(scheme))
         .navigationTitle(headerTitle)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItemGroup(placement: .primaryAction) { buttons } }
+        .toolbar {
+            ToolbarItem(placement: .principal) { header }
+            ToolbarItemGroup(placement: .primaryAction) { buttons }
+        }
+        .toolbar(.hidden, for: .tabBar)
         .quickLookPreview($openedFile)
         .sheet(isPresented: Binding(
             get: { openedImage != nil },
@@ -275,7 +279,7 @@ struct TimelineScreen: View {
             Button { part = .threads } label: {
                 Label(
                     model.newReplies == 1 ? "1 thread with new replies" : "\(model.newReplies) threads with new replies",
-                    systemImage: "bubble.left.and.text.bubble.right"
+                    icon: "messages"
                 )
                 .font(.caption.weight(.medium))
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -290,7 +294,7 @@ struct TimelineScreen: View {
         if let err = model.errorMessage {
             ContentUnavailableView(
                 "Unable to load messages",
-                systemImage: "exclamationmark.triangle",
+                icon: "alert-triangle",
                 description: Text(err)
             )
         } else {
@@ -317,14 +321,26 @@ struct TimelineScreen: View {
                 .padding(.vertical, 4)
         }
 
-        Divider()
         ComposerView(model: model.composer)
+    }
+
+    /// Leads to the details of the channel or person.
+    @ViewBuilder
+    private var header: some View {
+        let name = Text(headerTitle).font(.headline).lineLimit(1)
+        if let channelId {
+            Button { dialog = .channel(channelId) } label: { name }.buttonStyle(.plain)
+        } else if let person = model.title?.person {
+            Button { sheet = .person(person) } label: { name }.buttonStyle(.plain)
+        } else {
+            name
+        }
     }
 
     @ViewBuilder
     private var buttons: some View {
         if model.title?.isDirect == true, let provider = model.callProvider {
-            Button { model.composer.startCall() } label: { Image(systemName: "video") }
+            Button { model.composer.startCall() } label: { Icon("video") }
                 .accessibilityLabel("Start a \(callProviderName(provider: provider)) call")
         }
         Menu {
@@ -338,20 +354,20 @@ struct TimelineScreen: View {
                 Divider()
             }
             if let channelId {
-                Button { dialog = .channel(channelId) } label: { Label("Channel details", systemImage: "info.circle") }
+                Button { dialog = .channel(channelId) } label: { Label("Channel details", icon: "info-circle") }
             }
             if let person = model.title?.person {
-                Button { sheet = .person(person) } label: { Label("Profile", systemImage: "person.crop.circle") }
+                Button { sheet = .person(person) } label: { Label("Profile", icon: "user-circle") }
             }
-            Button { dialog = .search } label: { Label("Search here", systemImage: "magnifyingglass") }
-            Button { dialog = .day } label: { Label("Jump to a day…", systemImage: "calendar") }
-            Button { model.jump(to: nil) } label: { Label("Jump to the first message", systemImage: "arrow.up.to.line") }
+            Button { dialog = .search } label: { Label("Search here", icon: "search") }
+            Button { dialog = .day } label: { Label("Jump to a day…", icon: "calendar") }
+            Button { model.jump(to: nil) } label: { Label("Jump to the first message", icon: "arrow-bar-to-up") }
             Button { perform { try await app.core.markRead(accountId: accountId, target: model.target) } } label: {
-                Label("Mark as read", systemImage: "checkmark")
+                Label("Mark as read", icon: "check")
             }
             CopyLinkButton(accountId: accountId, target: model.target)
         } label: {
-            Image(systemName: "ellipsis.circle")
+            Icon("dots")
         }
         .accessibilityLabel(thread == nil ? "Options" : "Thread options")
         .accessibilityIdentifier("conversation_menu")
@@ -404,7 +420,7 @@ struct TimelineScreen: View {
 
     private var jumpToLatest: some View {
         Button { model.goToNewest() } label: {
-            Label("Jump to latest", systemImage: "arrow.down")
+            Label("Jump to latest", icon: "arrow-down")
                 .font(.footnote.weight(.semibold))
                 .padding(.horizontal, 14)
                 .frame(minHeight: 44)
@@ -540,7 +556,7 @@ private struct TimelineRow: View {
                 Rectangle().fill(ZooslackTheme.badge).frame(height: 1)
                 Text("New")
                     .font(.caption2.weight(.bold))
-                    .foregroundStyle(ZooslackTheme.badge)
+                    .foregroundStyle(ZooslackTheme.danger(scheme))
                 Rectangle().fill(ZooslackTheme.badge).frame(height: 1)
             }
             .padding(.horizontal, 12)
@@ -624,7 +640,7 @@ struct MessageRowView: View {
         HStack(alignment: .top, spacing: 10) {
             if message.showHeader && !isHidden {
                 Button { onSheet(.person(message.senderId)) } label: {
-                    ZooslackAsyncImage(accountId: accountId, url: message.avatarUrl, placeholder: "person.fill")
+                    ZooslackAsyncImage(accountId: accountId, url: message.avatarUrl, placeholder: "user")
                         .frame(width: avatarSize, height: avatarSize)
                         .clipShape(RoundedRectangle(cornerRadius: ZooslackTheme.cornerRadius))
                 }
@@ -651,8 +667,7 @@ struct MessageRowView: View {
                             .font(.caption2)
                             .foregroundStyle(ZooslackTheme.textMuted(scheme))
                         if message.starred {
-                            Image(systemName: "bookmark.fill")
-                                .font(.caption2)
+                            Icon("bookmark-filled", size: 13)
                                 .foregroundStyle(ZooslackTheme.accent(scheme))
                         }
                         Spacer()
@@ -752,7 +767,7 @@ struct EmojiView: View {
         if let emoji {
             Text(emoji)
         } else if let imageUrl {
-            ZooslackAsyncImage(accountId: accountId, url: imageUrl, placeholder: "face.smiling", contentMode: .fit)
+            ZooslackAsyncImage(accountId: accountId, url: imageUrl, placeholder: "mood-smile", contentMode: .fit)
                 .frame(width: size, height: size)
                 .accessibilityLabel(name)
         } else {
@@ -788,8 +803,8 @@ struct ReactionsBarView: View {
                             Text("\(rx.userIds.count)")
                                 .font(.caption2.monospacedDigit())
                         }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
+                        .padding(.horizontal, 10)
+                        .frame(minHeight: 30)
                         .background(rx.mine ? ZooslackTheme.accent(scheme).opacity(0.18) : ZooslackTheme.secondaryBackground(scheme))
                         .overlay(
                             Capsule().stroke(rx.mine ? ZooslackTheme.accent(scheme) : ZooslackTheme.border(scheme), lineWidth: 1)
@@ -841,7 +856,7 @@ struct ThreadFooterView: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     ForEach(thread.people, id: \.userId) { person in
-                        ZooslackAsyncImage(accountId: accountId, url: person.avatarUrl, placeholder: "person.fill")
+                        ZooslackAsyncImage(accountId: accountId, url: person.avatarUrl, placeholder: "user")
                             .frame(width: 20, height: 20)
                             .clipShape(RoundedRectangle(cornerRadius: 4))
                     }

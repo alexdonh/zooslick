@@ -54,7 +54,7 @@ struct MessageDetailsSheet: View {
         case nil:
             if let problem {
                 ContentUnavailableView {
-                    Label(problem, systemImage: "exclamationmark.triangle")
+                    Label(problem, icon: "alert-triangle")
                 } actions: {
                     Button("Try again") { Task { await load() } }
                 }
@@ -62,7 +62,7 @@ struct MessageDetailsSheet: View {
                 ProgressView()
             }
         case .readers(let people) where people.isEmpty:
-            ContentUnavailableView("Nobody has read this yet.", systemImage: "eye")
+            ContentUnavailableView("Nobody has read this yet.", icon: "eye")
         case .readers(let people):
             List(people, id: \.id) { row in
                 Button { person = row.id } label: { PersonLine(accountId: accountId, person: row) }.tint(.primary)

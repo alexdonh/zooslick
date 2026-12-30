@@ -18,6 +18,8 @@ final class ComposerModel: NSObject, ObservableObject, UITextViewDelegate {
     @Published private(set) var completions: FfiCompletions?
     /// For the arrow keys of a real keyboard.
     @Published private(set) var chosen = 0
+    /// The keyboard is open for this field.
+    @Published private(set) var isWriting = false
     @Published var alsoInChannel = false
     @Published private(set) var preview: Preview?
     @Published private(set) var isScheduling = false
@@ -82,6 +84,8 @@ final class ComposerModel: NSObject, ObservableObject, UITextViewDelegate {
         return title.topic == nil ? "Message #\(title.name)" : "Reply in thread"
     }
 
+    var hasText: Bool { !(field.text ?? "").isEmpty }
+
     var canSend: Bool { state.map { $0.blocked == nil } == true && !isScheduling }
 
     /// Why Send later cannot be used, if it cannot.
@@ -94,7 +98,11 @@ final class ComposerModel: NSObject, ObservableObject, UITextViewDelegate {
 
     func textViewDidChange(_ field: UITextView) { changed() }
     func textViewDidChangeSelection(_ field: UITextView) { lookUp() }
-    func textViewDidEndEditing(_ field: UITextView) { showCompletions(nil) }
+    func textViewDidBeginEditing(_ field: UITextView) { isWriting = true }
+    func textViewDidEndEditing(_ field: UITextView) {
+        isWriting = false
+        showCompletions(nil)
+    }
 
     private func changed() {
         try? handle?.edit(text: field.text)

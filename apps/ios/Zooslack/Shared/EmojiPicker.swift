@@ -85,7 +85,7 @@ struct EmojiPickerSheet: View {
                     Button {
                         scroll.scrollTo(section.category, anchor: .top)
                     } label: {
-                        Image(systemName: section.category.icon).frame(width: 44, height: 44).contentShape(Rectangle())
+                        Icon(section.category.icon).frame(width: 44, height: 44).contentShape(Rectangle())
                     }
                     .accessibilityLabel(section.category.title)
                 }
@@ -121,7 +121,7 @@ struct EmojiPickerSheet: View {
         }
         .overlay {
             if !query.isEmpty, found.isEmpty {
-                ContentUnavailableView("No emoji has this name.", systemImage: "face.dashed")
+                ContentUnavailableView("No emoji has this name.", icon: "mood-empty")
             }
         }
         .background(ZooslackTheme.contentBackground(scheme))
@@ -173,21 +173,22 @@ extension EmojiCategory {
     var icon: String {
         switch self {
         case .frequent: "clock"
-        case .smileys: "face.smiling"
-        case .people: "hand.wave"
-        case .nature: "leaf"
-        case .food: "fork.knife"
-        case .activities: "soccerball"
+        case .smileys: "mood-smile"
+        case .people: "hand-stop"
+        case .nature: "plant-2"
+        case .food: "tools-kitchen-2"
+        case .activities: "ball-football"
         case .travel: "car"
-        case .objects: "lightbulb"
+        case .objects: "bulb"
         case .symbols: "heart"
         case .flags: "flag"
-        case .custom: "building.2"
+        case .custom: "building"
         }
     }
 }
 
 private struct AddEmojiView: View {
+    @Environment(\.colorScheme) private var scheme
     @EnvironmentObject private var app: AppModel
     @Environment(\.dismiss) private var dismiss
     let accountId: Int64
@@ -223,7 +224,7 @@ private struct AddEmojiView: View {
             } header: {
                 Text("Name")
             } footer: {
-                if let problem { Text(problem).foregroundStyle(ZooslackTheme.badge) }
+                if let problem { Text(problem).foregroundStyle(ZooslackTheme.danger(scheme)) }
             }
         }
         .navigationTitle("Add emoji")

@@ -40,7 +40,7 @@ struct ThreadsView: View {
                 nothing: scope == .followed
                     ? "Threads you start, answer or follow show up here."
                     : "No threads yet. Reply to a message in a thread to start one.",
-                icon: "bubble.left.and.text.bubble.right", retry: list.start
+                icon: "messages", retry: list.start
             )
         }
         .accessibilityIdentifier("thread_list")
@@ -65,13 +65,13 @@ private struct ThreadLine: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            ZooslackAsyncImage(accountId: accountId, url: thread.avatarUrl, placeholder: "person.fill")
+            ZooslackAsyncImage(accountId: accountId, url: thread.avatarUrl, placeholder: "user")
                 .frame(width: 36, height: 36)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
-                    if thread.isResolved { Image(systemName: "checkmark").accessibilityLabel("resolved") }
+                    if thread.isResolved { Icon("check", label: "resolved") }
                     Text(thread.name).fontWeight(thread.unread > 0 ? .bold : .regular).lineLimit(1)
                     Spacer(minLength: 4)
                     Text(shortTime(thread.timestamp)).font(.caption).foregroundStyle(ZooslackTheme.textMuted(scheme))
@@ -108,10 +108,10 @@ struct ThreadLevelButtons: View {
 
     var body: some View {
         Button { set(level == .followed ? .default : .followed) } label: {
-            Label(level == .followed ? "Unfollow thread" : "Follow thread", systemImage: "eye")
+            Label(level == .followed ? "Unfollow thread" : "Follow thread", icon: "eye")
         }
         Button { set(level == .muted ? .default : .muted) } label: {
-            Label(level == .muted ? "Unmute thread" : "Mute thread", systemImage: "bell.slash")
+            Label(level == .muted ? "Unmute thread" : "Mute thread", icon: "bell-off")
         }
     }
 
@@ -143,15 +143,15 @@ struct ThreadMenu: View {
                         )
                     }
                 } label: {
-                    Label(state.isResolved ? "Mark as not resolved" : "Mark as resolved", systemImage: "checkmark.circle")
+                    Label(state.isResolved ? "Mark as not resolved" : "Mark as resolved", icon: "circle-check")
                 }
             }
             if state.canRename {
-                Button { rename(state.name) } label: { Label("Rename thread…", systemImage: "pencil") }
+                Button { rename(state.name) } label: { Label("Rename thread…", icon: "pencil") }
             }
         }
         if (try? core.canSummarizeTopics(accountId: accountId)) == true {
-            Button(action: summarize) { Label("Summarize thread", systemImage: "sparkles") }
+            Button(action: summarize) { Label("Summarize thread", icon: "sparkles") }
         }
     }
 }

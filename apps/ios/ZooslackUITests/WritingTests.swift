@@ -117,12 +117,12 @@ final class WritingTests: LiveTestCase {
 
     func testUnreadsAndLists() throws {
         try send(word("unread"), topic: word("lists"))
-        app.staticTexts["Unreads"].firstMatch.tap()
+        openTile("Unreads")
         XCTAssertTrue(app.navigationBars["Unreads"].waitForExistence(timeout: 10))
         Thread.sleep(forTimeInterval: 1)
         shot("unreads")
         goHome()
-        app.staticTexts["All Messages & Recent"].firstMatch.tap()
+        openTile("All messages")
         XCTAssertTrue(app.navigationBars["All messages"].waitForExistence(timeout: 10))
         shot("all messages")
         app.buttons["Recent"].firstMatch.tap()

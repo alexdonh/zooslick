@@ -68,13 +68,14 @@ final class ActionTests: LiveTestCase {
         XCTAssertTrue(app.navigationBars["Forward"].waitForNonExistence(timeout: 5))
 
         goHome()
-        app.tabBars.buttons["Later"].tap()
+        openTile("Later")
         XCTAssertTrue(text(news).waitForExistence(timeout: 15), "not in Later")
         shot("later")
         app.buttons["Reminders"].tap()
         XCTAssertTrue(text(news).waitForExistence(timeout: 15), "no reminder")
         shot("reminders")
 
+        goHome()
         app.tabBars.buttons["Activity"].tap()
         XCTAssertTrue(text(news).waitForExistence(timeout: 15), "not in Activity")
         shot("activity")

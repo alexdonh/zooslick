@@ -76,7 +76,7 @@ private struct PlannedCard<Content: View>: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(time)
                 .font(.caption)
-                .foregroundStyle(isProblem ? ZooslackTheme.badge : ZooslackTheme.textMuted(scheme))
+                .foregroundStyle(isProblem ? ZooslackTheme.danger(scheme) : ZooslackTheme.textMuted(scheme))
             content
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -149,7 +149,7 @@ private struct DraftsView: View {
         .overlay {
             ListState(
                 isEmpty: list.rows?.isEmpty, problem: list.problem,
-                nothing: "What you write and do not send stays here.", icon: "square.and.pencil", retry: list.start
+                nothing: "What you write and do not send stays here.", icon: "edit", retry: list.start
             )
         }
         .confirmDelete("Delete this draft?", $deleting) { id in
@@ -200,7 +200,7 @@ private struct ScheduledView: View {
             ListState(
                 isEmpty: list.rows?.isEmpty, problem: list.problem,
                 nothing: "Write a message and choose a time with the button beside Send to have it sent later.",
-                icon: "calendar.badge.clock", retry: list.start
+                icon: "calendar-time", retry: list.start
             )
         }
         .sheet(isPresented: Binding(get: { choosing != nil }, set: { if !$0 { choosing = nil } })) {

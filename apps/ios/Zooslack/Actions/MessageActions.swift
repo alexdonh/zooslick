@@ -85,6 +85,7 @@ private struct ActionsSheet: View {
     let open: (ConversationDestination) -> Void
     @Binding var current: MessageSheet?
 
+    @State private var isShown = false
     @State private var isDeleting = false
 
     private var core: ZooslackCore { model.core }
@@ -107,16 +108,16 @@ private struct ActionsSheet: View {
             }
             Section {
                 if let thread = model.threadTarget(id) {
-                    action("Reply in thread", "bubble.left.and.text.bubble.right") {
+                    action("Reply in thread", "messages") {
                         open(ConversationDestination(accountId: account, target: thread, startsWriting: true))
                     }
                 }
                 if allowed.edit {
                     next("Edit message", "pencil", .edit(id))
                 }
-                action("Quote", "text.quote") { model.quote(id, selection: nil) }
-                next("Forward…", "arrowshape.turn.up.right", .forward(row, selection: nil))
-                action(row.starred ? "Remove from saved" : "Save", row.starred ? "bookmark.slash" : "bookmark") {
+                action("Quote", "quote") { model.quote(id, selection: nil) }
+                next("Forward…", "message-forward", .forward(row, selection: nil))
+                action(row.starred ? "Remove from saved" : "Save", row.starred ? "bookmark-off" : "bookmark") {
                     work { try await core.starMessage(accountId: account, messageId: id, star: !row.starred) }
                 }
                 Menu {
@@ -131,14 +132,14 @@ private struct ActionsSheet: View {
                     label("Remind me about this", "alarm")
                 }
                 if allowed.relocate, let options = model.moveOptions(id) {
-                    next("Move to…", "arrow.turn.up.right", .move(id, options))
+                    next("Move to…", "corner-up-right", .move(id, options))
                 }
             }
             Section {
-                action("Copy text", "doc.on.doc") {
+                action("Copy text", "copy") {
                     work { UIPasteboard.general.string = try await core.messageSource(accountId: account, messageId: id) }
                 }
-                next("Select text…", "selection.pin.in.out", .selectText(row))
+                next("Select text…", "typography", .selectText(row))
                 action("Copy link", "link") {
                     work {
                         UIPasteboard.general.string = try core.messageLink(
@@ -146,14 +147,14 @@ private struct ActionsSheet: View {
                         )
                     }
                 }
-                next("View source…", "chevron.left.forwardslash.chevron.right", .details(id, .source))
+                next("View source…", "code", .details(id, .source))
             }
             Section {
                 if allowed.markUnread {
-                    action("Mark unread from here", "envelope.badge") { model.markUnread(from: id) }
+                    action("Mark unread from here", "message-circle") { model.markUnread(from: id) }
                 }
                 if allowed.collapse {
-                    action(row.collapsed ? "Show in full" : "Collapse", "rectangle.compress.vertical") {
+                    action(row.collapsed ? "Show in full" : "Collapse", "chevron-up") {
                         work { try await core.collapseMessage(accountId: account, messageId: id, collapse: !row.collapsed) }
                     }
                 }
@@ -166,7 +167,7 @@ private struct ActionsSheet: View {
                     next("Read by…", "eye", .details(id, .readers))
                 }
                 if allowed.versions {
-                    next("Edit history…", "clock.arrow.circlepath", .details(id, .versions))
+                    next("Edit history…", "history", .details(id, .versions))
                 }
             }
             Section {
@@ -174,13 +175,15 @@ private struct ActionsSheet: View {
                     next("Report…", "flag", .report(id))
                 }
                 if allowed.delete {
-                    Button(role: .destructive) { isDeleting = true } label: { Label("Delete message…", systemImage: "trash") }
+                    Button(role: .destructive) { isDeleting = true } label: { Label("Delete message…", icon: "trash") }
                 }
             }
         }
         .listSectionSpacing(.compact)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+        .sensoryFeedback(.impact(weight: .medium), trigger: isShown)
+        .onAppear { isShown = true }
         .accessibilityIdentifier("message_actions")
         .confirmationDialog("Delete this message?", isPresented: $isDeleting, titleVisibility: .visible) {
             Button("Delete", role: .destructive) {
@@ -208,7 +211,7 @@ private struct ActionsSheet: View {
                 }
             }
             Button { current = .react(id) } label: {
-                Image(systemName: "plus.circle").font(.title2).frame(maxWidth: .infinity, minHeight: 44)
+                Icon("circle-plus", size: 26).frame(maxWidth: .infinity, minHeight: 44)
             }
             .accessibilityLabel("Add reaction")
         }
@@ -217,7 +220,7 @@ private struct ActionsSheet: View {
     }
 
     private func label(_ title: String, _ icon: String) -> some View {
-        Label(title, systemImage: icon).foregroundStyle(ZooslackTheme.textPrimary(scheme))
+        Label(title, icon: icon).foregroundStyle(ZooslackTheme.textPrimary(scheme))
     }
 
     private func action(_ title: String, _ icon: String, _ run: @escaping () -> Void) -> some View {

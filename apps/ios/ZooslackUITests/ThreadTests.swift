@@ -99,7 +99,7 @@ final class ThreadTests: LiveTestCase {
 
         // the followed thread is in the list of all channels
         goHome()
-        app.staticTexts["Threads"].firstMatch.tap()
+        openTile("Threads")
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", renamed)).firstMatch.waitForExistence(timeout: 10))
         shot("threads")
     }

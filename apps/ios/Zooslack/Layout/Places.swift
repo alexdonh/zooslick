@@ -72,7 +72,7 @@ struct PlaceStack<Root: View>: View {
                     .toolbar(removing: .sidebarToggle)
             } detail: {
                 NavigationStack(path: $path) {
-                    ContentUnavailableView("Choose a conversation", systemImage: "bubble.left.and.bubble.right")
+                    ContentUnavailableView("Choose a conversation", icon: "messages")
                         .navigationDestination(for: Place.self) {
                             // nothing is behind the first one
                             screen($0).navigationBarBackButtonHidden(path.count == 1)
@@ -104,6 +104,7 @@ struct PlaceStack<Root: View>: View {
                     ThreadsView(core: app.core, accountId: accountId, scope: .followed)
                         .navigationTitle("Threads")
                         .navigationBarTitleDisplayMode(.inline)
+                case .later: LaterView(accountId: accountId)
                 case .outgoing: OutgoingView(accountId: accountId)
                 }
             }

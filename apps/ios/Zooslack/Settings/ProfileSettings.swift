@@ -12,7 +12,7 @@ struct ProfileSettings: View {
         AccountSettings(accountId: accountId, title: "Profile") { data in
             Section("Picture") {
                 HStack {
-                    ZooslackAsyncImage(accountId: accountId, url: data.avatarUrl, placeholder: "person.fill")
+                    ZooslackAsyncImage(accountId: accountId, url: data.avatarUrl, placeholder: "user")
                         .frame(width: 64, height: 64)
                         .clipShape(RoundedRectangle(cornerRadius: 10))
                         .accessibilityHidden(true)
@@ -157,7 +157,7 @@ private struct TimezoneList: View {
                 HStack {
                     Text(zone)
                     Spacer()
-                    if zone == current { Image(systemName: "checkmark") }
+                    if zone == current { Icon("check") }
                 }
             }
             .tint(.primary)
