@@ -1,0 +1,119 @@
+package com.zooslack.app
+
+import android.graphics.Bitmap
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
+import java.net.URL
+import java.net.URLEncoder
+import java.security.KeyStore
+import java.security.cert.CertificateFactory
+import java.util.Base64
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManagerFactory
+import org.json.JSONObject
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Rule
+
+/**
+ * Against the server of `dev/zulip`, reached through `adb reverse tcp:8443 tcp:8443`. Run with
+ * `-Pandroid.testInstrumentationRunnerArguments.zulipLive=1`; skipped without.
+ */
+@OptIn(ExperimentalTestApi::class)
+abstract class LiveTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<MainActivity>()
+
+    @Before
+    fun signInIfNeeded() {
+        assumeTrue("needs the dev server", InstrumentationRegistry.getArguments().getString("zulipLive") == "1")
+        compose.waitUntil(15_000) { exists(hasTestTag("main_tabs")) || exists(hasTestTag("login_server_field")) }
+        if (exists(hasTestTag("main_tabs"))) return
+        compose.onNode(hasTestTag("login_server_field")).performTextInput("zulip.localhost:8443")
+        compose.onNode(hasTestTag("login_continue_button")).performClick()
+        compose.waitUntilAtLeastOneExists(hasTestTag("login_email_field"), 20_000)
+        compose.onNode(hasTestTag("login_email_field")).performTextInput("bob@zooslack.test")
+        compose.onNode(hasTestTag("login_password_field")).performTextInput(PASSWORD)
+        compose.onNode(hasTestTag("login_submit_button")).performClick()
+        compose.waitUntilAtLeastOneExists(hasTestTag("main_tabs"), 30_000)
+    }
+
+    fun exists(matcher: SemanticsMatcher, merged: Boolean = false) =
+        compose.onAllNodes(matcher, useUnmergedTree = !merged).fetchSemanticsNodes().isNotEmpty()
+
+    fun waitFor(text: String, timeout: Long = 15_000): SemanticsNodeInteraction {
+        compose.waitUntil(timeout) { exists(hasText(text, substring = true)) }
+        return compose.onAllNodes(hasText(text, substring = true), useUnmergedTree = true).onFirst()
+    }
+
+    /** Lands in the app's own files, for `adb pull /sdcard/Android/data/com.zooslack.app/files/shots`. */
+    fun shot(name: String) {
+        compose.waitForIdle()
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val dir = File(ctx.getExternalFilesDir(null), "shots").apply { mkdirs() }
+        val bitmap = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot() ?: return
+        File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    fun word(name: String) = "$name ${java.util.UUID.randomUUID().toString().take(8)}"
+
+    /** As Alice, who is not on this phone. */
+    fun send(text: String, topic: String, channel: String = "general"): Long =
+        call("alice", "POST", "messages", mapOf("type" to "channel", "to" to channel, "topic" to topic, "content" to text))
+            .getLong("id")
+
+    /** Asks the server itself, as `alice` or `bob`. */
+    fun call(user: String, method: String, path: String, fields: Map<String, String> = emptyMap()): JSONObject {
+        val email = "$user@zooslack.test"
+        val key = logins.getOrPut(user) {
+            raw("POST", "fetch_api_key", mapOf("username" to email, "password" to PASSWORD), null).getString("api_key")
+        }
+        val auth = Base64.getEncoder().encodeToString("$email:$key".toByteArray())
+        return raw(method, path, fields, auth)
+    }
+
+    private fun raw(method: String, path: String, fields: Map<String, String>, auth: String?): JSONObject {
+        val query = fields.entries.joinToString("&") { (k, v) -> "$k=${URLEncoder.encode(v, "UTF-8")}" }
+        val url = "https://127.0.0.1:8443/api/v1/$path" + if (method == "GET" && query.isNotEmpty()) "?$query" else ""
+        val conn = (URL(url).openConnection() as HttpsURLConnection).apply {
+            sslSocketFactory = devTls.socketFactory
+            hostnameVerifier = javax.net.ssl.HostnameVerifier { _, session ->
+                HttpsURLConnection.getDefaultHostnameVerifier().verify(HOST, session)
+            }
+            setRequestProperty("Host", "$HOST:8443")
+            requestMethod = method
+            auth?.let { setRequestProperty("Authorization", "Basic $it") }
+            if (method != "GET") {
+                doOutput = true
+                setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+                outputStream.use { it.write(query.toByteArray()) }
+            }
+        }
+        val stream = if (conn.responseCode < 400) conn.inputStream else conn.errorStream
+        return JSONObject(stream.bufferedReader().readText())
+    }
+
+    companion object {
+        const val PASSWORD = "zooslack-dev-password"
+        private const val HOST = "zulip.localhost"
+        private val logins = mutableMapOf<String, String>()
+
+        private val devTls: SSLContext by lazy {
+            val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+            val ca = ctx.assets.open("dev_ca.crt").use { CertificateFactory.getInstance("X.509").generateCertificate(it) }
+            val store = KeyStore.getInstance(KeyStore.getDefaultType()).apply { load(null); setCertificateEntry("dev", ca) }
+            val tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(store) }
+            SSLContext.getInstance("TLS").apply { init(null, tmf.trustManagers, null) }
+        }
+    }
+}

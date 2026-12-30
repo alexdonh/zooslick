@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -73,6 +74,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -363,12 +365,17 @@ fun ComposerView(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .toggleable(
+                        value = model.alsoInChannel,
+                        role = Role.Switch,
+                        onValueChange = { model.alsoInChannel = it },
+                    )
                     .padding(horizontal = 12.dp, vertical = 4.dp)
                     .testTag("also_in_channel"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("Also send to channel", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                Switch(checked = model.alsoInChannel, onCheckedChange = { model.alsoInChannel = it })
+                Switch(checked = model.alsoInChannel, onCheckedChange = null)
             }
         }
     }
