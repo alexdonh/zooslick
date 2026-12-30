@@ -67,3 +67,128 @@ fn changes_apply_at_once_and_stay(cx: &mut TestAppContext) {
     click(cx, "banners");
     assert!(Settings::load(&core).banners);
 }
+
+#[gpui_kit::test]
+fn live_server_settings_sync_and_reflect_in_ui(cx: &mut TestAppContext) {
+    if !common::is_live() {
+        return;
+    }
+    let core = start(cx);
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let dave = runtime
+        .block_on(core.login_password(
+            common::SERVER.into(),
+            "dave@zoolip.test".into(),
+            common::PASSWORD.into(),
+        ))
+        .unwrap();
+
+    let (window, _) = open_workspace(cx);
+    cx.simulate_window_resize(window, size(px(1280.), px(900.)));
+    cx.update(|cx| {
+        zoolip_desktop::accounts::Accounts::global(cx)
+            .update(cx, |all, cx| all.signed_in(&dave, cx))
+    });
+    wait(cx, window, "connected", |_, _| {
+        core.account_settings(dave.id).is_ok()
+    });
+    let initial = core.account_settings(dave.id).unwrap();
+
+    // Open Settings dialog (Cmd+,) and verify all 4 tabs appear.
+    act(cx, window, |w, cx| w.press("secondary-,", cx));
+    wait(cx, window, "profile tab", has("tab-settings-profile"));
+
+    // 1. Profile tab: toggle 24-hour clock & change time zone.
+    act(cx, window, |w, cx| w.click("tab-settings-profile", cx));
+    wait(cx, window, "profile settings", has("settings-profile"));
+    let target_24h = !initial.twenty_four_hour_time;
+    act(cx, window, |w, cx| {
+        w.click(if target_24h { "time-24h" } else { "time-12h" }, cx);
+    });
+    wait(cx, window, "24h synced", |_, _| {
+        core.account_settings(dave.id)
+            .is_ok_and(|s| s.twenty_four_hour_time == target_24h)
+    });
+    // Change time zone via searchable picker.
+    act(cx, window, |w, cx| w.click("toggle-tz-picker", cx));
+    wait(cx, window, "tz search", has("tz-search"));
+    act(cx, window, |w, cx| {
+        w.click("tz-search", cx);
+        w.input("Tokyo", cx);
+    });
+    wait(cx, window, "Asia/Tokyo option", has("tz-Asia/Tokyo"));
+    act(cx, window, |w, cx| w.click("tz-Asia/Tokyo", cx));
+    wait(cx, window, "timezone updated on server", |_, _| {
+        core.account_settings(dave.id)
+            .is_ok_and(|s| s.timezone == "Asia/Tokyo")
+    });
+
+    // 2. Notifications tab: add/remove an alert word and toggle mobile push.
+    act(cx, window, |w, cx| {
+        w.click("tab-settings-notifications", cx)
+    });
+    wait(
+        cx,
+        window,
+        "notifications tab",
+        has("settings-notifications"),
+    );
+    act(cx, window, |w, cx| {
+        w.click("alert-word-input", cx);
+        w.input("p619uiword", cx);
+    });
+    act(cx, window, |w, cx| w.click("add-alert-word", cx));
+    wait(cx, window, "alert word chip", has("alert-word-p619uiword"));
+    act(cx, window, |w, cx| w.click("remove-alert-p619uiword", cx));
+    wait(cx, window, "alert word removed", |w, _| {
+        w.try_find("alert-word-p619uiword").is_none()
+    });
+    let target_push = !initial.notifications.push_offline;
+    act(cx, window, |w, cx| {
+        w.scroll(
+            "settings-scroll",
+            ScrollDelta::Pixels(point(px(0.), px(-400.))),
+            cx,
+        );
+    });
+    act(cx, window, |w, cx| w.click("srv-push-offline", cx));
+    wait(cx, window, "push setting synced", |_, _| {
+        core.account_settings(dave.id)
+            .is_ok_and(|s| s.notifications.push_offline == target_push)
+    });
+
+    // 3. Privacy tab: toggle read receipts & mute/unmute Bob.
+    runtime
+        .block_on(core.mute_person(dave.id, 9, true))
+        .unwrap();
+    act(cx, window, |w, cx| w.click("tab-settings-privacy", cx));
+    wait(cx, window, "muted bob row", has(("muted-person", 9u64)));
+    let target_rr = !initial.privacy.send_read_receipts;
+    act(cx, window, |w, cx| w.click("srv-read-receipts", cx));
+    wait(cx, window, "read receipts synced", |_, _| {
+        core.account_settings(dave.id)
+            .is_ok_and(|s| s.privacy.send_read_receipts == target_rr)
+    });
+    act(cx, window, |w, cx| w.click(("unmute-person", 9u64), cx));
+    wait(cx, window, "bob unmuted", |w, _| {
+        w.try_find(("muted-person", 9u64)).is_none()
+    });
+
+    // Restore Dave's original server settings.
+    let _ = runtime.block_on(core.set_server_bool_setting(
+        dave.id,
+        zoolip_core::vm::ServerBoolSetting::TwentyFourHourTime,
+        initial.twenty_four_hour_time,
+    ));
+    let _ = runtime.block_on(core.set_timezone(dave.id, initial.timezone));
+    let _ = runtime.block_on(core.set_server_bool_setting(
+        dave.id,
+        zoolip_core::vm::ServerBoolSetting::PushOffline,
+        initial.notifications.push_offline,
+    ));
+    let _ = runtime.block_on(core.set_server_bool_setting(
+        dave.id,
+        zoolip_core::vm::ServerBoolSetting::SendReadReceipts,
+        initial.privacy.send_read_receipts,
+    ));
+}

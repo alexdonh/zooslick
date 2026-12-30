@@ -5,6 +5,7 @@ use gpui_kit::{
         ActiveTheme, Selectable, Sizable,
         button::{Button, ButtonGroup},
         h_flex,
+        scroll::ScrollableElement,
         switch::Switch,
         v_flex,
     },
@@ -12,10 +13,35 @@ use gpui_kit::{
     *,
 };
 
-use super::{Appearance, Choice, Density, Settings, SidebarColor, can_choose_tray, change};
-use crate::dialog::{DialogEvent, show};
+use super::{
+    Appearance, Choice, Density, Settings, SidebarColor, account::AccountSettingsTab,
+    can_choose_tray, change, notifications::NotificationsSettingsTab, privacy::PrivacySettingsTab,
+};
+use crate::{
+    accounts::Accounts,
+    channel_tabs::{tab, tab_bar},
+    core,
+    dialog::{DialogEvent, show},
+};
+
+#[derive(Clone, Copy, PartialEq)]
+enum Tab {
+    Device,
+    Profile,
+    Notifications,
+    Privacy,
+}
+
+struct ServerTabs {
+    profile: Entity<AccountSettingsTab>,
+    notifications: Entity<NotificationsSettingsTab>,
+    privacy: Entity<PrivacySettingsTab>,
+}
 
 pub(crate) struct SettingsView {
+    tab: Tab,
+    server: Option<ServerTabs>,
+    scroll: ScrollHandle,
     focus: FocusHandle,
     _changes: Subscription,
 }
@@ -24,13 +50,33 @@ impl EventEmitter<DialogEvent> for SettingsView {}
 
 impl SettingsView {
     pub fn show(window: &mut Window, cx: &mut App) {
+        let active = Accounts::global(cx).read(cx).active().map(|row| row.id);
+        let server = active.and_then(|account| {
+            let data = core(cx).account_settings(account).ok()?;
+            Some(ServerTabs {
+                profile: cx.new(|cx| AccountSettingsTab::new(account, data.clone(), window, cx)),
+                notifications: cx
+                    .new(|cx| NotificationsSettingsTab::new(account, data.clone(), window, cx)),
+                privacy: cx.new(|cx| PrivacySettingsTab::new(account, data, cx)),
+            })
+        });
         let view = cx.new(|cx| Self {
+            tab: Tab::Device,
+            server,
+            scroll: ScrollHandle::new(),
             focus: cx.focus_handle(),
             _changes: cx.observe_global::<Settings>(|_, cx| cx.notify()),
         });
         // it leads nowhere
         let open = Rc::new(|_, _, _: &mut Window, _: &mut App| {});
         show(view, |_| "Settings".into(), open, window, cx);
+    }
+
+    fn choose(&mut self, which: Tab, cx: &mut Context<Self>) {
+        if self.tab != which {
+            self.tab = which;
+            cx.notify();
+        }
     }
 
     fn colors(&self, chosen: SidebarColor, cx: &App) -> Div {
@@ -67,42 +113,8 @@ impl SettingsView {
         });
         h_flex().flex_wrap().gap_1().children(swatches)
     }
-}
 
-/// One of a few, side by side.
-fn choices<C: Choice>(chosen: C, set: fn(&mut Settings, C)) -> ButtonGroup {
-    let buttons = C::ALL.iter().map(|&(choice, key, label)| {
-        Button::new(ElementId::Name(format!("{}-{key}", C::KEY).into()))
-            .label(label)
-            .selected(choice == chosen)
-            .on_click(move |_, window, cx| change(window, cx, |s| set(s, choice)))
-    });
-    ButtonGroup::new(C::KEY).small().children(buttons)
-}
-
-fn switch(
-    id: &'static str,
-    label: &'static str,
-    is_on: bool,
-    set: fn(&mut Settings, bool),
-) -> Switch {
-    Switch::new(id)
-        .label(label)
-        .checked(is_on)
-        .on_click(move |is_on, window, cx| {
-            let is_on = *is_on;
-            change(window, cx, |s| set(s, is_on));
-        })
-}
-
-impl Focusable for SettingsView {
-    fn focus_handle(&self, _: &App) -> FocusHandle {
-        self.focus.clone()
-    }
-}
-
-impl Render for SettingsView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn device_tab(&self, cx: &Context<Self>) -> Div {
         let settings = *cx.global::<Settings>();
         let muted = cx.theme().muted_foreground;
         let part = |title: &'static str| {
@@ -111,9 +123,6 @@ impl Render for SettingsView {
                 .child(div().font_weight(FontWeight::BOLD).child(title))
         };
         v_flex()
-            .id("settings")
-            .test_support()
-            .track_focus(&self.focus)
             .gap_5()
             .child(part("Appearance").child(choices::<Appearance>(
                 settings.appearance,
@@ -181,6 +190,98 @@ impl Render for SettingsView {
                             |s, is_on| s.tray = is_on,
                         ))
                     }),
+            )
+    }
+}
+
+/// One of a few, side by side.
+fn choices<C: Choice>(chosen: C, set: fn(&mut Settings, C)) -> ButtonGroup {
+    let buttons = C::ALL.iter().map(|&(choice, key, label)| {
+        Button::new(ElementId::Name(format!("{}-{key}", C::KEY).into()))
+            .label(label)
+            .selected(choice == chosen)
+            .on_click(move |_, window, cx| change(window, cx, |s| set(s, choice)))
+    });
+    ButtonGroup::new(C::KEY).small().children(buttons)
+}
+
+fn switch(
+    id: &'static str,
+    label: &'static str,
+    is_on: bool,
+    set: fn(&mut Settings, bool),
+) -> Switch {
+    Switch::new(id)
+        .label(label)
+        .checked(is_on)
+        .on_click(move |is_on, window, cx| {
+            let is_on = *is_on;
+            change(window, cx, |s| set(s, is_on));
+        })
+}
+
+impl Focusable for SettingsView {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
+impl Render for SettingsView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let content = match (self.tab, &self.server) {
+            (Tab::Profile, Some(srv)) => srv.profile.clone().into_any_element(),
+            (Tab::Notifications, Some(srv)) => srv.notifications.clone().into_any_element(),
+            (Tab::Privacy, Some(srv)) => srv.privacy.clone().into_any_element(),
+            _ => self.device_tab(cx).into_any_element(),
+        };
+
+        let Some(_) = &self.server else {
+            return v_flex()
+                .id("settings")
+                .test_support()
+                .track_focus(&self.focus)
+                .child(content);
+        };
+
+        let tabs = [
+            (Tab::Device, "tab-settings-device", "This device"),
+            (Tab::Profile, "tab-settings-profile", "Profile"),
+            (
+                Tab::Notifications,
+                "tab-settings-notifications",
+                "Notifications",
+            ),
+            (Tab::Privacy, "tab-settings-privacy", "Privacy"),
+        ]
+        .into_iter()
+        .map(|(which, id, label)| {
+            tab(id, label, self.tab == which, cx)
+                .on_click(cx.listener(move |this, _, _, cx| this.choose(which, cx)))
+        });
+
+        v_flex()
+            .id("settings")
+            .test_support()
+            .track_focus(&self.focus)
+            .h(px(540.))
+            .gap_3()
+            .child(tab_bar(cx).px_0().children(tabs))
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(
+                        div()
+                            .id("settings-scroll")
+                            .test_support()
+                            .track_scroll(&self.scroll)
+                            .size_full()
+                            .overflow_y_scroll()
+                            .pr_2()
+                            .child(content),
+                    )
+                    .vertical_scrollbar(&self.scroll),
             )
     }
 }

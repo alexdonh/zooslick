@@ -1,5 +1,8 @@
 //! How the app looks and behaves on this device. What Zulip itself keeps is not here.
 
+mod account;
+mod notifications;
+mod privacy;
 mod view;
 
 use gpui_kit::{
