@@ -79,16 +79,8 @@ android {
     }
 }
 
-tasks.named("preBuild") {
-    // Only wired into debug asset merging below.
-}
-
-afterEvaluate {
-    tasks.findByName("mergeReleaseCheckAssets")?.dependsOn(copyDebugDevCa)
-    tasks.findByName("mergeDebugAssets")?.dependsOn(copyDebugDevCa)
-    tasks.findByName("generateDebugAssets")?.dependsOn(copyDebugDevCa)
-    tasks.findByName("mergeDebugAndroidTestAssets")?.dependsOn(copyDebugDevCa)
-}
+// only the source sets above take it into an app
+tasks.named("preBuild") { dependsOn(copyDebugDevCa) }
 
 kotlin {
     compilerOptions {
