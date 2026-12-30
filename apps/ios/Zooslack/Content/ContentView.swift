@@ -19,9 +19,7 @@ struct ZooslackAsyncImage: View {
     var body: some View {
         Group {
             if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .aspectRatio(contentMode: contentMode)
+                PictureView(image: image, contentMode: contentMode)
             } else {
                 ZStack {
                     Color.secondary.opacity(0.15)
@@ -39,6 +37,9 @@ struct ZooslackAsyncImage: View {
         }
     }
 }
+
+/// What `onOpenLink` gets for a person who is mentioned, followed by the id.
+let personLink = "zooslack-person:"
 
 /// Images of a message next to each other. A tap opens one.
 private struct ImagesView: View {
@@ -512,8 +513,9 @@ struct InlineTextView: View {
                 sub.foregroundColor = ZooslackTheme.accent(scheme)
                 out.append(sub)
 
-            case .userMention(_, let silent, let text):
+            case .userMention(let userId, let silent, let text):
                 var seg = AttributedString(" \(text) ")
+                seg.link = userId.flatMap { URL(string: "\(personLink)\($0)") }
                 seg.backgroundColor = silent ? ZooslackTheme.secondaryBackground(scheme) : ZooslackTheme.accent(scheme).opacity(0.15)
                 seg.foregroundColor = ZooslackTheme.accent(scheme)
                 out.append(seg)

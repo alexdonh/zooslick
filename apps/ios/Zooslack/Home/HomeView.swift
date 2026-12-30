@@ -5,7 +5,7 @@ struct HomeView: View {
     @EnvironmentObject private var app: AppModel
     @Environment(\.colorScheme) private var scheme
 
-    @Binding var path: NavigationPath
+    @Environment(\.openConversation) private var openConversation
     @State private var query = ""
     @State private var unreadOnly = false
     @State private var showInactive = false
@@ -13,6 +13,9 @@ struct HomeView: View {
     @State private var showSettings = false
     @State private var showBrowseChannels = false
     @State private var showPeople = false
+    @State private var showNewMessage = false
+    @State private var detailsOf: UInt64?
+    @State private var leaving: ChannelRow?
 
     var body: some View {
         List {
@@ -84,15 +87,16 @@ struct HomeView: View {
                         .accessibilityLabel("Quick switcher")
                 }
                 Menu {
-                    Button { showBrowseChannels = true } label: { Label("Browse Channels", systemImage: "number") }
-                    Button { showPeople = true } label: { Label("People & Groups", systemImage: "person.2") }
+                    Button { showNewMessage = true } label: { Label("New message", systemImage: "square.and.pencil") }
+                    Button { showBrowseChannels = true } label: { Label("Browse channels", systemImage: "number") }
+                    Button { showPeople = true } label: { Label("People and groups", systemImage: "person.2") }
                     Button { showSettings = true } label: { Label("Settings", systemImage: "gearshape") }
                     if let accountId = app.activeAccountId {
                         Divider()
                         Button {
-                            Task { try? await app.core.markRead(accountId: accountId, target: nil) }
+                            perform { try await app.core.markRead(accountId: accountId, target: nil) }
                         } label: {
-                            Label("Mark All Read", systemImage: "checkmark.circle")
+                            Label("Mark all read", systemImage: "checkmark.circle")
                         }
                     }
                 } label: {
@@ -104,33 +108,46 @@ struct HomeView: View {
         .sheet(isPresented: $showSwitcher) {
             if let accountId = app.activeAccountId {
                 QuickSwitcherSheet(accountId: accountId) { target in
-                    path.append(ConversationDestination(accountId: accountId, target: target))
+                    openConversation(ConversationDestination(accountId: accountId, target: target))
                 }
                 .environmentObject(app)
             }
         }
         .sheet(isPresented: $showSettings) {
-            SettingsPlaceholderSheet()
-                .environmentObject(app)
+            if let accountId = app.activeAccountId {
+                SettingsSheet(accountId: accountId) { openConversation($0) }
+            }
         }
         .sheet(isPresented: $showBrowseChannels) {
             if let accountId = app.activeAccountId {
-                ChannelBrowserPlaceholderSheet(accountId: accountId) { channelId in
-                    path.append(ConversationDestination(
-                        accountId: accountId,
-                        target: .topic(channelId: channelId, topic: "")
-                    ))
-                }
-                .environmentObject(app)
+                ChannelsSheet(accountId: accountId) { openConversation($0) }
             }
         }
         .sheet(isPresented: $showPeople) {
             if let accountId = app.activeAccountId {
-                PeoplePlaceholderSheet(accountId: accountId) { target in
-                    path.append(ConversationDestination(accountId: accountId, target: target))
-                }
-                .environmentObject(app)
+                PeopleSheet(accountId: accountId) { openConversation($0) }
             }
+        }
+        .sheet(isPresented: $showNewMessage) {
+            if let accountId = app.activeAccountId {
+                NewMessageSheet(accountId: accountId) { openConversation($0) }
+            }
+        }
+        .sheet(isPresented: Binding(get: { detailsOf != nil }, set: { if !$0 { detailsOf = nil } })) {
+            if let accountId = app.activeAccountId, let channel = detailsOf {
+                ChannelDetailsSheet(accountId: accountId, channelId: channel) { openConversation($0) }
+            }
+        }
+        .confirmationDialog(
+            "Leave \(leaving?.name ?? "")?", isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }),
+            titleVisibility: .visible, presenting: leaving
+        ) { channel in
+            Button("Leave", role: .destructive) {
+                guard let accountId = app.activeAccountId else { return }
+                perform { try await app.core.leaveChannel(accountId: accountId, channelId: channel.id) }
+            }
+        } message: { _ in
+            Text("It is private: only someone in it can bring you back.")
         }
     }
 
@@ -176,7 +193,7 @@ struct HomeView: View {
     private func sidebarRowView(_ row: SidebarRow) -> some View {
         switch row {
         case .unreads(let unread):
-            NavigationLink(value: SpecialDestination.unreads) {
+            PlaceLink(.special(.unreads)) {
                 HStack {
                     Label("Unreads", systemImage: "tray.full")
                     Spacer()
@@ -185,12 +202,12 @@ struct HomeView: View {
             }
 
         case .feed:
-            NavigationLink(value: SpecialDestination.feed) {
+            PlaceLink(.special(.feed)) {
                 Label("All Messages & Recent", systemImage: "text.bubble")
             }
 
         case .threads(let unread):
-            NavigationLink(value: SpecialDestination.threads) {
+            PlaceLink(.special(.threads)) {
                 HStack {
                     Label("Threads", systemImage: "bubble.left.and.text.bubble.right")
                     Spacer()
@@ -219,7 +236,7 @@ struct HomeView: View {
             }
 
         case .outgoing(let drafts, let hasFailed):
-            NavigationLink(value: SpecialDestination.outgoing) {
+            PlaceLink(.special(.outgoing)) {
                 HStack {
                     Label("Drafts & Sent", systemImage: "paperplane")
                     Spacer()
@@ -265,44 +282,20 @@ struct HomeView: View {
 
         case .channel(let ch):
             if let accountId = app.activeAccountId {
-                NavigationLink(value: ConversationDestination(
-                    accountId: accountId,
-                    target: .topic(channelId: ch.id, topic: "")
-                )) {
+                PlaceLink(.conversation(ConversationDestination(accountId: accountId, target: .topic(channelId: ch.id, topic: "")))) {
                     ChannelSidebarRowView(channel: ch)
                 }
                 .contextMenu {
-                    Button {
-                        Task { try? await app.core.starChannel(accountId: accountId, channelId: ch.id, star: !ch.isPinned) }
-                    } label: {
-                        Label(ch.isPinned ? "Unstar" : "Star", systemImage: ch.isPinned ? "star.slash" : "star")
-                    }
-                    Button {
-                        Task { try? await app.core.setChannelMuted(accountId: accountId, channelId: ch.id, muted: !ch.isMuted) }
-                    } label: {
-                        Label(ch.isMuted ? "Unmute" : "Mute", systemImage: ch.isMuted ? "bell" : "bell.slash")
-                    }
-                    Button {
-                        Task {
-                            try? await app.core.markRead(
-                                accountId: accountId,
-                                target: .topic(channelId: ch.id, topic: "")
-                            )
-                        }
-                    } label: {
-                        Label("Mark as Read", systemImage: "checkmark")
-                    }
+                    ChannelMenu(accountId: accountId, channel: ch) { detailsOf = ch.id } askToLeave: { leaving = ch }
                 }
             }
 
         case .dm(let dm):
             if let accountId = app.activeAccountId {
-                NavigationLink(value: ConversationDestination(
-                    accountId: accountId,
-                    target: .dm(userIds: dm.userIds)
-                )) {
+                PlaceLink(.conversation(ConversationDestination(accountId: accountId, target: .dm(userIds: dm.userIds)))) {
                     DmSidebarRowView(accountId: accountId, dm: dm)
                 }
+                .contextMenu { DmMenu(accountId: accountId, userIds: dm.userIds) }
             }
         }
     }
@@ -357,7 +350,7 @@ struct DmSidebarRowView: View {
                     RoundedRectangle(cornerRadius: 6)
                         .fill(ZooslackTheme.secondaryBackground(scheme))
                         .frame(width: 28, height: 28)
-                        .overlay(Image(systemName: "person.2.fill").font(.caption2).foregroundStyle(.secondary))
+                        .overlay(Image(systemName: "person.2.fill").font(.system(size: 11)).foregroundStyle(.secondary))
                 }
                 if let availability = dm.availability {
                     Circle()
@@ -415,10 +408,11 @@ struct BadgePill: View {
     }
 }
 
-/// Dedicated DMs tab listing direct message conversations and starting new ones.
-struct DmsTabView: View {
+/// Direct messages by the last one, whatever the sidebar hides.
+struct DmsView: View {
     @EnvironmentObject private var app: AppModel
-    @State private var path = NavigationPath()
+    @Environment(\.openConversation) private var openConversation
+    let accountId: Int64
     @State private var showNewDm = false
 
     private var dms: [DmRow] {
@@ -429,53 +423,42 @@ struct DmsTabView: View {
     }
 
     var body: some View {
-        NavigationStack(path: $path) {
-            Group {
-                if dms.isEmpty {
-                    ContentUnavailableView(
-                        "No Direct Messages",
-                        systemImage: "bubble.left.and.bubble.right",
-                        description: Text("Start a conversation with teammates.")
-                    )
-                } else if let accountId = app.activeAccountId {
-                    List(dms, id: \.userIds) { dm in
-                        NavigationLink(value: ConversationDestination(
-                            accountId: accountId,
-                            target: .dm(userIds: dm.userIds)
-                        )) {
-                            DmSidebarRowView(accountId: accountId, dm: dm)
-                        }
-                    }
-                    .listStyle(.plain)
-                    .accessibilityIdentifier("dm_list")
-                }
+        List(dms, id: \.userIds) { dm in
+            PlaceLink(.conversation(ConversationDestination(accountId: accountId, target: .dm(userIds: dm.userIds)))) {
+                DmSidebarRowView(accountId: accountId, dm: dm)
             }
-            .navigationTitle("DMs")
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        showNewDm = true
-                    } label: {
-                        Image(systemName: "square.and.pencil")
-                            .accessibilityLabel("New direct message")
-                    }
-                }
-            }
-            .navigationDestination(for: ConversationDestination.self) { dest in
-                TimelineScreen(core: app.core, destination: dest)
-            }
-            .sheet(isPresented: $showNewDm) {
-                if let accountId = app.activeAccountId {
-                    PeoplePlaceholderSheet(accountId: accountId) { target in
-                        path.append(ConversationDestination(accountId: accountId, target: target))
-                    }
-                    .environmentObject(app)
-                }
+            .contextMenu { DmMenu(accountId: accountId, userIds: dm.userIds) }
+        }
+        .listStyle(.plain)
+        .accessibilityIdentifier("dm_list")
+        .overlay {
+            if dms.isEmpty {
+                ContentUnavailableView(
+                    "No direct messages", systemImage: "bubble.left.and.bubble.right",
+                    description: Text("Start a conversation with teammates.")
+                )
             }
         }
-        .environment(\.openConversation) { path.append($0) }
-        // what is open belongs to the organization that was active
-        .onChange(of: app.activeAccountId) { _, _ in path = NavigationPath() }
+        .navigationTitle("DMs")
+        .toolbar {
+            Button { showNewDm = true } label: { Image(systemName: "square.and.pencil") }
+                .accessibilityLabel("New message")
+        }
+        .sheet(isPresented: $showNewDm) { NewMessageSheet(accountId: accountId, open: openConversation) }
+    }
+}
+
+/// Starts or continues a conversation with the people that are chosen.
+struct NewMessageSheet: View {
+    @EnvironmentObject private var app: AppModel
+    let accountId: Int64
+    let open: (ConversationDestination) -> Void
+
+    var body: some View {
+        PeoplePicker(accountId: accountId, title: "New message", action: "Go") { ids in
+            let target = try app.core.dmWith(accountId: accountId, userIds: ids)
+            open(ConversationDestination(accountId: accountId, target: target, startsWriting: true))
+        }
     }
 }
 
@@ -513,6 +496,7 @@ struct QuickSwitcherSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     let accountId: Int64
+    var title = "Jump To"
     let onSelect: (TimelineTarget) -> Void
 
     @State private var query = ""
@@ -545,7 +529,7 @@ struct QuickSwitcherSheet: View {
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Jump to channel, person, or thread…")
             .onChange(of: query) { _, next in refresh(next) }
             .onAppear { refresh("") }
-            .navigationTitle("Jump To")
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -557,143 +541,5 @@ struct QuickSwitcherSheet: View {
 
     private func refresh(_ q: String) {
         results = (try? app.core.findPlaces(accountId: accountId, query: q)) ?? []
-    }
-}
-
-/// Temporary sheets replaced by full screens in P7.7.
-struct SettingsPlaceholderSheet: View {
-    @EnvironmentObject private var app: AppModel
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section("Appearance") {
-                    Picker("Theme", selection: Binding(get: { app.appearanceMode }, set: { app.setAppearance($0) })) {
-                        Text("System").tag("system")
-                        Text("Light").tag("light")
-                        Text("Dark").tag("dark")
-                    }
-                    Toggle("Compact Density", isOn: Binding(get: { app.compactDensity }, set: { app.setCompactDensity($0) }))
-                }
-                if let account = app.activeAccount {
-                    Section("Account") {
-                        Text(account.email)
-                        Button("Sign Out", role: .destructive) {
-                            app.signOut(account.id)
-                            dismiss()
-                        }
-                    }
-                }
-            }
-            .navigationTitle("Settings")
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                }
-            }
-        }
-    }
-}
-
-struct ChannelBrowserPlaceholderSheet: View {
-    @EnvironmentObject private var app: AppModel
-    @Environment(\.dismiss) private var dismiss
-
-    let accountId: Int64
-    let onOpen: (UInt64) -> Void
-    @State private var query = ""
-    @State private var channels: [ChannelItem] = []
-
-    var body: some View {
-        NavigationStack {
-            List(channels, id: \.id) { ch in
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 4) {
-                            Image(systemName: ch.isPrivate ? "lock.fill" : "number").font(.caption)
-                            Text(ch.name).font(.headline)
-                        }
-                        if !ch.description.isEmpty {
-                            Text(ch.description).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                        }
-                    }
-                    Spacer()
-                    if ch.isJoined {
-                        Button("Open") {
-                            dismiss()
-                            onOpen(ch.id)
-                        }
-                        .buttonStyle(.bordered)
-                    } else {
-                        Button("Join") {
-                            Task {
-                                try? await app.core.joinChannel(accountId: accountId, channelId: ch.id)
-                                reload()
-                            }
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(ch.cannotJoin != nil)
-                    }
-                }
-            }
-            .searchable(text: $query, prompt: "Search channels")
-            .onChange(of: query) { _, _ in reload() }
-            .onAppear { reload() }
-            .navigationTitle("Browse Channels")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
-            }
-        }
-    }
-
-    private func reload() {
-        channels = (try? app.core.findChannels(accountId: accountId, query: query)) ?? []
-    }
-}
-
-struct PeoplePlaceholderSheet: View {
-    @EnvironmentObject private var app: AppModel
-    @Environment(\.dismiss) private var dismiss
-
-    let accountId: Int64
-    let onStartDm: (TimelineTarget) -> Void
-    @State private var query = ""
-    @State private var people: [PersonRow] = []
-
-    var body: some View {
-        NavigationStack {
-            List(people, id: \.id) { person in
-                Button {
-                    if let target = try? app.core.dmWith(accountId: accountId, userIds: [person.id]) {
-                        dismiss()
-                        onStartDm(target)
-                    }
-                } label: {
-                    HStack(spacing: 10) {
-                        ZooslackAsyncImage(accountId: accountId, url: person.avatarUrl, placeholder: "person.circle")
-                            .frame(width: 32, height: 32)
-                            .clipShape(RoundedRectangle(cornerRadius: 6))
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(person.name).font(.body)
-                            if let status = person.statusText, !status.isEmpty {
-                                Text(status).font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                }
-            }
-            .searchable(text: $query, prompt: "Search people")
-            .onChange(of: query) { _, _ in reload() }
-            .onAppear { reload() }
-            .navigationTitle("People")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
-            }
-        }
-    }
-
-    private func reload() {
-        people = (try? app.core.peopleBeside(accountId: accountId, except: [], query: query)) ?? []
     }
 }

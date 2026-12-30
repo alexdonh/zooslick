@@ -3,7 +3,11 @@ import SwiftUI
 @main
 struct ZooslackApp: App {
     @StateObject private var app = AppModel()
-    @Environment(\.scenePhase) private var scenePhase
+
+    init() {
+        // whatever was not sent before the last end
+        try? FileManager.default.removeItem(at: PickedFile.folder)
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -13,19 +17,7 @@ struct ZooslackApp: App {
                 .onOpenURL { url in
                     app.handleIncomingURL(url)
                 }
-                .onChange(of: scenePhase) { _, phase in
-                    switch phase {
-                    case .background:
-                        app.core.setSuspended(suspended: true)
-                    case .active:
-                        app.core.setSuspended(suspended: false)
-                        app.core.personIsHere()
-                    case .inactive:
-                        break
-                    @unknown default:
-                        break
-                    }
-                }
+                .modifier(Lifecycle(core: app.core))
         }
     }
 }
@@ -65,86 +57,48 @@ struct RootView: View {
 struct MainTabView: View {
     @EnvironmentObject private var app: AppModel
     @Environment(\.colorScheme) private var scheme
-    @State private var homePath = NavigationPath()
+    @State private var homePath: [Place] = []
 
     var body: some View {
         TabView(selection: $app.selectedTab) {
-            NavigationStack(path: $homePath) {
-                HomeView(path: $homePath)
-                    .navigationDestination(for: ConversationDestination.self) { dest in
-                        TimelineScreen(core: app.core, destination: dest)
-                    }
-                    .navigationDestination(for: SpecialDestination.self) { special in
-                        switch special {
-                        case .unreads:
-                            ContentUnavailableView("Unreads", systemImage: "tray.full")
-                                .navigationTitle("Unreads")
-                        case .feed:
-                            ContentUnavailableView("All Messages", systemImage: "text.bubble")
-                                .navigationTitle("All Messages")
-                        case .threads:
-                            ContentUnavailableView("Threads", systemImage: "bubble.left.and.text.bubble.right")
-                                .navigationTitle("Threads")
-                        case .outgoing:
-                            ContentUnavailableView("Drafts & Sent", systemImage: "paperplane")
-                                .navigationTitle("Drafts & Sent")
-                        }
-                    }
-            }
-            .environment(\.openConversation) { homePath.append($0) }
-            .onChange(of: app.activeAccountId) { _, _ in homePath = NavigationPath() }
+            PlaceStack(path: $homePath) { HomeView() }
             .tabItem { Label("Home", systemImage: "house") }
             .tag(AppTab.home)
 
-            DmsTabView()
-                .tabItem { Label("DMs", systemImage: "bubble.left.and.bubble.right") }
-                .tag(AppTab.dms)
-
-            ActivityTabPlaceholder()
-                .tabItem { Label("Activity", systemImage: "bell") }
-                .tag(AppTab.activity)
-
-            LaterTabPlaceholder()
-                .tabItem { Label("Later", systemImage: "bookmark") }
-                .tag(AppTab.later)
-
-            SearchTabPlaceholder()
-                .tabItem { Label("Search", systemImage: "magnifyingglass") }
-                .tag(AppTab.search)
+            tab(.dms, "DMs", "bubble.left.and.bubble.right") { DmsView(accountId: $0) }
+            tab(.activity, "Activity", "bell") { ActivityView(accountId: $0) }
+            tab(.later, "Later", "bookmark") { LaterView(accountId: $0) }
+            tab(.search, "Search", "magnifyingglass") { SearchView(accountId: $0) }
         }
         .tint(ZooslackTheme.accent(scheme))
+        .onChange(of: app.activeAccountId) { _, _ in homePath = [] }
         .onChange(of: app.pendingNavigation) { _, dest in
             if let dest {
-                homePath.append(dest)
+                homePath = [.conversation(dest)]
                 app.pendingNavigation = nil
             }
         }
     }
-}
 
-private struct ActivityTabPlaceholder: View {
-    var body: some View {
-        NavigationStack {
-            ContentUnavailableView("Activity", systemImage: "bell")
-                .navigationTitle("Activity")
-        }
+    private func tab(
+        _ tab: AppTab, _ name: String, _ icon: String, @ViewBuilder content: @escaping (Int64) -> some View
+    ) -> some View {
+        AccountTab(content: content).tabItem { Label(name, systemImage: icon) }.tag(tab)
     }
 }
 
-private struct LaterTabPlaceholder: View {
-    var body: some View {
-        NavigationStack {
-            ContentUnavailableView("Later", systemImage: "bookmark")
-                .navigationTitle("Later")
-        }
-    }
-}
+/// A tab whose screens belong to the organization that is active.
+private struct AccountTab<Content: View>: View {
+    @EnvironmentObject private var app: AppModel
+    @ViewBuilder let content: (Int64) -> Content
+    @State private var path: [Place] = []
 
-private struct SearchTabPlaceholder: View {
     var body: some View {
-        NavigationStack {
-            ContentUnavailableView("Search", systemImage: "magnifyingglass")
-                .navigationTitle("Search")
+        PlaceStack(path: $path) {
+            if let accountId = app.activeAccountId {
+                content(accountId).id(accountId)
+            }
         }
+        .onChange(of: app.activeAccountId) { _, _ in path = [] }
     }
 }

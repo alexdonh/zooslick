@@ -36,6 +36,7 @@ func rowKeys(_ rows: [FfiRow]) -> [RowKey] {
 final class TimelineListController: NSObject, UITableViewDelegate {
     let table = TimelineTable(frame: .zero, style: .plain)
     var content: (FfiRow) -> AnyView = { _ in AnyView(EmptyView()) }
+    var onHold: (FfiMessageRow) -> Void = { _ in }
     var onSeen: ([UInt64]) -> Void = { _ in }
     var onLoadOlder: () -> Void = {}
     var onLoadNewer: () -> Void = {}
@@ -44,6 +45,8 @@ final class TimelineListController: NSObject, UITableViewDelegate {
     /// Where to go once there are messages.
     private var start: TimelineStart?
     private var toNewest = false
+    /// The message to go to once it is loaded.
+    private var wanted: UInt64?
     /// Follows the end when rows or the keyboard come.
     private var isPinned = false
     private var isMoving = false
@@ -85,11 +88,21 @@ final class TimelineListController: NSObject, UITableViewDelegate {
             return cell
         }
         table.delegate = self
+        // not a gesture of SwiftUI, because texts with links keep those to themselves
+        table.addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(hold)))
         table.onLayout = { [weak self] in self?.didLayout() }
         table.onWindow = { [weak self] in self?.report() }
         NotificationCenter.default.addObserver(
             self, selector: #selector(report), name: UIApplication.didBecomeActiveNotification, object: nil
         )
+    }
+
+    @objc private func hold(_ gesture: UILongPressGestureRecognizer) {
+        guard gesture.state == .began, let path = table.indexPathForRow(at: gesture.location(in: table)),
+              let key = dataSource.itemIdentifier(for: path), case .message(let message) = byKey[key]
+        else { return }
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        onHold(message)
     }
 
     private var hasNewest: Bool {
@@ -124,7 +137,10 @@ final class TimelineListController: NSObject, UITableViewDelegate {
         dataSource.apply(snapshot, animatingDifferences: false)
         isMoving = false
 
-        if start != nil {
+        if let wanted, byKey[.message(wanted)] != nil {
+            self.wanted = nil
+            go(to: .message(wanted), offset: Self.gap)
+        } else if start != nil {
             goToStart()
         } else if toNewest || hasSent {
             toNewest = !hasNewest
@@ -137,8 +153,32 @@ final class TimelineListController: NSObject, UITableViewDelegate {
         report()
     }
 
+    /// True if the timeline has to load the message first.
+    func goToMessage(_ id: UInt64) -> Bool {
+        start = nil
+        toNewest = false
+        wanted = nil
+        guard byKey[.message(id)] == nil else {
+            go(to: .message(id), offset: Self.gap)
+            report()
+            return false
+        }
+        isPinned = false
+        wanted = id
+        return true
+    }
+
+    /// Draws a message again whose surroundings changed.
+    func redraw(_ id: UInt64) {
+        var snapshot = dataSource.snapshot()
+        guard snapshot.indexOfItem(.message(id)) != nil else { return }
+        snapshot.reconfigureItems([.message(id)])
+        dataSource.apply(snapshot, animatingDifferences: false)
+    }
+
     /// True if the timeline has to load the newest messages first.
     func goToNewest() -> Bool {
+        wanted = nil
         if start != nil {
             start = .newest
         }
@@ -328,9 +368,11 @@ final class TimelineTable: UITableView {
 struct TimelineList: UIViewRepresentable {
     weak var controller: TimelineListController?
     let content: (FfiRow) -> AnyView
+    var hold: (FfiMessageRow) -> Void = { _ in }
 
     func makeUIView(context: Context) -> TimelineTable {
         controller?.content = content
+        controller?.onHold = hold
         return controller?.table ?? TimelineTable()
     }
 

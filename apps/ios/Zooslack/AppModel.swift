@@ -156,13 +156,21 @@ enum AppTab: Hashable {
 struct ConversationDestination: Hashable {
     let accountId: Int64
     let target: TimelineTarget
-    let nearMessageId: UInt64?
+    var nearMessageId: UInt64?
+    /// Opens the keyboard.
+    var startsWriting = false
+    var written: Written?
+}
 
-    init(accountId: Int64, target: TimelineTarget, nearMessageId: UInt64? = nil) {
-        self.accountId = accountId
-        self.target = target
-        self.nearMessageId = nearMessageId
+/// A text for the composer that is somewhere else until it is there.
+struct Written: Hashable {
+    enum Source: Hashable {
+        case draft(DraftId)
+        case scheduled(UInt64)
     }
+
+    let text: String
+    let source: Source
 }
 
 /// Shared root model owning the Rust `ZooslackCore` instance and account/sidebar subscriptions.
@@ -181,11 +189,11 @@ final class AppModel: ObservableObject {
     @Published var showAddAccountSheet = false
     @Published var showContentGallery = false
     @Published var pendingNavigation: ConversationDestination?
-    @Published var errorBanner: String?
 
     @Published var appearanceMode: String = "system"
     @Published var sidebarColorHex: String = ""
     @Published var compactDensity: Bool = false
+    @Published var enterSends: Bool = true
 
     private var accountsSub: Subscription?
     private var connectionSubs: [Int64: Subscription] = [:]
@@ -193,27 +201,9 @@ final class AppModel: ObservableObject {
     private var dmsSub: Subscription?
     private var changesSub: Subscription?
 
-    static func defaultStoragePaths() -> (db: String, cache: String) {
-        let fm = FileManager.default
-        let base: URL
-        if let group = fm.containerURL(forSecurityApplicationGroupIdentifier: KeychainStore.appGroup) {
-            base = group
-        } else {
-            let appSupport = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-            base = appSupport.appendingPathComponent("Zooslack", isDirectory: true)
-        }
-        try? fm.createDirectory(at: base, withIntermediateDirectories: true)
-        let db = base.appendingPathComponent("zooslack.sqlite").path
-        let cachesDir = fm.urls(for: .cachesDirectory, in: .userDomainMask).first!
-            .appendingPathComponent("ZooslackImages", isDirectory: true)
-        try? fm.createDirectory(at: cachesDir, withIntermediateDirectories: true)
-        return (db, cachesDir.path)
-    }
-
     init(databasePath: String? = nil, imageCacheDir: String? = nil, secrets: SecretStoreCallback = KeychainStore()) {
-        let defaults = Self.defaultStoragePaths()
-        let dbPath = databasePath ?? defaults.db
-        let cachePath = imageCacheDir ?? defaults.cache
+        let dbPath = databasePath ?? Storage.database.path
+        let cachePath = imageCacheDir ?? Storage.images.path
         do {
             self.core = try ZooslackCore(databasePath: dbPath, imageCacheDir: cachePath, secrets: secrets)
         } catch {
@@ -239,6 +229,7 @@ final class AppModel: ObservableObject {
         appearanceMode = (try? core.setting(key: "appearance")) ?? "system"
         sidebarColorHex = (try? core.setting(key: "sidebar_color")) ?? ""
         compactDensity = ((try? core.setting(key: "density")) ?? "comfortable") == "compact"
+        enterSends = (try? core.setting(key: "enter_sends")) != "false"
     }
 
     func setAppearance(_ mode: String) {
@@ -254,6 +245,11 @@ final class AppModel: ObservableObject {
     func setCompactDensity(_ compact: Bool) {
         compactDensity = compact
         try? core.setSetting(key: "density", value: compact ? "compact" : "comfortable")
+    }
+
+    func setEnterSends(_ sends: Bool) {
+        enterSends = sends
+        try? core.setSetting(key: "enter_sends", value: String(sends))
     }
 
     private func start() {
@@ -343,7 +339,7 @@ final class AppModel: ObservableObject {
         do {
             try core.removeAccount(accountId: accountId)
         } catch {
-            errorBanner = error.localizedDescription
+            report(error)
         }
     }
 
@@ -355,25 +351,16 @@ final class AppModel: ObservableObject {
             }
             return
         }
-        guard let accountId = activeAccountId else { return }
-        Task {
-            if let opening = try? await core.openLink(accountId: accountId, url: raw) {
-                switch opening {
-                case .timeline(let target, let near):
-                    self.pendingNavigation = ConversationDestination(
-                        accountId: accountId,
-                        target: target,
-                        nearMessageId: near
-                    )
-                    self.selectedTab = .home
-                case .browser(let external):
-                    if let extURL = URL(string: external) {
-                        await UIApplication.shared.open(extURL)
-                    }
-                case .file:
-                    break
-                }
-            }
+        // any app and web page can open such links, so they only show a conversation
+        perform { [weak self] in
+            guard let self, let link = try await core.openAppLink(link: raw),
+                  case .timeline(let target, let near) = link.opening
+            else { return }
+            selectAccount(link.accountId)
+            selectedTab = .home
+            pendingNavigation = ConversationDestination(
+                accountId: link.accountId, target: target, nearMessageId: near
+            )
         }
     }
 
@@ -386,7 +373,7 @@ final class AppModel: ObservableObject {
             return cached
         }
         guard let data = try? await core.image(accountId: accountId, url: url),
-              let image = UIImage(data: data)
+              let image = await Task.detached(operation: { decodeImage(data) }).value
         else { return nil }
         imageCache.setObject(image, forKey: "\(accountId):\(url)" as NSString)
         return image

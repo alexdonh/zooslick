@@ -15,12 +15,22 @@ final class TimelineModel: ObservableObject {
     @Published var threadLevel: ThreadLevel = .default
     @Published var errorMessage: String?
 
+    /// What the thread will be called that starts with the first reply.
+    @Published var newThreadName: String?
+    /// The message that a link led to.
+    @Published private(set) var linked: UInt64?
+
     @Published var isEmpty = false
     @Published var isAtEnd = true
 
+    /// The composer knows it, but the header does not follow the composer.
+    @Published private(set) var callProvider: CallProvider?
+
     let list: TimelineListController
+    let composer: ComposerModel
     private var rows: [FfiRow] = []
     private var handle: FfiTimeline?
+    private var hasOpened = false
 
     init(core: ZooslackCore, accountId: Int64, target: TimelineTarget, start: TimelineStart) {
         self.core = core
@@ -28,10 +38,14 @@ final class TimelineModel: ObservableObject {
         self.target = target
         self.title = try? core.title(accountId: accountId, target: target)
         self.list = TimelineListController(start: start)
+        if case .message(let id) = start { linked = id }
+        self.composer = ComposerModel(core: core, accountId: accountId, target: target)
         list.onSeen = { [weak self] in self?.handle?.seen(messageIds: $0) }
         list.onLoadOlder = { [weak self] in self?.loadOlder() }
         list.onLoadNewer = { [weak self] in self?.loadNewer() }
         list.onAtEnd = { [weak self] in self?.isAtEnd = $0 }
+        composer.onSent = { [weak self] in self?.goToNewest() }
+        composer.$state.map { $0?.callProvider }.removeDuplicates().assign(to: &$callProvider)
         open(start: start)
     }
 
@@ -45,6 +59,7 @@ final class TimelineModel: ObservableObject {
             self.title = try? self.core.title(accountId: self.accountId, target: update.target)
             DiffApplier.applyTimeline(update.diffs, to: &self.rows)
             self.isEmpty = self.rows.isEmpty
+            self.newThreadName = self.handle?.newThreadName()
             self.list.show(self.rows)
         }
         let typing = MainTypingListener { [weak self] names in
@@ -66,11 +81,75 @@ final class TimelineModel: ObservableObject {
     func loadOlder() { handle?.loadOlder() }
     func loadNewer() { handle?.loadNewer() }
     func goToNewest() {
+        link(to: nil)
         if list.goToNewest() {
             handle?.goToNewest()
         }
     }
-    func threadTarget(_ id: UInt64) -> TimelineTarget? { handle?.threadTarget(messageId: id) }
+    /// Only offered in the channel itself.
+    func threadTarget(_ id: UInt64) -> TimelineTarget? {
+        guard case .topic(_, "") = target else { return nil }
+        return handle?.threadTarget(messageId: id)
+    }
+    func allowed(_ id: UInt64) -> Allowed {
+        handle?.allowed(messageId: id) ?? Allowed(
+            edit: false, delete: false, readers: false, versions: false, relocate: false, report: false,
+            markUnread: false, collapse: false, previews: false
+        )
+    }
+    func moveOptions(_ id: UInt64) -> FfiMoveOptions? { handle?.moveOptions(messageId: id) }
+
+    /// Once, when the screen is there.
+    func opened(_ destination: ConversationDestination) {
+        guard !hasOpened else { return }
+        hasOpened = true
+        composer.field.wantsFocus = destination.startsWriting || destination.written != nil
+        guard let written = destination.written else { return }
+        // first kept here, so that nothing can lose it
+        composer.restore(written.text)
+        composer.save()
+        perform { [core, accountId] in
+            switch written.source {
+            case .draft(let id): try core.deleteDraft(accountId: accountId, id: id)
+            case .scheduled(let id): try await core.deleteScheduled(accountId: accountId, id: id)
+            }
+        }
+    }
+
+    func quote(_ id: UInt64, selection: String?) {
+        perform { [weak self, core, accountId] in
+            let text = try await core.quote(accountId: accountId, messageId: id, selection: selection)
+            self?.composer.restore(text)
+        }
+    }
+
+    func markUnread(from id: UInt64) {
+        perform { [core, accountId, target] in
+            try await core.markUnreadFrom(accountId: accountId, target: target, messageId: id)
+        }
+    }
+
+    /// To the first message since then, or for `nil` to the very first one.
+    func jump(to time: Int64?) {
+        perform { [weak self, core, accountId, target] in
+            if let id = try await core.messageAt(accountId: accountId, target: target, time: time) {
+                self?.goTo(id)
+            }
+        }
+    }
+
+    func goTo(_ id: UInt64) {
+        link(to: id)
+        if list.goToMessage(id) {
+            handle?.goTo(messageId: id)
+        }
+    }
+
+    private func link(to id: UInt64?) {
+        let old = linked
+        linked = id
+        for id in [old, id].compactMap({ $0 }) { list.redraw(id) }
+    }
 
     deinit {
         handle?.stop()
@@ -79,15 +158,29 @@ final class TimelineModel: ObservableObject {
 
 /// Conversation screen for channels, threads, and direct messages.
 struct TimelineScreen: View {
+    private enum Part { case messages, threads, files }
+    private enum Dialog: Identifiable {
+        case channel(UInt64)
+        case summary(UInt64, String)
+        case search
+        case day
+        var id: String { "\(self)" }
+    }
+
     @EnvironmentObject private var app: AppModel
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.openConversation) private var openConversation
 
     let destination: ConversationDestination
 
     @StateObject private var model: TimelineModel
     @State private var openedImage: ContentImage?
     @State private var openedFile: URL?
-    @Environment(\.openConversation) private var openConversation
+    @State private var sheet: MessageSheet?
+    @State private var dialog: Dialog?
+    @State private var part = Part.messages
+    @State private var isRenaming = false
+    @State private var newName = ""
 
     init(core: ZooslackCore, destination: ConversationDestination) {
         self.init(destination: destination, model: TimelineModel(
@@ -103,74 +196,209 @@ struct TimelineScreen: View {
         _model = StateObject(wrappedValue: model())
     }
 
+    private var accountId: Int64 { destination.accountId }
+
+    /// If this is the channel itself.
+    private var channelId: UInt64? {
+        if case .topic(let id, "") = model.target { return id }
+        return nil
+    }
+
+    /// If this is a thread that exists.
+    private var thread: (channelId: UInt64, topic: String)? {
+        if case .topic(let id, let topic) = model.target, !topic.isEmpty { return (id, topic) }
+        return nil
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            if model.isLinked {
-                Text("Started a linked thread; you can't move this message.")
-                    .font(.caption)
-                    .foregroundStyle(ZooslackTheme.textMuted(scheme))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(ZooslackTheme.mentionHighlight(scheme))
-            }
-
-            if model.newReplies > 0 {
-                HStack {
-                    Image(systemName: "bubble.left.and.text.bubble.right")
-                    Text("\(model.newReplies) threads with new replies")
-                        .font(.caption.weight(.medium))
-                    Spacer()
-                }
-                .foregroundStyle(ZooslackTheme.accent(scheme))
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(ZooslackTheme.secondaryBackground(scheme))
-            }
-
-            if let err = model.errorMessage {
-                ContentUnavailableView(
-                    "Unable to load messages",
-                    systemImage: "exclamationmark.triangle",
-                    description: Text(err)
+            if channelId != nil {
+                TabPicker(
+                    title: "Part", choices: [("Messages", .messages), ("Threads", .threads), ("Files", .files)],
+                    selection: $part
                 )
-            } else {
-                TimelineList(controller: model.list, content: content)
-                    .overlay {
-                        if model.isEmpty {
-                            Text("No messages yet.").foregroundStyle(ZooslackTheme.textMuted(scheme))
-                        }
-                    }
-                    .overlay(alignment: .bottom) {
-                        if !model.isAtEnd {
-                            jumpToLatest
-                        }
-                    }
+            } else if thread != nil {
+                TabPicker(title: "Part", choices: [("Messages", .messages), ("Files", .files)], selection: $part)
+            } else if case .newThread = model.target {
+                NewThreadName(automatic: model.newThreadName ?? "") { [weak model] in model?.composer.setThreadName($0) }
             }
-
-            if !model.typingNames.isEmpty {
-                Text("\(model.typingNames.joined(separator: ", ")) typing…")
-                    .font(.caption)
-                    .foregroundStyle(ZooslackTheme.textMuted(scheme))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 4)
+            switch (part, channelId) {
+            case (.threads, let channel?):
+                ThreadsView(core: app.core, accountId: accountId, scope: .channel(channel))
+            case (.files, _):
+                ConversationFilesView(accountId: accountId, target: model.target)
+                    .environment(\.openConversation, goFromFiles)
+            default:
+                messages
             }
-
-            Divider()
-            QuickReplyBarPlaceholder(accountId: destination.accountId, target: model.target)
         }
         .background(ZooslackTheme.contentBackground(scheme))
         .navigationTitle(headerTitle)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItemGroup(placement: .primaryAction) { buttons } }
         .quickLookPreview($openedFile)
         .sheet(isPresented: Binding(
             get: { openedImage != nil },
             set: { if !$0 { openedImage = nil } }
         )) {
             if let image = openedImage {
-                ImageSheet(accountId: destination.accountId, image: image)
+                ImageSheet(accountId: accountId, image: image)
             }
+        }
+        .sheet(item: $sheet) {
+            MessageSheetView(sheet: $0, model: model, open: openConversation, current: $sheet)
+        }
+        .sheet(item: $dialog, content: dialogContent)
+        .alert("Rename thread", isPresented: $isRenaming) {
+            TextField("New name of the thread", text: $newName)
+            Button("Cancel", role: .cancel) {}
+            Button("Rename", action: rename)
+        }
+        .onAppear { model.opened(destination) }
+    }
+
+    @ViewBuilder
+    private var messages: some View {
+        if model.isLinked {
+            Text("Started a linked thread; you can't move this message.")
+                .font(.caption)
+                .foregroundStyle(ZooslackTheme.textMuted(scheme))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(ZooslackTheme.mentionHighlight(scheme))
+                .accessibilityIdentifier("linked_thread")
+        }
+
+        // old threads stay high up in the channel, so nobody would see that something is new
+        if model.newReplies > 0 {
+            Button { part = .threads } label: {
+                Label(
+                    model.newReplies == 1 ? "1 thread with new replies" : "\(model.newReplies) threads with new replies",
+                    systemImage: "bubble.left.and.text.bubble.right"
+                )
+                .font(.caption.weight(.medium))
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .padding(.horizontal, 12)
+                .contentShape(Rectangle())
+            }
+            .foregroundStyle(ZooslackTheme.accent(scheme))
+            .background(ZooslackTheme.secondaryBackground(scheme))
+            .accessibilityIdentifier("new_replies")
+        }
+
+        if let err = model.errorMessage {
+            ContentUnavailableView(
+                "Unable to load messages",
+                systemImage: "exclamationmark.triangle",
+                description: Text(err)
+            )
+        } else {
+            TimelineList(controller: model.list, content: content) { [$sheet] in $sheet.wrappedValue = .actions($0) }
+                .overlay {
+                    if model.isEmpty {
+                        Text("No messages yet.").foregroundStyle(ZooslackTheme.textMuted(scheme))
+                    }
+                }
+                .overlay(alignment: .bottom) {
+                    if !model.isAtEnd {
+                        jumpToLatest
+                    }
+                }
+                .overlay(alignment: .bottom) { CompletionList(model: model.composer) }
+        }
+
+        if !model.typingNames.isEmpty {
+            Text("\(model.typingNames.joined(separator: ", ")) typing…")
+                .font(.caption)
+                .foregroundStyle(ZooslackTheme.textMuted(scheme))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 4)
+        }
+
+        Divider()
+        ComposerView(model: model.composer)
+    }
+
+    @ViewBuilder
+    private var buttons: some View {
+        if model.title?.isDirect == true, let provider = model.callProvider {
+            Button { model.composer.startCall() } label: { Image(systemName: "video") }
+                .accessibilityLabel("Start a \(callProviderName(provider: provider)) call")
+        }
+        Menu {
+            if let thread {
+                ThreadMenu(core: app.core, accountId: accountId, channelId: thread.channelId, topic: thread.topic) { name in
+                    newName = name
+                    isRenaming = true
+                } summarize: {
+                    dialog = .summary(thread.channelId, thread.topic)
+                }
+                Divider()
+            }
+            if let channelId {
+                Button { dialog = .channel(channelId) } label: { Label("Channel details", systemImage: "info.circle") }
+            }
+            if let person = model.title?.person {
+                Button { sheet = .person(person) } label: { Label("Profile", systemImage: "person.crop.circle") }
+            }
+            Button { dialog = .search } label: { Label("Search here", systemImage: "magnifyingglass") }
+            Button { dialog = .day } label: { Label("Jump to a day…", systemImage: "calendar") }
+            Button { model.jump(to: nil) } label: { Label("Jump to the first message", systemImage: "arrow.up.to.line") }
+            Button { perform { try await app.core.markRead(accountId: accountId, target: model.target) } } label: {
+                Label("Mark as read", systemImage: "checkmark")
+            }
+            CopyLinkButton(accountId: accountId, target: model.target)
+        } label: {
+            Image(systemName: "ellipsis.circle")
+        }
+        .accessibilityLabel(thread == nil ? "Options" : "Thread options")
+        .accessibilityIdentifier("conversation_menu")
+        .disabled({ if case .newThread = model.target { true } else { false } }())
+    }
+
+    @ViewBuilder
+    private func dialogContent(_ dialog: Dialog) -> some View {
+        switch dialog {
+        case .channel(let id): ChannelDetailsSheet(accountId: accountId, channelId: id, open: openConversation)
+        case .summary(let channel, let topic):
+            MessageDetailsSheet(
+                accountId: accountId, messageId: 0, kind: .summary(channelId: channel, topic: topic), open: openConversation
+            )
+        case .search:
+            NavigationStack {
+                SearchView(accountId: accountId, scope: model.target)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { self.dialog = nil } } }
+            }
+            .environment(\.openConversation) {
+                self.dialog = nil
+                go($0)
+            }
+        case .day: ChooseDaySheet { model.jump(to: $0) }
+        }
+    }
+
+    /// Stays here if that is where it leads.
+    private func go(_ to: ConversationDestination) {
+        if to.target == model.target, let id = to.nearMessageId {
+            part = .messages
+            model.goTo(id)
+        } else {
+            openConversation(to)
+        }
+    }
+
+    private func goFromFiles(_ to: ConversationDestination) { go(to) }
+
+    private func rename() {
+        guard let thread else { return }
+        let name = newName
+        perform {
+            try await app.core.renameThread(
+                accountId: accountId, channelId: thread.channelId, topic: thread.topic, newName: name
+            )
         }
     }
 
@@ -189,6 +417,7 @@ struct TimelineScreen: View {
     }
 
     private var headerTitle: String {
+        if case .newThread = model.target { return "New thread" }
         guard let title = model.title else { return "Conversation" }
         if let topic = title.topic, !topic.isEmpty {
             return topic
@@ -198,11 +427,11 @@ struct TimelineScreen: View {
 
     /// Must not own the model, see `TimelineList`.
     private var content: (FfiRow) -> AnyView {
-        { [weak model, app, destination, openConversation, $openedImage, $openedFile] row in
+        { [weak model, app, accountId, openConversation, $openedImage, $openedFile, $sheet] row in
             AnyView(
                 TimelineRow(
-                    model: model, destination: destination, row: row, openConversation: openConversation,
-                    openedImage: $openedImage, openedFile: $openedFile
+                    model: model, accountId: accountId, row: row, openConversation: openConversation,
+                    openedImage: $openedImage, openedFile: $openedFile, sheet: $sheet
                 )
                 .environmentObject(app)
             )
@@ -210,16 +439,45 @@ struct TimelineScreen: View {
     }
 }
 
+private struct ChooseDaySheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let pick: (Int64) -> Void
+    @State private var day = Date()
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                DatePicker("Day", selection: $day, in: ...Date(), displayedComponents: .date)
+                    .datePickerStyle(.graphical)
+                    .padding(.horizontal)
+            }
+            .navigationTitle("Jump to a day")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Go") {
+                        dismiss()
+                        pick(Int64(Calendar.current.startOfDay(for: day).timeIntervalSince1970))
+                    }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
 private struct TimelineRow: View {
     @EnvironmentObject private var app: AppModel
     @Environment(\.colorScheme) private var scheme
     weak var model: TimelineModel?
-    let destination: ConversationDestination
+    let accountId: Int64
     let row: FfiRow
     let openConversation: (ConversationDestination) -> Void
     @Binding var openedImage: ContentImage?
     /// Sound or video that was downloaded for the player of the system.
     @Binding var openedFile: URL?
+    @Binding var sheet: MessageSheet?
 
     var body: some View {
         switch row {
@@ -290,62 +548,34 @@ private struct TimelineRow: View {
 
         case .message(let msg):
             MessageRowView(
-                accountId: destination.accountId,
+                accountId: accountId,
                 message: msg,
-                isLinked: msg.id == destination.nearMessageId,
+                isLinked: msg.id == model?.linked,
                 onOpenLink: { handleLink($0) },
                 onOpenImage: { openedImage = $0 },
                 onOpenThread: {
                     if let target = model?.threadTarget(msg.id) {
-                        openConversation(ConversationDestination(
-                            accountId: destination.accountId,
-                            target: target
-                        ))
+                        openConversation(ConversationDestination(accountId: accountId, target: target))
                     }
-                }
+                },
+                onSheet: { sheet = $0 }
             )
 
         case .outbox(let out):
-            OutboxRowView(accountId: destination.accountId, outbox: out)
+            OutboxRowView(accountId: accountId, outbox: out, onEdit: { model?.composer.restore($0) })
         }
     }
 
     private func handleLink(_ url: String) {
-        Task {
-            guard let opening = try? await app.core.openLink(accountId: destination.accountId, url: url) else {
-                return
-            }
-            switch opening {
-            case .timeline(let target, let near):
-                openConversation(ConversationDestination(
-                    accountId: destination.accountId,
-                    target: target,
-                    nearMessageId: near
-                ))
-            case .browser(let external):
-                if let extURL = URL(string: external) {
-                    await UIApplication.shared.open(extURL)
-                }
-            case .file(let path):
-                openedFile = URL(fileURLWithPath: path)
-            }
+        if url.hasPrefix(personLink) {
+            sheet = UInt64(url.dropFirst(personLink.count)).map { .person($0) }
+            return
         }
+        openLink(url, core: app.core, accountId: accountId, conversation: openConversation) { openedFile = $0 }
     }
 }
 
-private struct OpenConversationKey: EnvironmentKey {
-    static let defaultValue: (ConversationDestination) -> Void = { _ in }
-}
-
-extension EnvironmentValues {
-    /// Pushes a conversation on the stack that this screen is in.
-    var openConversation: (ConversationDestination) -> Void {
-        get { self[OpenConversationKey.self] }
-        set { self[OpenConversationKey.self] = newValue }
-    }
-}
-
-private struct ImageSheet: View {
+struct ImageSheet: View {
     @Environment(\.dismiss) private var dismiss
     let accountId: Int64
     let image: ContentImage
@@ -378,6 +608,7 @@ struct MessageRowView: View {
     let onOpenLink: (String) -> Void
     let onOpenImage: (ContentImage) -> Void
     let onOpenThread: () -> Void
+    var onSheet: (MessageSheet) -> Void = { _ in }
 
     @State private var revealMuted = false
     @ScaledMetric private var lineHeight: CGFloat = 22
@@ -392,9 +623,13 @@ struct MessageRowView: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             if message.showHeader && !isHidden {
-                ZooslackAsyncImage(accountId: accountId, url: message.avatarUrl, placeholder: "person.fill")
-                    .frame(width: avatarSize, height: avatarSize)
-                    .clipShape(RoundedRectangle(cornerRadius: ZooslackTheme.cornerRadius))
+                Button { onSheet(.person(message.senderId)) } label: {
+                    ZooslackAsyncImage(accountId: accountId, url: message.avatarUrl, placeholder: "person.fill")
+                        .frame(width: avatarSize, height: avatarSize)
+                        .clipShape(RoundedRectangle(cornerRadius: ZooslackTheme.cornerRadius))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Profile of \(message.senderName)")
             } else {
                 Color.clear.frame(width: avatarSize, height: 1)
             }
@@ -410,12 +645,7 @@ struct MessageRowView: View {
                                 .font(.caption)
                         }
                         if message.senderIsBot {
-                            Text("BOT")
-                                .font(.caption2.weight(.bold))
-                                .padding(.horizontal, 4)
-                                .padding(.vertical, 1)
-                                .background(ZooslackTheme.secondaryBackground(scheme))
-                                .clipShape(RoundedRectangle(cornerRadius: 3))
+                            BotBadge()
                         }
                         Text(localClockText(seconds: message.timestamp))
                             .font(.caption2)
@@ -478,8 +708,11 @@ struct MessageRowView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, message.showHeader ? (compact ? 4 : 6) : 2)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(highlight)
         .contentShape(Rectangle())
+        // for others a long press, see `TimelineListController`
+        .accessibilityAction(named: "Actions") { onSheet(.actions(message)) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("message-\(message.id)")
     }
@@ -505,7 +738,15 @@ struct EmojiView: View {
     let emoji: String?
     let imageUrl: String?
     let name: String
-    @ScaledMetric private var size: CGFloat = 16
+    @ScaledMetric private var size: CGFloat
+
+    init(accountId: Int64, emoji: String?, imageUrl: String?, name: String, base: CGFloat = 16) {
+        self.accountId = accountId
+        self.emoji = emoji
+        self.imageUrl = imageUrl
+        self.name = name
+        _size = ScaledMetric(wrappedValue: base)
+    }
 
     var body: some View {
         if let emoji {
@@ -533,8 +774,8 @@ struct ReactionsBarView: View {
             HStack(spacing: 6) {
                 ForEach(Array(reactions.enumerated()), id: \.offset) { _, rx in
                     Button {
-                        Task {
-                            try? await app.core.toggleReaction(
+                        perform {
+                            try await app.core.toggleReaction(
                                 accountId: accountId,
                                 messageId: messageId,
                                 reaction: rx
@@ -640,6 +881,8 @@ struct OutboxRowView: View {
 
     let accountId: Int64
     let outbox: OutboxRow
+    /// Takes the text of a message that was discarded.
+    let onEdit: (String) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -663,9 +906,7 @@ struct OutboxRowView: View {
                                 try? app.core.sendInChannel(accountId: accountId, localId: outbox.localId)
                             }
                         }
-                        Button("Discard", role: .destructive) {
-                            _ = try? app.core.discardMessage(accountId: accountId, localId: outbox.localId)
-                        }
+                        discardButtons
                     }
                     .font(.caption.weight(.semibold))
                 }
@@ -676,9 +917,7 @@ struct OutboxRowView: View {
                         Button("Send again") {
                             try? app.core.resendMessage(accountId: accountId, localId: outbox.localId)
                         }
-                        Button("Discard", role: .destructive) {
-                            _ = try? app.core.discardMessage(accountId: accountId, localId: outbox.localId)
-                        }
+                        discardButtons
                     }
                     .font(.caption.weight(.semibold))
                 }
@@ -687,40 +926,17 @@ struct OutboxRowView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
     }
-}
 
-/// Simple composer bar replaced by full P7.5 ComposerView next.
-struct QuickReplyBarPlaceholder: View {
-    @EnvironmentObject private var app: AppModel
-    @Environment(\.colorScheme) private var scheme
-
-    let accountId: Int64
-    let target: TimelineTarget
-    @State private var text = ""
-
-    var body: some View {
-        HStack(spacing: 8) {
-            TextField("Message…", text: $text, axis: .vertical)
-                .lineLimit(1...4)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
-                .background(ZooslackTheme.secondaryBackground(scheme))
-                .clipShape(RoundedRectangle(cornerRadius: 16))
-            Button {
-                let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !body.isEmpty else { return }
-                if (try? app.core.sendMessage(accountId: accountId, target: target, text: body)) != nil {
-                    text = ""
-                }
-            } label: {
-                Image(systemName: "arrow.up.circle.fill")
-                    .font(.title2)
-                    .foregroundStyle(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .gray : ZooslackTheme.accent(scheme))
-            }
-            .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+    @ViewBuilder
+    private var discardButtons: some View {
+        Button("Edit") {
+            if let text = discard() { onEdit(text) }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        Button("Discard", role: .destructive) { _ = discard() }
+    }
+
+    private func discard() -> String? {
+        try? app.core.discardMessage(accountId: accountId, localId: outbox.localId)
     }
 }
 
