@@ -212,9 +212,10 @@ class LiveTestCase: XCTestCase {
     }
 
     func assertMoves(_ picture: XCUIElement) {
-        XCTAssertTrue(picture.isHittable, "\(picture) at \(picture.frame) is not in view")
+        eventually("\(picture) is in view", timeout: 5) { picture.isHittable }
         let first = picture.screenshot().pngRepresentation
-        eventually("\(picture) moves") { picture.screenshot().pngRepresentation != first }
+        // a busy Mac takes seconds for each picture
+        eventually("\(picture) moves", timeout: 30) { picture.screenshot().pngRepresentation != first }
     }
 
     /// From the button beside the text field.

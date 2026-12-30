@@ -59,6 +59,14 @@ final class ActionTests: LiveTestCase {
         tomorrow.tap()
         XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 10))
         shot("reminder")
+        // those of earlier runs would push this one out of view
+        let all = try XCTUnwrap(call("bob", "GET", "reminders")["reminders"] as? [[String: Any]])
+        for old in all {
+            let text = old["content"] as? String ?? ""
+            // what this test and `testListsFollowAnotherClient` write
+            guard text.range(of: "(later|star) [0-9A-F]{8}", options: .regularExpression) != nil, !text.contains(news) else { continue }
+            try call("bob", "DELETE", "reminders/\(XCTUnwrap(old["reminder_id"] as? Int))")
+        }
         app.alerts.buttons.firstMatch.tap()
 
         act("Forward…", on: news)
