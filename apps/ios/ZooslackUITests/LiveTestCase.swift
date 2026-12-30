@@ -100,7 +100,7 @@ class LiveTestCase: XCTestCase {
     /// Asks the server itself, as `alice` or `bob`.
     @discardableResult
     func call(_ user: String, _ method: String, _ path: String, _ fields: [String: String] = [:], body: Data? = nil,
-              type: String? = nil) throws -> [String: Any] {
+              type: String? = nil, mayFail: Bool = false) throws -> [String: Any] {
         if Self.logins[user] == nil, path != "fetch_api_key" {
             let email = "\(user)@zooslack.test"
             let login = try call(user, "POST", "fetch_api_key", ["username": email, "password": "zooslack-dev-password"])
@@ -116,7 +116,8 @@ class LiveTestCase: XCTestCase {
         var request = URLRequest(url: url.url!)
         request.httpMethod = method
         if method != "GET" { request.httpBody = body ?? Data(query.utf8) }
-        if let type { request.setValue(type, forHTTPHeaderField: "Content-Type") }
+        // only a POST has it by itself
+        request.setValue(type ?? "application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         if let login = Self.logins[user] {
             request.setValue("Basic \(login)", forHTTPHeaderField: "Authorization")
         }
@@ -128,7 +129,7 @@ class LiveTestCase: XCTestCase {
         }.resume()
         wait(for: [done], timeout: 15)
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: result.get()) as? [String: Any])
-        XCTAssertEqual(json["result"] as? String, "success", "\(json)")
+        if !mayFail { XCTAssertEqual(json["result"] as? String, "success", "\(json)") }
         return json
     }
 
@@ -192,5 +193,49 @@ class LiveTestCase: XCTestCase {
         let keyboard = app.keyboards.firstMatch
         XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
         XCTAssertLessThanOrEqual(element.frame.maxY, keyboard.frame.minY + 1)
+    }
+
+    /// A moving picture of the desktop tests. A new emoji if the path is that of one.
+    @discardableResult
+    func upload(_ name: String, as user: String, to path: String) throws -> [String: Any] {
+        let file = URL(fileURLWithPath: #filePath)
+            .appendingPathComponent("../../../desktop/tests/fixtures/party.gif").standardized
+        var body = Data("--part\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(name)\"\r\n".utf8)
+        body += Data("Content-Type: image/gif\r\n\r\n".utf8)
+        body += try Data(contentsOf: file) + Data("\r\n--part--\r\n".utf8)
+        return try call(user, "POST", path, body: body, type: "multipart/form-data; boundary=part")
+    }
+
+    /// As Bob. Returns its path on the server.
+    func uploadFile(_ name: String) throws -> String {
+        try XCTUnwrap(upload(name, as: "bob", to: "user_uploads")["url"] as? String)
+    }
+
+    func assertMoves(_ picture: XCUIElement) {
+        let first = picture.screenshot().pngRepresentation
+        eventually("\(picture) moves") { picture.screenshot().pngRepresentation != first }
+    }
+
+    /// From the button beside the text field.
+    func fromAddMenu(_ item: String) {
+        app.buttons["composer_add"].tap()
+        let button = app.buttons[item]
+        XCTAssertTrue(button.waitForExistence(timeout: 5), "no \(item)")
+        button.tap()
+    }
+
+    func openOutgoing(_ part: String) {
+        goHome()
+        app.staticTexts["Drafts & Sent"].firstMatch.tap()
+        let tab = app.buttons[part].firstMatch
+        XCTAssertTrue(tab.waitForExistence(timeout: 10))
+        tab.tap()
+    }
+
+    func moreMenu(_ item: String) {
+        app.buttons["More"].firstMatch.tap()
+        let button = app.buttons[item]
+        XCTAssertTrue(button.waitForExistence(timeout: 5), "no \(item)")
+        button.tap()
     }
 }

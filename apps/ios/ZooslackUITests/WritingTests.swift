@@ -3,21 +3,6 @@ import XCTest
 
 /// What the composer sends besides text, and what is written but not sent yet.
 final class WritingTests: LiveTestCase {
-    private func fromAddMenu(_ item: String) {
-        app.buttons["composer_add"].tap()
-        let button = app.buttons[item]
-        XCTAssertTrue(button.waitForExistence(timeout: 5), "no \(item)")
-        button.tap()
-    }
-
-    private func openOutgoing(_ part: String) {
-        goHome()
-        app.staticTexts["Drafts & Sent"].firstMatch.tap()
-        let tab = app.buttons[part].firstMatch
-        XCTAssertTrue(tab.waitForExistence(timeout: 10))
-        tab.tap()
-    }
-
     func testPollFormatAndEmoji() throws {
         openAtEnd("general")
         clearField()
@@ -148,7 +133,7 @@ final class WritingTests: LiveTestCase {
 
     /// The dev server has no key for a GIF provider, so this test plays GIPHY.
     func testGif() throws {
-        let gif = try upload("party.gif")
+        let gif = try uploadFile("party.gif")
         let picture = ["url": "https://zulip.localhost:8443\(gif)"]
         let answer = try JSONSerialization.data(withJSONObject: [
             "data": [["title": "Party parrot", "images": ["fixed_height": picture, "downsized_medium": picture]]],
@@ -188,22 +173,6 @@ final class WritingTests: LiveTestCase {
 
     private static let gifUrl = "ZOOSLACK_DEV_GIF_URL"
     private var provider: GifProvider?
-
-    private func assertMoves(_ picture: XCUIElement) {
-        let first = picture.screenshot().pngRepresentation
-        eventually("the GIF moves") { picture.screenshot().pngRepresentation != first }
-    }
-
-    /// As Bob, a picture of the desktop tests. Returns its path on the server.
-    private func upload(_ name: String) throws -> String {
-        let file = URL(fileURLWithPath: #filePath)
-            .appendingPathComponent("../../../desktop/tests/fixtures/\(name)").standardized
-        var body = Data("--part\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(name)\"\r\n".utf8)
-        body += Data("Content-Type: image/gif\r\n\r\n".utf8)
-        body += try Data(contentsOf: file) + Data("\r\n--part--\r\n".utf8)
-        let answer = try call("bob", "POST", "user_uploads", body: body, type: "multipart/form-data; boundary=part")
-        return try XCTUnwrap(answer["url"] as? String)
-    }
 
     override func tearDown() {
         if let provider {

@@ -10,8 +10,8 @@ final class AccessibilityTests: LiveTestCase {
             problems.append("\(issue.compactDescription): \(element?.elementType.rawValue ?? 0) '\(element?.label ?? "")' \(element?.frame ?? .zero)")
             return true
         }
-        // the rest has false alarms, such as links in texts and icons beside their label
-        for problem in problems { print("DBG \(screen): \(problem)") }
+        // Only for reading: it calls texts clipped that are whole in the screenshot, and links in texts too small.
+        for problem in problems { print("AUDIT \(screen): \(problem)") }
         XCTAssertFalse(problems.contains { $0.hasPrefix("Label not human-readable") || $0.hasPrefix("Element has no description") }, screen)
     }
 

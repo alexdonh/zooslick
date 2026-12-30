@@ -2,13 +2,6 @@ import XCTest
 
 /// Channels, people and settings.
 final class ScreenTests: LiveTestCase {
-    private func moreMenu(_ item: String) {
-        app.buttons["More"].firstMatch.tap()
-        let button = app.buttons[item]
-        XCTAssertTrue(button.waitForExistence(timeout: 5), "no \(item)")
-        button.tap()
-    }
-
     private func subscriptions() throws -> [[String: Any]] {
         try XCTUnwrap(call("bob", "GET", "users/me/subscriptions")["subscriptions"] as? [[String: Any]])
     }
