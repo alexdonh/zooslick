@@ -9955,6 +9955,7 @@ dependencies = [
  "tracing-subscriber",
  "unicode-segmentation",
  "url",
+ "wiremock",
  "zoolip-api",
 ]
 
@@ -9974,6 +9975,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "tray-icon",
+ "wiremock",
  "zoolip-core",
 ]
 

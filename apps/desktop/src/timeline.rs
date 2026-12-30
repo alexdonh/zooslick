@@ -5,7 +5,7 @@ use std::{collections::HashSet, rc::Rc, sync::Arc};
 use async_channel::Receiver;
 use gpui_kit::{
     component::{
-        ActiveTheme, Icon, Sizable, WindowExt,
+        ActiveTheme, Disableable, Icon, Sizable, WindowExt,
         button::{Button, ButtonRounded, ButtonVariant, ButtonVariants},
         h_flex,
         input::{InputEvent, TextareaState},
@@ -31,7 +31,7 @@ use crate::{
     content::ContentEvent,
     content::poll::PollInput,
     core,
-    dialog::Open,
+    dialog::{Open, follow},
     emoji_picker::{EmojiPicker, PickerEvent, watch_emoji},
     icons::IconName,
     key,
@@ -124,9 +124,11 @@ pub struct TimelineView {
     /// Shown in place of the messages.
     pub(crate) threads: Option<(Entity<ThreadsView>, Subscription)>,
     lightbox: Option<(Entity<Lightbox>, Subscription)>,
+    is_calling: bool,
     focus: FocusHandle,
     _tasks: [Task<()>; 2],
     _emoji: Task<()>,
+    _changes: Task<()>,
     _activation: Subscription,
     _settings: Subscription,
 }
@@ -163,6 +165,7 @@ impl TimelineView {
             this.timeline = Some(timeline);
             this.load_quick(cx);
             this._emoji = watch_emoji(account, cx, Self::load_quick);
+            this._changes = follow(account, |_, cx| cx.notify(), cx);
             this
         }))
     }
@@ -236,9 +239,11 @@ impl TimelineView {
             new_replies: 0,
             threads: None,
             lightbox: None,
+            is_calling: false,
             focus: cx.focus_handle(),
             _tasks: [rows, names],
             _emoji: Task::ready(()),
+            _changes: Task::ready(()),
             // messages in view become read when the person is back
             _activation: cx.observe_window_activation(window, |_, _, cx| cx.notify()),
             _settings: cx.observe_global::<Settings>(|this: &mut Self, cx| {
@@ -318,6 +323,30 @@ impl TimelineView {
     fn close_popups(&mut self) {
         self.menu = None;
         self.picker = None;
+    }
+
+    fn start_dm_call(&mut self, room_name: String, cx: &mut Context<Self>) {
+        if self.is_calling {
+            return;
+        }
+        self.is_calling = true;
+        let (core, account) = (core(cx), self.account);
+        cx.spawn(async move |this, cx| {
+            let result = core.create_call(account, room_name).await;
+            let _ = this.update(cx, |this, cx| {
+                this.is_calling = false;
+                match result {
+                    Ok(call) => {
+                        cx.emit(TimelineEvent::Write(call.markdown));
+                        cx.open_url(&call.url);
+                    }
+                    Err(e) => Accounts::notify(&e, cx),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
     }
 
     /// The first message in view, and how far it is above the top edge; `None` at the end, where
@@ -922,9 +951,14 @@ impl TimelineView {
             false => IconName::Hash,
         });
         let person = title.as_ref().and_then(|title| title.person);
+        let is_dm = matches!(self.target, TimelineTarget::Dm { .. });
+        let call = is_dm
+            .then(|| core(cx).call_provider(self.account).ok().flatten())
+            .flatten();
         // what someone says in their status has the place of a topic
         let title = title.map(|title| (title.name, title.topic.or(title.status)));
         let (name, topic) = title.unwrap_or_default();
+        let room_name = name.clone();
         let label = match &topic {
             Some(topic) => format!("{name}, {topic}"),
             None => name.clone(),
@@ -956,6 +990,21 @@ impl TimelineView {
                     .text_color(theme.muted_foreground)
                     .children(topic),
             )
+            .children(call.map(|provider| {
+                let tip = format!("Start a {} call", provider.name());
+                let room = room_name.clone();
+                Button::new("dm-start-call")
+                    .ghost()
+                    .small()
+                    .icon(IconName::Video)
+                    .accessibility_label("Start a call")
+                    .tooltip(tip)
+                    .loading(self.is_calling)
+                    .disabled(self.is_calling)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.start_dm_call(room.clone(), cx);
+                    }))
+            }))
             .children(person.map(|id| {
                 Button::new("show-profile")
                     .ghost()

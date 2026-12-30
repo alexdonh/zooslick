@@ -139,6 +139,8 @@ pub struct Composer {
     drag_start: Option<(Pixels, Pixels)>,
     /// The server does not have the message yet that it sends later.
     is_scheduling: bool,
+    /// Creating a video call link on the server.
+    is_calling: bool,
     /// Ends the current step to undo.
     pause: Task<()>,
     _updates: Task<()>,
@@ -191,6 +193,7 @@ impl Composer {
                 area_height: Rc::new(Cell::new(MIN_HEIGHT)),
                 drag_start: None,
                 is_scheduling: false,
+                is_calling: false,
                 pause: Task::ready(()),
                 _settings: cx.observe_global::<Settings>(|this: &mut Self, cx| {
                     let enter_sends = cx.global::<Settings>().enter_sends;
@@ -498,6 +501,46 @@ impl Composer {
             Ok(false) => {}
             Err(e) => Accounts::notify(&e, cx),
         }
+    }
+
+    fn start_call(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_calling {
+            return;
+        }
+        let room_name = self
+            .state
+            .as_ref()
+            .and_then(|s| core(cx).title(self.account, &s.target).ok())
+            .map(|t| match t.topic {
+                Some(topic) => format!("{} > {topic}", t.name),
+                None => t.name,
+            })
+            .unwrap_or_default();
+        self.is_calling = true;
+        let (core, account) = (core(cx), self.account);
+        cx.spawn_in(window, async move |this, cx| {
+            let result = core.create_call(account, room_name).await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.is_calling = false;
+                match result {
+                    Ok(call) => {
+                        let (text, cursor) = this.cursor(cx);
+                        let needs_nl =
+                            !text[..cursor].is_empty() && !text[..cursor].ends_with('\n');
+                        let insert = match needs_nl {
+                            true => format!("\n{}\n", call.markdown),
+                            false => format!("{}\n", call.markdown),
+                        };
+                        this.insert(&insert, window, cx);
+                        cx.open_url(&call.url);
+                    }
+                    Err(e) => Accounts::notify(&e, cx),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
     }
 
     fn begin_resize(&mut self, y: Pixels) {
@@ -981,6 +1024,18 @@ impl Composer {
         });
         let can_send = state.is_some_and(|s| s.blocked.is_none()) && !self.is_scheduling;
         let can_write = state.is_some_and(|s| s.can_write);
+        let call = state.and_then(|s| s.call_provider).map(|provider| {
+            let tip = format!("Start a {} call", provider.name());
+            Button::new("start-call")
+                .ghost()
+                .small()
+                .icon(IconName::Video)
+                .accessibility_label("Start a call")
+                .tooltip(tip)
+                .loading(self.is_calling)
+                .disabled(!can_write || self.is_calling)
+                .on_click(cx.listener(|this, _, window, cx| this.start_call(window, cx)))
+        });
         let is_preview = self.preview.is_some();
         let preview_label = if is_preview {
             "Edit message"
@@ -1028,6 +1083,7 @@ impl Composer {
                     .disabled(!can_write)
                     .on_click(cx.listener(|this, _, window, cx| this.open_todo(window, cx))),
             )
+            .children(call)
             .child(preview_btn)
             .child(div().flex_1())
             .child(self.schedule_button(can_send, cx))

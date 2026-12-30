@@ -31,6 +31,7 @@ gpui_kit::assets::icon_assets!(
         ChartBar,
         ListTodo,
         ImagePlay,
+        Video,
         SendHorizontal,
         MessageSquareText,
         Clock,
