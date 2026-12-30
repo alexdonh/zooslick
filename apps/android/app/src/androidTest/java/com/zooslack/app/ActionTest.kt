@@ -2,6 +2,7 @@ package com.zooslack.app
 
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -10,6 +11,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -87,8 +89,15 @@ class ActionTest : LiveTest() {
         waitFor(news)
         shot("later")
         compose.onNode(hasText("Reminders")).performClick()
-        waitFor(news)
+        waitFor("Delete")
+        // those of earlier runs are above it
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(news, substring = true))
         shot("reminders")
+        val reminders = call("bob", "GET", "reminders").getJSONArray("reminders")
+        (0 until reminders.length()).map { reminders.getJSONObject(it) }
+            .filter { news in it.getString("content") }
+            .forEach { call("bob", "DELETE", "reminders/${it.getLong("reminder_id")}") }
+        eventually("reminder gone") { !exists(hasText(news, substring = true)) }
         back()
 
         compose.onNode(hasTestTag("tab_activity")).performClick()
