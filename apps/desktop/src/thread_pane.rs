@@ -138,6 +138,7 @@ impl ThreadPane {
             }
             // it is this one
             TimelineEvent::OpenThread(_) | TimelineEvent::Tab => {}
+            TimelineEvent::FocusComposer => self.focus(window, cx),
             TimelineEvent::OpenMessage(id) => cx.emit(ThreadEvent::OpenMessage(*id)),
             TimelineEvent::OpenMyFiles => cx.emit(ThreadEvent::OpenMyFiles),
             // only its header, which a pane does not have

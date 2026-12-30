@@ -94,11 +94,13 @@ impl TimelineView {
             false => clock(row, is_active, cx).into_any_element(),
         };
         let is_plain = !is_hidden && editing.is_none();
+        let has_keyboard_focus = is_active && self.focus_handle(cx).is_focused(window);
         h_flex()
             .id(("message", id))
             .test_support()
             .role(Role::ListItem)
             .aria_label(label(row, is_hidden))
+            .aria_selected(is_active)
             .on_hover(cx.listener(move |this, hovered, _, cx| {
                 if *hovered {
                     this.active = Some(id);
@@ -114,6 +116,9 @@ impl TimelineView {
             .px_5()
             .py(density.space(row.show_header))
             .when_some(highlight, |div, color| div.bg(color))
+            .when(has_keyboard_focus, |div| {
+                div.border_y_1().border_color(theme.ring)
+            })
             .when(row.mentions_us, |div| {
                 let bar = gpui_kit::div().absolute().left_0().top_0().bottom_0();
                 div.child(bar.w(px(3.)).bg(theme::mention_bar()))
@@ -297,7 +302,7 @@ impl TimelineView {
         );
     }
 
-    fn row_of(&self, id: u64) -> Option<&MessageRow> {
+    pub(crate) fn row_of(&self, id: u64) -> Option<&MessageRow> {
         match self.rows.get(self.index(id)?) {
             Some(Row::Message(row)) => Some(row),
             _ => None,
@@ -847,11 +852,20 @@ fn label(row: &MessageRow, is_hidden: bool) -> String {
     let mut label = match is_hidden {
         true => format!("{}: {text}", local_clock(row.timestamp)),
         false => format!(
-            "{}, {}: {text}",
+            "{}{}, {}: {text}",
             row.sender_name,
+            if row.sender_is_bot { ", bot" } else { "" },
             local_clock(row.timestamp)
         ),
     };
+    if !is_hidden && !row.reactions.is_empty() {
+        let list: Vec<_> = row
+            .reactions
+            .iter()
+            .map(|r| format!("{} {}", r.name, r.user_ids.len()))
+            .collect();
+        label += &format!(", reactions: {}", list.join(", "));
+    }
     if row.edited {
         label += ", edited";
     }

@@ -504,6 +504,11 @@ impl AccountView {
             }
             TimelineEvent::Open(target, start) => self.open(target.clone(), *start, window, cx),
             TimelineEvent::OpenThread(target) => self.open_thread(target.clone(), window, cx),
+            TimelineEvent::FocusComposer => {
+                if let Some(parts) = &self.parts {
+                    parts.composer.focus_handle(cx).focus(window, cx);
+                }
+            }
             TimelineEvent::Tab => cx.notify(),
             TimelineEvent::OpenMessage(id) => self.open_message(*id, window, cx),
             TimelineEvent::OpenMyFiles => self.open_my_files(window, cx),

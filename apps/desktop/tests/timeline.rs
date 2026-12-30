@@ -210,6 +210,73 @@ fn stays_in_place(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn scrolls_ten_thousand_mixed_messages(cx: &mut TestAppContext) {
+    let rows: Vec<Row> = (1..=10_000u64)
+        .flat_map(|id| {
+            let mut out = vec![];
+            if id % 200 == 1 {
+                out.push(Row::DateSeparator {
+                    timestamp: DAY + id as i64 * 60,
+                });
+            }
+            let mut msg = message(id);
+            if id.is_multiple_of(10) {
+                msg.content.push(Block::CodeBlock {
+                    language: Some("rust".into()),
+                    spans: vec![zoolip_core::content::CodeSpan {
+                        text: format!("fn row_{id}() -> u64 {{ {id} }}\n"),
+                        style: zoolip_core::content::CodeStyle::Plain,
+                        mark: None,
+                    }],
+                });
+            }
+            out.push(Row::Message(msg));
+            out
+        })
+        .collect();
+    let Setup { window, .. } = open_with(cx, TimelineStart::Newest, rows);
+
+    // Virtual list draws only the visible window out of 10,000+ rows.
+    let drawn = act(cx, window, |window, _| {
+        window
+            .elements()
+            .iter()
+            .filter(|e| e.role() == Some(Role::ListItem))
+            .count()
+    });
+    assert!(
+        (5..40).contains(&drawn),
+        "expected virtualized rows, got {drawn}"
+    );
+
+    // Scroll up repeatedly with wheel steps and measure frame times.
+    let mut times = vec![];
+    for _ in 0..40 {
+        let start = std::time::Instant::now();
+        act(cx, window, |window, cx| {
+            let delta = ScrollDelta::Pixels(point(px(0.), px(300.)));
+            window.scroll("timeline", delta, cx);
+        });
+        times.push(start.elapsed());
+    }
+    times.sort();
+    let median = times[times.len() / 2];
+    let p95 = times[times.len() * 95 / 100];
+    // Jump-to-latest button must appear when scrolled away from the bottom.
+    assert!(is_there(cx, window, "newest"));
+    // Click Jump to latest and confirm it brings the bottom message back.
+    act(cx, window, |window, cx| window.click("newest", cx));
+    settle(cx, window);
+    assert!(top(cx, window, 10_000).is_some());
+    eprintln!(
+        "10k scroll median: {:.2}ms, p95: {:.2}ms, max: {:.2}ms",
+        median.as_secs_f64() * 1000.0,
+        p95.as_secs_f64() * 1000.0,
+        times.last().unwrap().as_secs_f64() * 1000.0
+    );
+}
+
+#[gpui_kit::test]
 fn opens_where_it_should(cx: &mut TestAppContext) {
     let mut rows = messages(0..80);
     rows.insert(30, Row::UnreadMarker);

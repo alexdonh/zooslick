@@ -46,7 +46,12 @@ use crate::{
     threads_view::ThreadsView,
 };
 
-actions!(timeline, [Previous, Next, PageUp, PageDown, Newest]);
+actions!(
+    timeline,
+    [
+        Previous, Next, PageUp, PageDown, Newest, Reply, React, ToggleSave
+    ]
+);
 
 const CONTEXT: &str = "Timeline";
 const QUICK_REACTIONS: u32 = 3;
@@ -62,6 +67,10 @@ pub(crate) fn init(cx: &mut App) {
         key("pageup", PageUp, Some(CONTEXT), cx),
         key("pagedown", PageDown, Some(CONTEXT), cx),
         key("end", Newest, Some(CONTEXT), cx),
+        key("r", Reply, Some(CONTEXT), cx),
+        key("e", React, Some(CONTEXT), cx),
+        key("+", React, Some(CONTEXT), cx),
+        key("s", ToggleSave, Some(CONTEXT), cx),
     ];
     cx.bind_keys(keys);
 }
@@ -75,6 +84,8 @@ pub enum TimelineEvent {
     Open(TimelineTarget, TimelineStart),
     /// To read or start the thread of a message.
     OpenThread(TimelineTarget),
+    /// Move keyboard focus to the composer.
+    FocusComposer,
     /// The threads or files tab takes the place of the messages, or the other way round.
     Tab,
     /// Open a message by id.
@@ -535,6 +546,48 @@ impl TimelineView {
         });
         self.has_moved = true;
         cx.notify();
+    }
+
+    fn active_or_last(&mut self) -> Option<u64> {
+        if let Some(id) = self.active.filter(|id| self.index(*id).is_some()) {
+            return Some(id);
+        }
+        let last = self.rows.iter().rev().find_map(|row| match row {
+            Row::Message(row) => Some(row.id),
+            _ => None,
+        });
+        if let Some(id) = last {
+            self.active = Some(id);
+        }
+        last
+    }
+
+    fn reply_active(&mut self, cx: &mut Context<Self>) {
+        if let Some(id) = self.active_or_last()
+            && self.thread(id).is_some()
+        {
+            self.open_thread(id, cx);
+        } else {
+            cx.emit(TimelineEvent::FocusComposer);
+        }
+    }
+
+    fn react_active(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(id) = self.active_or_last() {
+            if let Some(index) = self.index(id) {
+                self.list.scroll_to_reveal_item(index);
+            }
+            self.show_picker(id, window, cx);
+        }
+    }
+
+    fn toggle_save_active(&mut self, cx: &mut Context<Self>) {
+        if let Some(id) = self.active_or_last()
+            && let Some(row) = self.row_of(id)
+        {
+            let starred = !row.starred;
+            self.star(id, starred, cx);
+        }
     }
 
     /// Tells the core which messages the person sees.
@@ -1186,11 +1239,21 @@ impl Render for TimelineView {
         }
         let is_at_end =
             self.is_at_end() && !matches!(self.rows.last(), Some(Row::LoadNewer { .. }));
-        let newest = Button::new("newest")
-            .small()
-            .icon(IconName::ArrowDown)
-            .label("Jump to latest")
-            .on_click(cx.listener(|this, _, _, cx| this.go_to_newest(cx)));
+        let theme = cx.theme();
+        let newest = div()
+            .rounded(px(6.))
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.background)
+            .shadow_md()
+            .child(
+                Button::new("newest")
+                    .ghost()
+                    .small()
+                    .icon(IconName::ArrowDown)
+                    .label("Jump to latest")
+                    .on_click(cx.listener(|this, _, _, cx| this.go_to_newest(cx))),
+            );
         let content = if self.rows.is_empty() {
             v_flex()
                 .size_full()
@@ -1216,6 +1279,9 @@ impl Render for TimelineView {
             .on_action(cx.listener(|this, _: &PageUp, _, cx| this.page(false, cx)))
             .on_action(cx.listener(|this, _: &PageDown, _, cx| this.page(true, cx)))
             .on_action(cx.listener(|this, _: &Newest, _, cx| this.go_to_newest(cx)))
+            .on_action(cx.listener(|this, _: &Reply, _, cx| this.reply_active(cx)))
+            .on_action(cx.listener(|this, _: &React, window, cx| this.react_active(window, cx)))
+            .on_action(cx.listener(|this, _: &ToggleSave, _, cx| this.toggle_save_active(cx)))
             .size_full()
             .children(self.lightbox.as_ref().map(|(lightbox, _)| lightbox.clone()))
             .when(!self.is_pane, |view| {
