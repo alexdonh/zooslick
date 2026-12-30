@@ -38,6 +38,10 @@ impl Groups {
         groups.filter(|group| !group.is_system_group && !group.deactivated)
     }
 
+    pub fn get(&self, id: u64) -> Option<&UserGroup> {
+        self.0.get(&id)
+    }
+
     /// Also of the groups in it.
     pub fn members(&self, id: u64) -> BTreeSet<u64> {
         let (mut open, mut seen, mut members) = (vec![id], HashSet::new(), BTreeSet::new());

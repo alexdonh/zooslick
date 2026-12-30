@@ -173,6 +173,7 @@ pub struct MessageRow {
     pub id: u64,
     pub sender_id: u64,
     pub sender_name: String,
+    pub sender_is_bot: bool,
     pub avatar_url: String,
     /// Next to the name.
     pub sender_status: Option<StatusEmoji>,
@@ -1687,6 +1688,11 @@ impl TimelineState {
                     id,
                     sender_id: message.sender_id,
                     sender_name: name,
+                    sender_is_bot: store
+                        .users
+                        .by_id
+                        .get(&message.sender_id)
+                        .is_some_and(|user| user.is_bot),
                     avatar_url: avatar,
                     sender_status: status_emoji(store, &self.realm, message.sender_id),
                     timestamp: message.timestamp,

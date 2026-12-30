@@ -5,10 +5,12 @@ use std::collections::{HashMap, HashSet};
 use jiff::Timestamp;
 use url::Url;
 use zoolip_api::{
-    Emoji, ExternalAccount, ProfileField, ProfileFieldType, ReactionType, Role, User,
+    Emoji, ExternalAccount, Invitation, InviteRequest, MultiuseInviteRequest, ProfileField,
+    ProfileFieldType, ReactionType, Role, User,
 };
 
 pub use crate::store::Availability;
+pub use zoolip_api::Role as InviteRole;
 
 use super::{TimelineTarget, fold, message::emoji_code, person, timeline::emoji_look};
 use crate::{
@@ -72,8 +74,36 @@ pub struct GroupRow {
     pub id: u64,
     pub name: String,
     pub description: String,
+    /// Direct members (can be removed individually).
+    pub direct_members: Vec<u64>,
     /// Also those of the groups in it.
     pub members: Vec<u64>,
+    pub is_member: bool,
+    pub is_direct_member: bool,
+    pub can_manage: bool,
+    pub can_join: bool,
+    pub can_leave: bool,
+    pub can_add_members: bool,
+    pub can_remove_members: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InviteCapabilities {
+    pub can_invite_by_email: bool,
+    pub can_create_invite_link: bool,
+    pub roles: Vec<Role>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InviteRow {
+    pub id: u64,
+    pub is_multiuse: bool,
+    pub email: Option<String>,
+    pub link_url: Option<String>,
+    pub invited_by: String,
+    pub invited_at: i64,
+    pub expires_at: Option<i64>,
+    pub role: String,
 }
 
 pub(crate) fn status_emoji(store: &Store, realm: &Url, user_id: u64) -> Option<StatusEmoji> {
@@ -104,19 +134,22 @@ fn row(store: &Store, realm: &Url, user: &User) -> PersonRow {
     }
 }
 
-fn role(store: &Store, user: &User) -> String {
-    if user.is_bot {
-        let owner = user.bot_owner_id.and_then(|id| store.users.by_id.get(&id));
-        return owner.map_or("Bot".into(), |owner| format!("Bot of {}", owner.full_name));
-    }
-    match user.role {
+fn role_name(role: Role) -> &'static str {
+    match role {
         Role::Owner => "Owner",
         Role::Administrator => "Administrator",
         Role::Moderator => "Moderator",
         Role::Guest => "Guest",
         Role::Member | Role::Unknown => "Member",
     }
-    .into()
+}
+
+fn role(store: &Store, user: &User) -> String {
+    if user.is_bot {
+        let owner = user.bot_owner_id.and_then(|id| store.users.by_id.get(&id));
+        return owner.map_or("Bot".into(), |owner| format!("Bot of {}", owner.full_name));
+    }
+    role_name(user.role).into()
 }
 
 fn last_seen(store: &Store, user: &User) -> Option<String> {
@@ -256,12 +289,55 @@ fn profile(store: &Store, realm: &Url, user: &User, now: Timestamp) -> Profile {
 }
 
 fn group_row(store: &Store, group: &zoolip_api::UserGroup) -> GroupRow {
+    let members: Vec<u64> = store.groups.members(group.id).into_iter().collect();
+    let is_direct_member = group.members.contains(&store.user_id);
+    let is_member = members.contains(&store.user_id);
     GroupRow {
         id: group.id,
         name: group.name.clone(),
         description: group.description.clone(),
-        members: store.groups.members(group.id).into_iter().collect(),
+        direct_members: group.members.clone(),
+        members,
+        is_member,
+        is_direct_member,
+        can_manage: store.can_manage_group(group),
+        can_join: store.can_join_group(group),
+        can_leave: store.can_leave_group(group),
+        can_add_members: store.can_add_group_members(group),
+        can_remove_members: store.can_remove_group_members(group),
     }
+}
+
+fn invite_row(store: &Store, invite: Invitation) -> InviteRow {
+    InviteRow {
+        id: invite.id,
+        is_multiuse: invite.is_multiuse,
+        email: invite.email,
+        link_url: invite.link_url,
+        invited_by: super::name_of(store, invite.invited_by_user_id),
+        invited_at: invite.invited,
+        expires_at: invite.expiry_date,
+        role: role_name(invite.invited_as).into(),
+    }
+}
+
+fn check_group_name(store: &Store, except: Option<u64>, name: &str) -> Result<String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(Error::NoGroupName);
+    }
+    if name.chars().count() > 100 {
+        return Err(Error::TooLong(100));
+    }
+    let lower = name.to_lowercase();
+    let taken = store
+        .groups
+        .named()
+        .any(|g| Some(g.id) != except && g.name.to_lowercase() == lower);
+    if taken {
+        return Err(Error::GroupNameTaken);
+    }
+    Ok(name.to_owned())
 }
 
 /// Texts with names of emoji that people often want.
@@ -412,6 +488,222 @@ impl Core {
             Ok(())
         })
         .await
+    }
+
+    pub fn can_create_group(&self, account_id: i64) -> Result<bool> {
+        self.read_live(account_id, |live| {
+            let store = live.store.as_ref().ok_or(Error::NotConnected)?;
+            Ok(store.can_create_group())
+        })?
+    }
+
+    pub fn check_group_name(&self, account_id: i64, except: Option<u64>, name: &str) -> Result<()> {
+        self.read_live(account_id, |live| {
+            let store = live.store.as_ref().ok_or(Error::NotConnected)?;
+            check_group_name(store, except, name).map(|_| ())
+        })?
+    }
+
+    pub async fn create_group(
+        &self,
+        account_id: i64,
+        name: &str,
+        description: &str,
+        members: Vec<u64>,
+    ) -> Result<u64> {
+        let (name, members) = self.read_live(account_id, |live| {
+            let store = live.store.as_ref().ok_or(Error::NotConnected)?;
+            let name = check_group_name(store, None, name)?;
+            let members = if members.is_empty() {
+                vec![store.user_id]
+            } else {
+                members
+            };
+            Ok::<_, Error>((name, members))
+        })??;
+        let description = description.trim().to_owned();
+        let client = self.client(account_id)?;
+        self.run(async move { Ok(client.create_group(&name, &description, &members).await?) })
+            .await
+    }
+
+    pub async fn edit_group(
+        &self,
+        account_id: i64,
+        group_id: u64,
+        name: &str,
+        description: &str,
+    ) -> Result<()> {
+        let (name, description) = self.read_live(account_id, |live| {
+            let store = live.store.as_ref().ok_or(Error::NotConnected)?;
+            let group = store.groups.get(group_id).ok_or(Error::NoSuchGroup)?;
+            let name = check_group_name(store, Some(group_id), name)?;
+            let description = description.trim().to_owned();
+            let new_name = (name != group.name).then_some(name);
+            let new_desc = (description != group.description).then_some(description);
+            Ok::<_, Error>((new_name, new_desc))
+        })??;
+        if name.is_none() && description.is_none() {
+            return Ok(());
+        }
+        let client = self.client(account_id)?;
+        self.run(async move {
+            client
+                .update_group(group_id, name.as_deref(), description.as_deref())
+                .await?;
+            Ok(())
+        })
+        .await
+    }
+
+    pub async fn join_group(&self, account_id: i64, group_id: u64) -> Result<()> {
+        let me = self.session.user_id(account_id)?;
+        self.add_group_members(account_id, group_id, vec![me]).await
+    }
+
+    pub async fn leave_group(&self, account_id: i64, group_id: u64) -> Result<()> {
+        let me = self.session.user_id(account_id)?;
+        self.remove_group_members(account_id, group_id, vec![me])
+            .await
+    }
+
+    pub async fn add_group_members(
+        &self,
+        account_id: i64,
+        group_id: u64,
+        user_ids: Vec<u64>,
+    ) -> Result<()> {
+        if user_ids.is_empty() {
+            return Ok(());
+        }
+        let client = self.client(account_id)?;
+        self.run(async move {
+            client
+                .update_group_members(group_id, &user_ids, &[])
+                .await?;
+            Ok(())
+        })
+        .await
+    }
+
+    pub async fn remove_group_members(
+        &self,
+        account_id: i64,
+        group_id: u64,
+        user_ids: Vec<u64>,
+    ) -> Result<()> {
+        if user_ids.is_empty() {
+            return Ok(());
+        }
+        let client = self.client(account_id)?;
+        self.run(async move {
+            client
+                .update_group_members(group_id, &[], &user_ids)
+                .await?;
+            Ok(())
+        })
+        .await
+    }
+
+    pub async fn deactivate_group(&self, account_id: i64, group_id: u64) -> Result<()> {
+        let client = self.client(account_id)?;
+        self.run(async move {
+            client.deactivate_group(group_id).await?;
+            Ok(())
+        })
+        .await
+    }
+
+    pub fn invite_capabilities(&self, account_id: i64) -> Result<InviteCapabilities> {
+        self.read_live(account_id, |live| {
+            let store = live.store.as_ref().ok_or(Error::NotConnected)?;
+            Ok(InviteCapabilities {
+                can_invite_by_email: store.can_invite_by_email(),
+                can_create_invite_link: store.can_create_invite_link(),
+                roles: store.invitable_roles(),
+            })
+        })?
+    }
+
+    pub async fn invites(&self, account_id: i64) -> Result<Vec<InviteRow>> {
+        let client = self.client(account_id)?;
+        let list = self.run(async move { Ok(client.invites().await?) }).await?;
+        self.read_live(account_id, |live| {
+            let store = live.store.as_ref().ok_or(Error::NotConnected)?;
+            let mut rows: Vec<_> = list.into_iter().map(|inv| invite_row(store, inv)).collect();
+            rows.sort_by_key(|row| std::cmp::Reverse(row.invited_at));
+            Ok(rows)
+        })?
+    }
+
+    pub async fn invite_by_email(
+        &self,
+        account_id: i64,
+        emails: &str,
+        role: Role,
+        expires_in_minutes: Option<Option<u64>>,
+    ) -> Result<()> {
+        let emails = emails.trim().to_owned();
+        if emails.is_empty() {
+            return Err(Error::NoInviteEmail);
+        }
+        let client = self.client(account_id)?;
+        self.run(async move {
+            client
+                .invite_by_email(&InviteRequest {
+                    invitee_emails: emails,
+                    stream_ids: vec![],
+                    invite_as: role,
+                    invite_expires_in_minutes: expires_in_minutes,
+                    include_realm_default_subscriptions: true,
+                })
+                .await?;
+            Ok(())
+        })
+        .await
+    }
+
+    pub async fn create_invite_link(
+        &self,
+        account_id: i64,
+        role: Role,
+        expires_in_minutes: Option<Option<u64>>,
+    ) -> Result<String> {
+        let client = self.client(account_id)?;
+        self.run(async move {
+            Ok(client
+                .create_invite_link(&MultiuseInviteRequest {
+                    stream_ids: vec![],
+                    invite_as: role,
+                    invite_expires_in_minutes: expires_in_minutes,
+                    include_realm_default_subscriptions: true,
+                })
+                .await?)
+        })
+        .await
+    }
+
+    pub async fn revoke_invite(&self, account_id: i64, id: u64, is_multiuse: bool) -> Result<()> {
+        let client = self.client(account_id)?;
+        self.run(async move {
+            match is_multiuse {
+                true => client.revoke_invite_link(id).await?,
+                false => client.revoke_invite(id).await?,
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    /// URL for organization settings, bots and billing in the Zulip web app.
+    pub fn organization_settings_url(&self, account_id: i64) -> Result<String> {
+        self.read_live(account_id, |live| {
+            let url = live
+                .realm()
+                .join("/#organization/organization-profile")
+                .map_err(|_| Error::InvalidAddress)?;
+            Ok(url.into())
+        })?
     }
 }
 

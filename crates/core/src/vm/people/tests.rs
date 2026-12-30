@@ -174,3 +174,133 @@ fn live_status_and_presence() {
     });
     block_on(phone.set_invisible(bob, false)).unwrap();
 }
+
+#[test]
+fn group_name_validation_and_org_settings_url() {
+    let core = core_with(Default::default());
+    let mut s = snapshot();
+    let mut g = s.realm_user_groups[0].clone();
+    g.id = 500;
+    g.name = "Designers".into();
+    g.is_system_group = false;
+    g.deactivated = false;
+    s.realm_user_groups.push(g);
+    core.pretend(1, s);
+
+    assert!(matches!(
+        core.check_group_name(1, None, "   "),
+        Err(Error::NoGroupName)
+    ));
+    assert!(matches!(
+        core.check_group_name(1, None, "designers"),
+        Err(Error::GroupNameTaken)
+    ));
+    assert!(core.check_group_name(1, Some(500), "Designers").is_ok());
+    assert!(core.check_group_name(1, None, "Engineers").is_ok());
+    assert_eq!(
+        core.organization_settings_url(1).unwrap(),
+        "https://127.0.0.1:1/#organization/organization-profile"
+    );
+}
+
+#[test]
+fn live_groups_sync_and_sender_messages() {
+    if std::env::var("ZULIP_LIVE").as_deref() != Ok("1") {
+        return;
+    }
+    let alice_core = core_with(Default::default());
+    let bob_core = core_with(Default::default());
+    let alice = live_account(&alice_core, "alice");
+    let bob = live_account(&bob_core, "bob");
+    alice_core.connect(alice).unwrap();
+    bob_core.connect(bob).unwrap();
+
+    for _ in 0..500 {
+        if alice_core.me(alice).is_ok() && bob_core.me(bob).is_ok() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let alice_id = alice_core.me(alice).unwrap().id;
+    let bob_id = bob_core.me(bob).unwrap().id;
+
+    let unique = format!(
+        "p620-core-{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis()
+    );
+    let group_id =
+        block_on(alice_core.create_group(alice, &unique, "first", vec![alice_id])).unwrap();
+
+    let wait_bob_group = |what: &str, pred: &dyn Fn(Option<&GroupRow>) -> bool| {
+        for _ in 0..500 {
+            let groups = bob_core.find_groups(bob, "").unwrap_or_default();
+            let found = groups.iter().find(|g| g.id == group_id);
+            if pred(found) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        panic!("{what}");
+    };
+
+    wait_bob_group("group visible to bob", &|g| {
+        g.is_some_and(|g| g.name == unique && g.description == "first")
+    });
+
+    let renamed = format!("{unique}-renamed");
+    block_on(alice_core.edit_group(alice, group_id, &renamed, "second")).unwrap();
+    wait_bob_group("edit synced", &|g| {
+        g.is_some_and(|g| g.name == renamed && g.description == "second")
+    });
+
+    block_on(alice_core.add_group_members(alice, group_id, vec![bob_id])).unwrap();
+    wait_bob_group("bob added", &|g| {
+        g.is_some_and(|g| g.is_member && g.members.contains(&bob_id))
+    });
+
+    // Bob leaves the group on his own if allowed, or Alice removes him.
+    let group = bob_core
+        .find_groups(bob, "")
+        .unwrap()
+        .into_iter()
+        .find(|g| g.id == group_id)
+        .unwrap();
+    if group.can_leave {
+        block_on(bob_core.leave_group(bob, group_id)).unwrap();
+    } else {
+        block_on(alice_core.remove_group_members(alice, group_id, vec![bob_id])).unwrap();
+    }
+    wait_bob_group("bob left", &|g| g.is_some_and(|g| !g.is_member));
+
+    block_on(alice_core.deactivate_group(alice, group_id)).unwrap();
+    wait_bob_group("group deactivated", &|g| g.is_none());
+
+    // Verify MessageScope::Sender returns messages authored by Bob.
+    let list = alice_core
+        .message_list(alice, crate::vm::MessageScope::Sender(bob_id))
+        .unwrap();
+    let updates = list.updates();
+    let mut rows = vec![];
+    for _ in 0..200 {
+        while let Ok(diffs) = updates.try_recv() {
+            crate::vm::apply(&mut rows, diffs);
+        }
+        if rows
+            .iter()
+            .any(|r| matches!(r, crate::vm::MessageListRow::Message(_)))
+        {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(
+        rows.iter().any(|r| matches!(
+            r,
+            crate::vm::MessageListRow::Message(m) if m.message.sender_name == "Bob"
+        )),
+        "expected Bob's messages in MessageScope::Sender(bob_id)"
+    );
+}

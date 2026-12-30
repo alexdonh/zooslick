@@ -155,7 +155,10 @@ impl App {
     fn add_group(&mut self, id: u64, name: &str, may_mention: u64) {
         let event = serde_json::json!({"id": 1, "type": "user_group", "op": "add", "group": {
             "id": id, "name": name, "description": "", "members": [], "is_system_group": false,
-            "direct_subgroup_ids": [], "can_mention_group": may_mention}});
+            "direct_subgroup_ids": [], "can_mention_group": may_mention,
+            "can_add_members_group": may_mention, "can_join_group": may_mention,
+            "can_leave_group": may_mention, "can_manage_group": may_mention,
+            "can_remove_members_group": may_mention}});
         let event = zoolip_api::Event::from_json(event).unwrap();
         self.store.apply(event.data).unwrap();
     }

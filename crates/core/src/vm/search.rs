@@ -53,6 +53,7 @@ pub struct SearchHit {
     /// The name of the thread with the found words marked; empty if it is in none.
     pub thread: Vec<Block>,
     pub sender_name: String,
+    pub sender_is_bot: bool,
     pub avatar_url: String,
     /// The person muted them.
     pub sender_muted: bool,
@@ -426,6 +427,11 @@ pub(super) fn hit_with(
         place,
         thread,
         sender_name,
+        sender_is_bot: store
+            .users
+            .by_id
+            .get(&message.sender_id)
+            .is_some_and(|user| user.is_bot),
         avatar_url,
         sender_muted: store.users.muted.contains(&message.sender_id),
         timestamp: message.timestamp,

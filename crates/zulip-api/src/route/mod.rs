@@ -3,6 +3,8 @@ mod channels;
 mod drafts;
 mod emoji;
 mod events;
+mod groups;
+mod invites;
 mod messages;
 mod register;
 mod scheduled;
@@ -13,6 +15,7 @@ mod uploads;
 mod users;
 
 pub use channels::*;
+pub use invites::*;
 pub use messages::*;
 pub use register::*;
 pub use server::*;

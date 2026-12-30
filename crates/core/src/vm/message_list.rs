@@ -43,6 +43,8 @@ pub enum MessageScope {
     Saved,
     /// Those that we wrote.
     Sent,
+    /// Messages sent by one specific person.
+    Sender(u64),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -130,6 +132,7 @@ fn belongs(scope: MessageScope, self_id: u64, message: &Message) -> bool {
         // the store knows
         MessageScope::Saved => true,
         MessageScope::Sent => message.sender_id == self_id,
+        MessageScope::Sender(user_id) => message.sender_id == user_id,
     }
 }
 
@@ -504,6 +507,7 @@ async fn page(
         MessageScope::Reactions => narrow.term("sender", self_id).term("has", "reaction"),
         MessageScope::Saved => narrow.term("is", "starred"),
         MessageScope::Sent => narrow.term("sender", self_id),
+        MessageScope::Sender(user_id) => narrow.term("sender", user_id),
     };
     let mut answer = Answer {
         messages: vec![],

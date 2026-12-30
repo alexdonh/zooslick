@@ -40,7 +40,8 @@ pub(crate) use message::title;
 pub use message::{MoveOptions, MoveScope, Opening, ReportOption, Title};
 pub use message_list::{ListedMessage, MessageList, MessageListRow, MessageScope};
 pub use people::{
-    Availability, GroupRow, MAX_STATUS, PersonRow, Profile, ProfileRow, STATUS_CHOICES, StatusEmoji,
+    Availability, GroupRow, InviteCapabilities, InviteRole, InviteRow, MAX_STATUS, PersonRow,
+    Profile, ProfileRow, STATUS_CHOICES, StatusEmoji,
 };
 pub use planned::{
     ReminderRow, ScheduledRow, TimeChoice, local_timestamp, next_morning, time_choices,

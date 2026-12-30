@@ -26,12 +26,20 @@ pub enum Error {
     ReservedName,
     #[error("no such channel")]
     NoSuchChannel,
+    #[error("no such group")]
+    NoSuchGroup,
     #[error("no such person")]
     NoSuchPerson,
     #[error("a channel needs a name")]
     NoChannelName,
     #[error("another channel has this name")]
     ChannelNameTaken,
+    #[error("a group needs a name")]
+    NoGroupName,
+    #[error("another group has this name")]
+    GroupNameTaken,
+    #[error("enter at least one email address")]
+    NoInviteEmail,
     #[error("not a valid channel color")]
     InvalidColor,
     #[error("empty, or already in the poll")]
@@ -128,9 +136,13 @@ impl Error {
             Self::ReservedName => "Zulip uses this name for messages outside of threads.",
             Self::NoSuchPerson => "This person is not known here.",
             Self::NoSuchChannel => "This channel is not there any more.",
+            Self::NoSuchGroup => "This group is not there any more.",
             Self::NoChannelName => "A channel needs a name.",
             Self::PollOptionTaken => "The poll already has this option.",
             Self::ChannelNameTaken => "There is already a channel with this name.",
+            Self::NoGroupName => "A group needs a name.",
+            Self::GroupNameTaken => "There is already a group with this name.",
+            Self::NoInviteEmail => "Enter at least one email address.",
             Self::InvalidColor => "Choose a valid hex color such as #76ce90.",
             Self::TooLong(limit) => return format!("Use at most {limit} characters."),
             Self::NoSuchMessage => "This message is not there any more.",

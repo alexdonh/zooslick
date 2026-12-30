@@ -250,7 +250,12 @@ pub struct UserGroup {
     pub is_system_group: bool,
     #[serde(default)]
     pub deactivated: bool,
+    pub can_add_members_group: GroupSetting,
+    pub can_join_group: GroupSetting,
+    pub can_leave_group: GroupSetting,
+    pub can_manage_group: GroupSetting,
     pub can_mention_group: GroupSetting,
+    pub can_remove_members_group: GroupSetting,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -520,14 +525,18 @@ pub struct Realm {
     pub realm_move_messages_between_streams_limit_seconds: Option<u64>,
     pub realm_can_add_custom_emoji_group: GroupSetting,
     pub realm_can_add_subscribers_group: GroupSetting,
+    pub realm_can_create_groups: GroupSetting,
     pub realm_can_create_private_channel_group: GroupSetting,
     pub realm_can_create_public_channel_group: GroupSetting,
     pub realm_can_delete_any_message_group: GroupSetting,
     pub realm_can_delete_own_message_group: GroupSetting,
+    pub realm_can_invite_users_group: GroupSetting,
+    pub realm_can_manage_all_groups: GroupSetting,
     pub realm_can_mention_many_users_group: GroupSetting,
     pub realm_can_move_messages_between_channels_group: GroupSetting,
     pub realm_can_move_messages_between_topics_group: GroupSetting,
     pub realm_can_resolve_topics_group: GroupSetting,
+    pub realm_create_multiuse_invite_group: GroupSetting,
     pub realm_direct_message_initiator_group: GroupSetting,
     pub realm_direct_message_permission_group: GroupSetting,
 }

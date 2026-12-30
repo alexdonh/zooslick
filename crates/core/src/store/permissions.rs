@@ -3,7 +3,7 @@
 //! Rules: `zerver/lib/streams.py`, `zerver/actions/message_edit.py` and
 //! `zerver/actions/message_send.py` in zulip/zulip.
 
-use zoolip_api::{Channel, GroupSetting, RealmEmoji, Role, TopicsPolicy};
+use zoolip_api::{Channel, GroupSetting, RealmEmoji, Role, TopicsPolicy, UserGroup};
 
 use super::Store;
 
@@ -202,6 +202,81 @@ impl Store {
 
     pub fn can_remove_emoji(&self, emoji: &RealmEmoji) -> bool {
         self.is_admin() || emoji.author_id == Some(self.user_id)
+    }
+
+    pub fn can_invite_by_email(&self) -> bool {
+        self.role() != Role::Guest
+            && self.allowed(&self.realm.settings.realm_can_invite_users_group)
+    }
+
+    pub fn can_create_invite_link(&self) -> bool {
+        self.role() != Role::Guest
+            && self.allowed(&self.realm.settings.realm_create_multiuse_invite_group)
+    }
+
+    /// Roles this user may assign when inviting new people.
+    pub fn invitable_roles(&self) -> Vec<Role> {
+        match self.role() {
+            Role::Owner => vec![
+                Role::Member,
+                Role::Guest,
+                Role::Moderator,
+                Role::Administrator,
+                Role::Owner,
+            ],
+            Role::Administrator => vec![
+                Role::Member,
+                Role::Guest,
+                Role::Moderator,
+                Role::Administrator,
+            ],
+            Role::Moderator | Role::Member => vec![Role::Member, Role::Guest],
+            Role::Guest | Role::Unknown => vec![],
+        }
+    }
+
+    pub fn can_create_group(&self) -> bool {
+        self.role() != Role::Guest && self.allowed(&self.realm.settings.realm_can_create_groups)
+    }
+
+    pub fn can_manage_group(&self, group: &UserGroup) -> bool {
+        !group.is_system_group
+            && !group.deactivated
+            && self.role() != Role::Guest
+            && (self.allowed(&self.realm.settings.realm_can_manage_all_groups)
+                || self.allowed(&group.can_manage_group))
+    }
+
+    pub fn can_join_group(&self, group: &UserGroup) -> bool {
+        !group.is_system_group
+            && !group.deactivated
+            && self.role() != Role::Guest
+            && (self.can_manage_group(group)
+                || self.allowed(&group.can_join_group)
+                || self.allowed(&group.can_add_members_group))
+    }
+
+    pub fn can_leave_group(&self, group: &UserGroup) -> bool {
+        !group.is_system_group
+            && !group.deactivated
+            && self.role() != Role::Guest
+            && (self.can_manage_group(group)
+                || self.allowed(&group.can_leave_group)
+                || self.allowed(&group.can_remove_members_group))
+    }
+
+    pub fn can_add_group_members(&self, group: &UserGroup) -> bool {
+        !group.is_system_group
+            && !group.deactivated
+            && self.role() != Role::Guest
+            && (self.can_manage_group(group) || self.allowed(&group.can_add_members_group))
+    }
+
+    pub fn can_remove_group_members(&self, group: &UserGroup) -> bool {
+        !group.is_system_group
+            && !group.deactivated
+            && self.role() != Role::Guest
+            && (self.can_manage_group(group) || self.allowed(&group.can_remove_members_group))
     }
 
     pub fn is_admin(&self) -> bool {
@@ -561,5 +636,55 @@ mod tests {
         assert!(!s.can_edit(MEMBER, 0, 0));
         s.channels.by_id.get_mut(&GENERAL).unwrap().is_archived = true;
         assert!(!s.can_delete(Some(GENERAL), MEMBER, 0, 0));
+    }
+
+    #[test]
+    fn invites_and_groups() {
+        let nobody = GroupSetting::Group(NOBODY);
+        let member = GroupSetting::Group(100);
+
+        let mut guest = store(GUEST);
+        guest.realm.settings.realm_can_invite_users_group = GroupSetting::Group(15);
+        guest.realm.settings.realm_create_multiuse_invite_group = GroupSetting::Group(15);
+        guest.realm.settings.realm_can_create_groups = GroupSetting::Group(15);
+        assert!(!guest.can_invite_by_email());
+        assert!(!guest.can_create_invite_link());
+        assert!(!guest.can_create_group());
+        assert!(guest.invitable_roles().is_empty());
+
+        let mut s = store(MEMBER);
+        s.realm.settings.realm_can_invite_users_group = member.clone();
+        s.realm.settings.realm_create_multiuse_invite_group = nobody.clone();
+        s.realm.settings.realm_can_create_groups = member.clone();
+        s.realm.settings.realm_can_manage_all_groups = nobody.clone();
+        assert!(s.can_invite_by_email());
+        assert!(!s.can_create_invite_link());
+        assert!(s.can_create_group());
+        assert_eq!(s.invitable_roles(), vec![Role::Member, Role::Guest]);
+
+        let owner = store(OWNER);
+        assert!(owner.invitable_roles().contains(&Role::Owner));
+
+        let mut group = s.groups.get(100).unwrap().clone();
+        group.can_manage_group = nobody.clone();
+        group.can_join_group = member.clone();
+        group.can_leave_group = nobody.clone();
+        group.can_add_members_group = nobody.clone();
+        group.can_remove_members_group = nobody.clone();
+        assert!(!s.can_manage_group(&group));
+        assert!(s.can_join_group(&group));
+        assert!(!s.can_leave_group(&group));
+        assert!(!s.can_add_group_members(&group));
+        assert!(!s.can_remove_group_members(&group));
+
+        group.can_manage_group = member;
+        assert!(s.can_manage_group(&group));
+        assert!(s.can_leave_group(&group));
+        assert!(s.can_add_group_members(&group));
+        assert!(s.can_remove_group_members(&group));
+
+        group.deactivated = true;
+        assert!(!s.can_manage_group(&group));
+        assert!(!s.can_join_group(&group));
     }
 }
