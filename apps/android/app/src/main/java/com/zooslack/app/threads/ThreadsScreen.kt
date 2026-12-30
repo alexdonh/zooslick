@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import com.zooslack.app.AppModel
 import com.zooslack.app.ConversationDestination
 import com.zooslack.app.ZooslackTheme
+import com.zooslack.app.shared.BackButton
 import com.zooslack.app.shared.BadgePill
 import com.zooslack.app.shared.DiffLiveList
 import com.zooslack.app.shared.EmptyOrErrorState
@@ -66,8 +67,8 @@ fun ThreadsScreen(
     app: AppModel,
     accountId: Long,
     scope: ThreadScope,
-    showTopBar: Boolean = false,
     onOpenConversation: (ConversationDestination) -> Unit,
+    onBack: (() -> Unit)? = null,
 ) {
     val list = remember(app, accountId, scope) {
         DiffLiveList.threads(app.core, app.mainHandler, accountId, scope)
@@ -120,10 +121,10 @@ fun ThreadsScreen(
         }
     }
 
-    if (showTopBar) {
+    if (onBack != null) {
         Scaffold(
             containerColor = ZooslackTheme.colors.contentBackground,
-            topBar = { TopAppBar(title = { Text("Threads") }) },
+            topBar = { TopAppBar(title = { Text("Threads") }, navigationIcon = { BackButton(onBack) }) },
         ) { padding ->
             content(Modifier.padding(padding))
         }

@@ -37,6 +37,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -120,7 +124,13 @@ fun MessageActionsSheet(
                 ) {
                     quickEmoji.forEach { item ->
                         val e = item.kind as? CompletionKind.Emoji ?: return@forEach
-                        IconButton(onClick = { onDismiss(); perform(scope, app) { app.core.addReaction(accountId, row.id, e.name) } }) {
+                        IconButton(
+                            onClick = { onDismiss(); perform(scope, app) { app.core.addReaction(accountId, row.id, e.name) } },
+                            modifier = Modifier.clearAndSetSemantics {
+                                contentDescription = "React with ${e.name}"
+                                role = Role.Button
+                            },
+                        ) {
                             EmojiView(app, accountId, e.emoji, e.imageUrl, e.name, sizeSp = 22.sp)
                         }
                     }

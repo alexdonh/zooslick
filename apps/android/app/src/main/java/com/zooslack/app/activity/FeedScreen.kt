@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import com.zooslack.app.AppModel
 import com.zooslack.app.ConversationDestination
 import com.zooslack.app.ZooslackTheme
+import com.zooslack.app.shared.BackButton
 import com.zooslack.app.shared.BadgePill
 import com.zooslack.app.shared.DiffLiveList
 import com.zooslack.app.shared.EmptyOrErrorState
@@ -55,11 +56,12 @@ fun FeedScreen(
     app: AppModel,
     accountId: Long,
     onOpenConversation: (ConversationDestination) -> Unit,
+    onBack: () -> Unit,
 ) {
     var showRecent by remember { mutableStateOf(false) }
     Scaffold(
         containerColor = ZooslackTheme.colors.contentBackground,
-        topBar = { TopAppBar(title = { Text(if (showRecent) "Recent conversations" else "All messages") }) },
+        topBar = { TopAppBar(title = { Text(if (showRecent) "Recent conversations" else "All messages") }, navigationIcon = { BackButton(onBack) }) },
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
             TabRow(selectedTabIndex = if (showRecent) 1 else 0) {

@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import com.zooslack.app.AppModel
 import com.zooslack.app.ConversationDestination
 import com.zooslack.app.ZooslackTheme
+import com.zooslack.app.shared.BackButton
 import com.zooslack.app.shared.BadgePill
 import com.zooslack.app.shared.EmptyOrErrorState
 import com.zooslack.app.shared.OnServerChange
@@ -51,6 +52,7 @@ fun UnreadsScreen(
     app: AppModel,
     accountId: Long,
     onOpenConversation: (ConversationDestination) -> Unit,
+    onBack: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var overview by remember { mutableStateOf<UnreadOverview?>(null) }
@@ -74,6 +76,7 @@ fun UnreadsScreen(
         topBar = {
             TopAppBar(
                 title = { Text("Unreads") },
+                navigationIcon = { BackButton(onBack) },
                 actions = {
                     TextButton(enabled = (current?.total ?: 0u) > 0u, onClick = { confirmAll = true }) {
                         Text("Mark all read")

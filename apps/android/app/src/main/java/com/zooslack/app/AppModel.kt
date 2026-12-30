@@ -201,7 +201,11 @@ data class ConversationDestination(
     val nearMessageId: ULong? = null,
     val startsWriting: Boolean = false,
     val written: Written? = null,
+    val shared: Shared? = null,
 )
+
+/** What another app shared, copied into our cache while the grant to read it lasts. */
+data class Shared(val text: String, val paths: List<String>)
 
 data class NoticeMessage(val title: String, val detail: String = "")
 
@@ -238,6 +242,7 @@ class AppModel(
     var showAddAccount by mutableStateOf(false)
     var showContentGallery by mutableStateOf(false)
     var pendingNavigation by mutableStateOf<ConversationDestination?>(null)
+    var pendingShare by mutableStateOf<Shared?>(null)
     var pendingLoginError by mutableStateOf<String?>(null)
     var notice by mutableStateOf<NoticeMessage?>(null)
         private set

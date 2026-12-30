@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -49,13 +48,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -92,6 +91,7 @@ import com.zooslack.app.shared.perform
 import com.zooslack.app.shared.shortTime
 import com.zooslack.app.threads.NewThreadNameBar
 import com.zooslack.app.threads.ThreadMenuItems
+import com.zooslack.app.files.ConversationFiles
 import com.zooslack.app.threads.ThreadsScreen
 import com.zooslack.core.Block
 import com.zooslack.core.ContentImage
@@ -100,7 +100,6 @@ import com.zooslack.core.OutboxRow
 import com.zooslack.core.OutboxState
 import com.zooslack.core.ThreadRow
 import com.zooslack.core.ThreadScope
-import com.zooslack.core.TimelineStart
 import com.zooslack.core.TimelineTarget
 import com.zooslack.ffi.FfiMessageRow
 import com.zooslack.ffi.FfiReactionRow
@@ -115,7 +114,7 @@ private enum class TimelinePart { MESSAGES, THREADS, FILES }
 @Composable
 fun TimelineScreen(
     app: AppModel,
-    destination: ConversationDestination,
+    model: TimelineModel,
     showBack: Boolean = true,
     onBack: () -> Unit = {},
     onOpenConversation: (ConversationDestination) -> Unit = {},
@@ -125,27 +124,13 @@ fun TimelineScreen(
     onOpenProfile: (ULong) -> Unit = {},
     onOpenScopedSearch: (TimelineTarget) -> Unit = {},
     onOpenSummary: (ULong, String) -> Unit = { _, _ -> },
-    filesContent: @Composable (Long, TimelineTarget, (ConversationDestination) -> Unit) -> Unit = { _, _, _ ->
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("Files tab loads in P8.4.", color = ZooslackTheme.colors.textMuted)
-        }
-    },
 ) {
     val colors = ZooslackTheme.colors
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val accountId = destination.accountId
+    val accountId = model.accountId
 
-    val model = remember(app, destination) {
-        val start = destination.nearMessageId?.let { TimelineStart.Message(it) } ?: TimelineStart.FirstUnread
-        TimelineModel(app, accountId, destination.target, start)
-    }
-    DisposableEffect(model) {
-        model.opened(destination)
-        onDispose { model.stop() }
-    }
-
-    var part by remember { mutableStateOf(TimelinePart.MESSAGES) }
+    var part by rememberSaveable { mutableStateOf(TimelinePart.MESSAGES) }
     var showMenu by remember { mutableStateOf(false) }
     var showDayPicker by remember { mutableStateOf(false) }
     var isRenaming by remember { mutableStateOf(false) }
@@ -168,7 +153,7 @@ fun TimelineScreen(
         }
     }
 
-    val listState = rememberLazyListState()
+    val listState = model.listState
     val isAtBottom by remember {
         derivedStateOf { listState.firstVisibleItemIndex <= 1 }
     }
@@ -195,9 +180,10 @@ fun TimelineScreen(
             }
     }
 
-    LaunchedEffect(model.scrollToNewestToken) {
-        if (model.scrollToNewestToken > 0 && model.rows.isNotEmpty()) {
+    LaunchedEffect(model.wantsNewest) {
+        if (model.wantsNewest && model.rows.isNotEmpty()) {
             listState.animateScrollToItem(0)
+            model.wantsNewest = false
         }
     }
 
@@ -206,9 +192,18 @@ fun TimelineScreen(
         val rows = model.rows
         val idx = rows.indexOfFirst { it is FfiRow.Message && it.row.id == targetId }
         if (idx >= 0) {
-            listState.scrollToItem(rows.lastIndex - idx)
+            listState.scrollToItem(rows.lastIndex - idx, -listState.layoutInfo.viewportSize.height / 3)
             model.scrollToMessageId = null
         }
+    }
+
+    // once, when the conversation opens with something unread
+    LaunchedEffect(model.rows.isEmpty()) {
+        val rows = model.rows
+        if (rows.none { it is FfiRow.Message } || !model.startsAtUnread) return@LaunchedEffect
+        model.startsAtUnread = false
+        val idx = rows.indexOfFirst { it is FfiRow.UnreadMarker }
+        if (idx >= 0) listState.scrollToItem(rows.lastIndex - idx, -listState.layoutInfo.viewportSize.height * 3 / 4)
     }
 
     Scaffold(
@@ -331,7 +326,7 @@ fun TimelineScreen(
                     scope = ThreadScope.Channel(channelId),
                     onOpenConversation = onOpenConversation,
                 )
-                part == TimelinePart.FILES -> filesContent(accountId, model.target) { dest ->
+                part == TimelinePart.FILES -> ConversationFiles(app, accountId, model.target) { dest ->
                     if (dest.target == model.target && dest.nearMessageId != null) {
                         part = TimelinePart.MESSAGES
                         model.goTo(dest.nearMessageId)

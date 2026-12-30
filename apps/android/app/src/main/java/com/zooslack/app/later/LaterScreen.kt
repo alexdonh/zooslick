@@ -42,6 +42,7 @@ import com.zooslack.app.WrittenSource
 import com.zooslack.app.ZooslackTheme
 import com.zooslack.app.activity.MessagesListView
 import com.zooslack.app.content.MessageContentView
+import com.zooslack.app.shared.BackButton
 import com.zooslack.app.shared.ChooseTimeDialog
 import com.zooslack.app.shared.DiffLiveList
 import com.zooslack.app.shared.EmptyOrErrorState
@@ -132,11 +133,12 @@ fun OutgoingScreen(
     app: AppModel,
     accountId: Long,
     onOpenConversation: (ConversationDestination) -> Unit,
+    onBack: () -> Unit,
 ) {
     var tab by remember { mutableStateOf(0) }
     Scaffold(
         containerColor = ZooslackTheme.colors.contentBackground,
-        topBar = { TopAppBar(title = { Text("Drafts & sent") }) },
+        topBar = { TopAppBar(title = { Text("Drafts & sent") }, navigationIcon = { BackButton(onBack) }) },
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
             TabRow(selectedTabIndex = tab) {

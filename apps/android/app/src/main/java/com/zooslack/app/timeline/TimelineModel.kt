@@ -1,5 +1,6 @@
 package com.zooslack.app.timeline
 
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -48,9 +49,12 @@ class TimelineModel(
         private set
     var linkedMessageId by mutableStateOf<ULong?>((start as? TimelineStart.Message)?.v1)
         private set
-    var scrollToNewestToken by mutableStateOf(0)
-        private set
-    var scrollToMessageId by mutableStateOf<ULong?>(null)
+    var wantsNewest by mutableStateOf(false)
+    var scrollToMessageId by mutableStateOf<ULong?>((start as? TimelineStart.Message)?.v1)
+    var startsAtUnread = start is TimelineStart.FirstUnread
+
+    /** Lives here, so that coming back to a conversation shows the same messages. */
+    val listState = LazyListState()
 
     val composer = ComposerModel(app, accountId, initialTarget)
     private var handle: FfiTimeline? = null
@@ -66,6 +70,9 @@ class TimelineModel(
                     threadLevel = update.level
                     newReplies = update.newReplies
                     title = runCatching { app.core.title(accountId, update.target) }.getOrNull()
+                    // the list keeps the row it shows in place, so at the end it has to be told to follow
+                    val isAtEnd = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+                    if (isAtEnd && rows.lastOrNull() is FfiRow.Message) listState.requestScrollToItem(0)
                     rows = DiffApplier.applyTimeline(update.diffs, rows)
                     newThreadName = handle?.newThreadName()
                 }
@@ -90,6 +97,10 @@ class TimelineModel(
     fun opened(destination: ConversationDestination) {
         if (hasOpened) return
         hasOpened = true
+        destination.shared?.let { shared ->
+            if (shared.text.isNotBlank()) composer.restore(shared.text)
+            shared.paths.forEach(composer::attachFile)
+        }
         val written = destination.written ?: return
         composer.restore(written.text)
         composer.save()
@@ -110,7 +121,7 @@ class TimelineModel(
     fun goToNewest() {
         linkedMessageId = null
         handle?.goToNewest()
-        scrollToNewestToken += 1
+        wantsNewest = true
     }
 
     fun goTo(messageId: ULong) {
