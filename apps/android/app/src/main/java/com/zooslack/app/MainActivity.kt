@@ -20,6 +20,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (closesLoginPage()) return
         enableEdgeToEdge()
         if (savedInstanceState == null) handleIntent(intent)
         setContent {
@@ -31,6 +32,21 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleIntent(intent)
+    }
+
+    /**
+     * The browser opens us a second time on top of its login page. This hands the link to the first
+     * screen instead, which closes the page. `singleTask` would do so too, but also lose the page
+     * when someone fetches a code from another app and comes back by the icon.
+     */
+    private fun closesLoginPage(): Boolean {
+        if (isTaskRoot || intent?.data?.scheme != "zulip" || intent.hasExtra(PASSED_ON)) return false
+        finish()
+        startActivity(
+            Intent(intent).setClass(this, MainActivity::class.java).putExtra(PASSED_ON, true)
+                .setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        )
+        return true
     }
 
     private fun handleIntent(intent: Intent?) {
@@ -59,5 +75,9 @@ class MainActivity : ComponentActivity() {
                 report(appModel, e)
             }
         }
+    }
+
+    private companion object {
+        const val PASSED_ON = "com.zooslack.app.PASSED_ON"
     }
 }
