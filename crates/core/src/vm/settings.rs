@@ -42,6 +42,7 @@ pub struct EditableProfileField {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct MutedPerson {
     pub user_id: u64,
     pub name: String,
@@ -49,6 +50,7 @@ pub struct MutedPerson {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct NotificationSettings {
     // Desktop
     pub desktop_dm_mentions: bool,
@@ -74,6 +76,7 @@ pub struct NotificationSettings {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct PrivacySettings {
     pub send_read_receipts: bool,
     pub realm_read_receipts_enabled: bool,
@@ -86,6 +89,7 @@ pub struct PrivacySettings {
 
 /// Every boolean preference toggled via `PATCH /settings`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum ServerBoolSetting {
     TwentyFourHourTime,
     DesktopDmMentions,

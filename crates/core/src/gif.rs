@@ -10,6 +10,7 @@ use crate::{Core, Error, Result, store::Store};
 const LIMIT: &str = "15";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum GifProvider {
     Giphy,
     Tenor,
@@ -47,6 +48,7 @@ impl GifProvider {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct GifItem {
     /// Smaller animated GIF for the picker grid.
     pub preview_url: String,
@@ -56,6 +58,7 @@ pub struct GifItem {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct GifPage {
     pub items: Vec<GifItem>,
     /// Pass back to load the next page.

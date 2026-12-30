@@ -13,6 +13,7 @@ use crate::{Core, Error, Result, store::Store};
 const MAX_INDEX: u32 = 1000;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct Poll {
     /// Can be empty.
     pub question: String,
@@ -20,10 +21,11 @@ pub struct Poll {
     /// Only the author can change the question.
     pub is_ours: bool,
     /// For the next option that we add.
-    next_index: u32,
+    pub next_index: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct PollOption {
     pub key: String,
     pub text: String,

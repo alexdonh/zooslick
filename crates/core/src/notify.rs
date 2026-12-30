@@ -23,6 +23,7 @@ const PAUSED_UNTIL: &str = "notifications_paused_until";
 const TOO_OLD: i64 = 10 * 60;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum Notice {
     New {
         account_id: i64,

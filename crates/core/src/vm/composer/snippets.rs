@@ -6,6 +6,7 @@ use crate::{Core, Error, Result};
 pub const MAX_SNIPPET_TITLE: usize = 60;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct SnippetRow {
     pub id: u64,
     pub title: String,
@@ -146,8 +147,8 @@ mod tests {
         let core = core_with(Default::default());
         let login = core.login_password(
             "zulip.localhost:8443".into(),
-            "bob@zoolip.test".into(),
-            "zoolip-dev-password".into(),
+            "bob@zooslack.test".into(),
+            "zooslack-dev-password".into(),
         );
         let bob = block_on(login).unwrap().id;
         let web = core.session.client(bob).unwrap().unwrap();

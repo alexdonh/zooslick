@@ -3,6 +3,7 @@ use std::ops::Range;
 use chrono::{DateTime, Local, TimeZone};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum Format {
     Bold,
     Italic,

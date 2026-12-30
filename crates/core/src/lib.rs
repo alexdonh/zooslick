@@ -1,4 +1,8 @@
 //! Sync, store, view models and threads shared by all Zooslack apps.
+#![cfg_attr(feature = "uniffi", allow(unsafe_code))]
+
+#[cfg(feature = "uniffi")]
+uniffi::setup_scaffolding!();
 
 pub mod call;
 pub mod content;
@@ -17,7 +21,7 @@ pub mod vm;
 
 use std::{path::Path, sync::Arc};
 
-use tokio::{runtime::Runtime, task::JoinHandle};
+use tokio::{runtime::Runtime, sync::watch, task::JoinHandle};
 
 pub use call::{CallProvider, CreatedCall};
 pub use error::{Error, Result};
@@ -44,6 +48,7 @@ pub struct Core {
     connections: Arc<Connections>,
     images: Option<Arc<ImageCache>>,
     last_input: presence::LastInput,
+    suspended: watch::Sender<bool>,
 }
 
 impl Core {
@@ -61,7 +66,12 @@ impl Core {
             connections: Arc::default(),
             images: None,
             last_input: presence::LastInput::new(None),
+            suspended: watch::Sender::new(false),
         }
+    }
+
+    pub fn runtime_handle(&self) -> tokio::runtime::Handle {
+        self.rt.handle().clone()
     }
 
     /// Runs on our runtime. Dropping the returned future cancels the work.

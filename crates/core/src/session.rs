@@ -16,6 +16,7 @@ use crate::{Core, Error, Result, SecretStore, db::Db, secret};
 const API_KEY_LEN: usize = 32;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct Account {
     pub id: i64,
     pub realm_url: String,

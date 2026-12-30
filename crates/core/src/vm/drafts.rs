@@ -32,6 +32,7 @@ const PUSH_AFTER: Duration = Duration::from_secs(3);
 const TRY_AGAIN: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum DraftId {
     /// In a conversation on this device.
     Here(String),
@@ -40,6 +41,7 @@ pub enum DraftId {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct DraftRow {
     pub id: DraftId,
     /// `None` if nobody was chosen yet.

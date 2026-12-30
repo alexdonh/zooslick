@@ -9,7 +9,7 @@ use std::{
 
 use async_channel::TrySendError;
 use tokio::{
-    sync::Notify,
+    sync::{Notify, watch},
     time::{Instant, sleep, sleep_until},
 };
 use url::Url;
@@ -47,6 +47,7 @@ const MIN_BACKOFF: Duration = Duration::from_millis(100);
 const MAX_BACKOFF: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum ConnectionState {
     /// Loading everything, at first or because the server dropped our event queue.
     Connecting,
@@ -591,6 +592,7 @@ impl Core {
         let (writer, session) = (live.clone(), self.session.clone());
         let accounts = self.accounts.clone();
         let poller = client.clone();
+        let mut suspended_sync = self.suspended.subscribe();
         let task = self.rt.spawn(async move {
             let on_update = |update| {
                 match &update {
@@ -606,7 +608,7 @@ impl Core {
                 }
                 writer.lock().update(&update)
             };
-            run(&poller, &waker, on_update).await;
+            run(&poller, &waker, &mut suspended_sync, on_update).await;
         });
         let sender = self
             .rt
@@ -625,7 +627,14 @@ impl Core {
         let drafts = self.rt.spawn(drafts);
         let connected = live.lock().presence_wanted.clone();
         let input = self.last_input.subscribe();
-        let presence = presence::keep(client.clone(), live.clone(), connected, input);
+        let suspended_presence = self.suspended.subscribe();
+        let presence = presence::keep(
+            client.clone(),
+            live.clone(),
+            connected,
+            input,
+            suspended_presence,
+        );
         let presence = self.rt.spawn(presence);
         let connection = Connection {
             _tasks: [task, sender, emoji, follow, drafts, presence].map(AbortOnDrop),
@@ -697,6 +706,15 @@ impl Core {
         for connection in self.connections().values() {
             connection.wake.notify_one();
             connection.live.lock().outbox.wake();
+        }
+    }
+
+    /// Stops all background polling when the app moves to the background (`true`), and resumes
+    /// immediately on return (`false`) so missed events arrive without pulling to refresh.
+    pub fn set_suspended(&self, suspended: bool) {
+        let was_suspended = self.suspended.send_replace(suspended);
+        if !suspended && was_suspended {
+            self.wake();
         }
     }
 
@@ -773,16 +791,20 @@ pub(crate) enum Update {
 pub(crate) async fn run(
     server: &impl Server,
     wake: &Notify,
+    suspended: &mut watch::Receiver<bool>,
     on_update: impl FnMut(Update) -> std::result::Result<(), String> + Send,
 ) {
     let mut link = Link {
         wake,
+        suspended,
         on_update,
         state: None,
         failing_since: None,
         backoff: MIN_BACKOFF,
+        just_resumed: false,
     };
     loop {
+        link.wait_while_suspended().await;
         if link.failing_since.is_none() {
             link.set_state(ConnectionState::Connecting);
         }
@@ -803,8 +825,11 @@ pub(crate) async fn run(
         link.recovered();
 
         loop {
-            // After trouble, an answer without waiting shows at once that the server is back.
-            let block = link.failing_since.is_none();
+            link.wait_while_suspended().await;
+            // After trouble or resuming from background, answer without waiting so missed events
+            // arrive immediately.
+            let block = link.failing_since.is_none() && !link.just_resumed;
+            link.just_resumed = false;
             let events = match link
                 .watch(server.events(&queue_id, last_event_id, block))
                 .await
@@ -848,14 +873,24 @@ enum Next {
 
 struct Link<'a, F> {
     wake: &'a Notify,
+    suspended: &'a mut watch::Receiver<bool>,
     on_update: F,
     state: Option<ConnectionState>,
     /// When contact was lost. The state changes only after [`QUIET`].
     failing_since: Option<Instant>,
     backoff: Duration,
+    just_resumed: bool,
 }
 
 impl<F: FnMut(Update) -> std::result::Result<(), String>> Link<'_, F> {
+    async fn wait_while_suspended(&mut self) {
+        if !*self.suspended.borrow() {
+            return;
+        }
+        let _ = self.suspended.wait_for(|suspended| !*suspended).await;
+        self.just_resumed = true;
+        self.backoff = MIN_BACKOFF;
+    }
     fn update(&mut self, update: Update) -> bool {
         let result = (self.on_update)(update);
         if let Err(e) = &result {
@@ -885,6 +920,11 @@ impl<F: FnMut(Update) -> std::result::Result<(), String>> Link<'_, F> {
             tokio::select! {
                 biased;
                 result = &mut work => return Some(result),
+                changed = self.suspended.changed() => {
+                    if changed.is_ok() && *self.suspended.borrow() {
+                        return None;
+                    }
+                }
                 () = self.wake.notified() => {
                     self.backoff = MIN_BACKOFF;
                     self.failing_since.get_or_insert_with(Instant::now);
@@ -1065,9 +1105,10 @@ mod tests {
             }
             std::future::pending::<()>().await
         };
+        let (_sus_tx, mut sus_rx) = watch::channel(false);
         let finished = timeout(Duration::from_secs(300), async {
             tokio::select! {
-                () = run(&server, &wake, on_update) => {}
+                () = run(&server, &wake, &mut sus_rx, on_update) => {}
                 () = waker => {}
             }
         });
@@ -1231,6 +1272,41 @@ mod tests {
         let steps = vec![snapshot("q"), Events(Err(limited)), events(&[0])];
         let o = play(steps, Some(60.0), None).await;
         assert!((o.calls[2].0 - 60.0).abs() < 0.01);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn suspended_makes_no_requests_and_catches_up_on_resume() {
+        let server = Script {
+            steps: Mutex::new(vec![snapshot("q"), Hang, events(&[0]), Hang].into()),
+            calls: Mutex::default(),
+        };
+        let wake = Notify::new();
+        let (sus_tx, mut sus_rx) = watch::channel(false);
+        let mut received = vec![];
+        let on_update = |update: Update| {
+            if let Update::Event(e) = update {
+                received.push(e.id);
+            }
+            Ok(())
+        };
+        let driver = async {
+            sleep(Duration::from_secs(1)).await;
+            sus_tx.send_replace(true);
+            sleep(Duration::from_secs(120)).await;
+            sus_tx.send_replace(false);
+            wake.notify_one();
+            sleep(Duration::from_secs(1)).await;
+        };
+        let _ = tokio::select! {
+            () = run(&server, &wake, &mut sus_rx, on_update) => {}
+            () = driver => {}
+        };
+        let calls = server.calls.into_inner().unwrap();
+        // register + 1 hanging poll before suspend, then 0 calls for 120s, then 1 immediate non-blocking poll on resume + next hang
+        assert_eq!(calls[0].1, "register");
+        assert_eq!(calls[1].1, "events q -1");
+        assert_eq!(calls[2].1, "events q -1 now");
+        assert_eq!(received, vec![0]);
     }
 
     #[test]

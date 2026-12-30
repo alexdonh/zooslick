@@ -19,6 +19,7 @@ use crate::{
 
 /// A configured code playground link for a code block.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct CodePlayground {
     pub name: String,
     pub url: String,
@@ -26,6 +27,7 @@ pub struct CodePlayground {
 
 /// What to call a conversation.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct Title {
     /// Of the channel, or of the people.
     pub name: String,
@@ -64,6 +66,7 @@ pub struct MoveOptions {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum MoveScope {
     Message,
     /// With all that follow in its thread.
@@ -74,6 +77,7 @@ pub enum MoveScope {
 
 /// Why someone reports a message.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct ReportOption {
     pub key: String,
     pub name: String,

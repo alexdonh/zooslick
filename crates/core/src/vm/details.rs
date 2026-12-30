@@ -1,7 +1,7 @@
 //! What the server knows about one message: who read it, and how it was before.
 
 use url::Url;
-use zoolip_api::MessageVersion;
+use zooslack_api::MessageVersion;
 
 use super::{PersonRow, name_of};
 use crate::{
@@ -12,6 +12,7 @@ use crate::{
 
 /// One step in the history of a message, the first one first.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct VersionRow {
     /// Such as "Edited by Alice".
     pub title: String,

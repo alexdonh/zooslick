@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use chrono::{DateTime, Datelike, Days, Local, NaiveDate, TimeDelta, TimeZone};
-use zoolip_api::{Effect, ScheduledTo};
+use zooslack_api::{Effect, ScheduledTo};
 
 use super::{ListDiff, TimelineTarget, Title, diff::Listener, message::title};
 use crate::{
@@ -38,6 +38,7 @@ pub struct ReminderRow {
 
 /// A time that people often want.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct TimeChoice {
     pub name: String,
     /// In seconds since 1970.
@@ -114,7 +115,7 @@ impl Core {
 }
 
 /// The same request again could do it twice, so only the person can decide.
-pub(super) fn maybe_done(e: zoolip_api::Error) -> Error {
+pub(super) fn maybe_done(e: zooslack_api::Error) -> Error {
     match e.effect() {
         Effect::Unknown => Error::MaybeDone,
         _ => e.into(),
@@ -392,8 +393,8 @@ mod tests {
         let core = core_with(Default::default());
         let login = core.login_password(
             "zulip.localhost:8443".into(),
-            "bob@zoolip.test".into(),
-            "zoolip-dev-password".into(),
+            "bob@zooslack.test".into(),
+            "zooslack-dev-password".into(),
         );
         let bob = block_on(login).unwrap().id;
         let web = core.session.client(bob).unwrap().unwrap();
@@ -451,9 +452,9 @@ mod tests {
 
         let client = web.clone();
         let own = async move {
-            let own = zoolip_api::Narrow::default();
-            let newest = zoolip_api::Range {
-                anchor: zoolip_api::Anchor::Newest,
+            let own = zooslack_api::Narrow::default();
+            let newest = zooslack_api::Range {
+                anchor: zooslack_api::Anchor::Newest,
                 include_anchor: true,
                 num_before: 1,
                 num_after: 0,

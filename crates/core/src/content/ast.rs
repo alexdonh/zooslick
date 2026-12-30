@@ -7,6 +7,7 @@ use url::Url;
 
 /// All URLs are absolute.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum Block {
     Paragraph(Vec<Inline>),
     Heading {
@@ -56,6 +57,7 @@ pub enum Block {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum Inline {
     Text {
         text: String,
@@ -112,6 +114,7 @@ pub enum Inline {
 
 /// Why a piece of text stands out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum Mark {
     SearchHit,
     AlertWord,
@@ -121,6 +124,7 @@ pub enum Mark {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct CodeSpan {
     pub text: String,
     pub style: CodeStyle,
@@ -128,6 +132,7 @@ pub struct CodeSpan {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum CodeStyle {
     Plain,
     Keyword,
@@ -146,18 +151,21 @@ pub enum CodeStyle {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct TableRow {
     pub is_header: bool,
     pub cells: Vec<TableCell>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct TableCell {
     pub align: Align,
     pub content: Vec<Inline>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum Align {
     Start,
     Left,
@@ -166,6 +174,7 @@ pub enum Align {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct Image {
     /// What to show in the message, usually a thumbnail.
     pub url: String,

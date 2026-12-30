@@ -17,6 +17,7 @@ const PAGE: u32 = 30;
 
 /// Which shared items to fetch for a conversation's Files tab.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum FileFilter {
     /// Messages matching `has:attachment`.
     Attachments,
@@ -26,6 +27,7 @@ pub enum FileFilter {
 
 /// One file or image shared inside a channel, thread, or direct message.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct SharedFile {
     pub name: String,
     /// Full address of the file or image.
@@ -43,6 +45,7 @@ pub struct SharedFile {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct FilePage {
     pub files: Vec<SharedFile>,
     /// Pass as `before` to load older files.
@@ -51,6 +54,7 @@ pub struct FilePage {
 
 /// All files uploaded by the current user, from `GET /attachments`.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct MyFiles {
     /// Newest first.
     pub files: Vec<MyFile>,
@@ -61,6 +65,7 @@ pub struct MyFiles {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct MyFile {
     pub id: u64,
     pub name: String,

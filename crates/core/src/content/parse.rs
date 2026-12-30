@@ -19,7 +19,7 @@ use super::ast::*;
 /// Deeper content becomes plain text, so that no message can exhaust the stack.
 const MAX_DEPTH: usize = 50;
 
-pub(crate) fn parse(html: &str, realm: &Url) -> Vec<Block> {
+pub fn parse(html: &str, realm: &Url) -> Vec<Block> {
     let context = QualName::new(None, ns!(html), local_name!("div"));
     let dom = parse_fragment(
         RcDom::default(),

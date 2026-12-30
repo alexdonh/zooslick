@@ -38,6 +38,7 @@ pub struct Completions {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct Completion {
     pub kind: CompletionKind,
     /// Put this in place of the query, with the cursor after it.
@@ -45,6 +46,7 @@ pub struct Completion {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum CompletionKind {
     Person {
         user_id: u64,

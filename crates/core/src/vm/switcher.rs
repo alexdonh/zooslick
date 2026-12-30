@@ -18,6 +18,7 @@ use crate::{
 const LIMIT: usize = 50;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum SwitcherRow {
     Channel(ChannelRow),
     /// Any person, or a group we have talked with.

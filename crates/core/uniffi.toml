@@ -1,0 +1,9 @@
+[bindings.swift]
+module_name = "ZooslackCore"
+ffi_module_name = "ZooslackFFI"
+ffi_module_filename = "ZooslackCoreFFI"
+
+[bindings.kotlin]
+package_name = "com.zooslack.core"
+cdylib_name = "zooslack_ffi"
+android = true

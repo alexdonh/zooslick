@@ -36,6 +36,7 @@ const TRIES: u32 = 5;
 const PREVIEW: usize = 200;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum ThreadScope {
     /// Those that we follow, in all channels.
     Followed,
@@ -43,6 +44,7 @@ pub enum ThreadScope {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum ThreadLevel {
     /// As the channel.
     #[default]
@@ -52,6 +54,7 @@ pub enum ThreadLevel {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum ThreadsRow {
     Thread(ThreadItem),
     Loading,
@@ -62,6 +65,7 @@ pub enum ThreadsRow {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct ThreadItem {
     pub channel_id: u64,
     pub channel_name: String,
@@ -110,6 +114,7 @@ impl ThreadsRow {
 
 /// What a person sees of a thread besides its messages, and may do with it.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct ThreadState {
     /// Without the mark of a resolved thread.
     pub name: String,

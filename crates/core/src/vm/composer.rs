@@ -114,6 +114,7 @@ impl Blocked {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct Attachment {
     pub id: u64,
     pub name: String,
@@ -121,6 +122,7 @@ pub struct Attachment {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum AttachmentState {
     Uploading {
         percent: u8,
@@ -133,6 +135,7 @@ pub enum AttachmentState {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum UploadError {
     /// This organization allows no uploads.
     Disabled,

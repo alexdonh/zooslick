@@ -11,7 +11,7 @@ use std::{
 
 use tokio::{runtime::Runtime, sync::Notify};
 use url::Url;
-use zoolip_api::{Anchor, Client, EventData, Message, Narrow, Range};
+use zooslack_api::{Anchor, Client, EventData, Message, Narrow, Range};
 
 use super::{
     Availability, ListDiff, StatusEmoji, TimelineTarget, diff::Listener, people::status_emoji,
@@ -33,6 +33,7 @@ const PREVIEW: usize = 200;
 
 /// All unmuted unread messages grouped by conversation, matching the Zulip web app's inbox.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct UnreadOverview {
     /// Total unmuted unread messages across DMs and subscribed channels.
     pub total: u32,
@@ -47,6 +48,7 @@ pub struct UnreadOverview {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct UnreadDm {
     /// Everyone but us; empty for messages to self.
     pub user_ids: Vec<u64>,
@@ -69,6 +71,7 @@ impl UnreadDm {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct UnreadChannel {
     pub channel_id: u64,
     pub name: String,
@@ -83,6 +86,7 @@ pub struct UnreadChannel {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct UnreadTopic {
     pub channel_id: u64,
     /// Raw topic name; empty for the channel's main messages.
@@ -259,6 +263,7 @@ pub enum RecentKey {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum RecentPlace {
     Topic {
         channel_id: u64,
@@ -281,6 +286,7 @@ pub enum RecentPlace {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct RecentConversation {
     pub place: RecentPlace,
     pub unread: u32,
@@ -674,7 +680,7 @@ async fn fetch_recent(
     client: &Client,
     self_id: u64,
     before: Option<u64>,
-) -> zoolip_api::Result<Page> {
+) -> zooslack_api::Result<Page> {
     let narrow = Narrow::default().term("in", "home");
     let mut range = Range {
         anchor: before.map_or(Anchor::Newest, Anchor::Id),
@@ -732,7 +738,7 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use serde_json::{Value, json};
-    use zoolip_api::Event;
+    use zooslack_api::Event;
 
     use super::*;
     use crate::store::tests::snapshot;
@@ -955,7 +961,7 @@ mod tests {
         use std::time::{Duration, Instant};
 
         use futures_executor::block_on;
-        use zoolip_api::{Destination, NewMessage};
+        use zooslack_api::{Destination, NewMessage};
 
         use crate::tests::{core_with, live_account};
 

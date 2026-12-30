@@ -17,6 +17,7 @@ const AUTO_DEMOTE_THRESHOLD: usize = 20;
 
 /// Client-side filter for the sidebar list.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct SidebarFilter {
     /// Substring matched without case or accents against channel and DM names.
     pub query: String,
@@ -27,6 +28,7 @@ pub struct SidebarFilter {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum SidebarRow {
     /// All unmuted unread conversations (Zulip's inbox).
     Unreads {
@@ -69,6 +71,7 @@ pub enum SidebarRow {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum Section {
     /// Pinned channels.
     Starred,
@@ -82,6 +85,7 @@ pub enum Section {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct ChannelRow {
     pub id: u64,
     pub name: String,
@@ -102,6 +106,7 @@ pub struct ChannelRow {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct DmRow {
     /// Everyone but us; empty for messages to self.
     pub user_ids: Vec<u64>,

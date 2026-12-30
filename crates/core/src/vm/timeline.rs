@@ -62,6 +62,7 @@ const PEOPLE: usize = 5;
 const SEEN_DELAY: Duration = Duration::from_millis(500);
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum TimelineTarget {
     /// An empty topic means the channel: its main messages, and the first message of each
     /// thread.
@@ -120,6 +121,7 @@ impl TimelineTarget {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum TimelineStart {
     /// The newest message if all are read.
     FirstUnread,
@@ -207,6 +209,7 @@ pub struct MessageRow {
 
 /// The answers to a message, which are not in the channel themselves.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct ThreadRow {
     pub topic: String,
     pub replies: u32,
@@ -220,6 +223,7 @@ pub struct ThreadRow {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct ThreadPerson {
     pub user_id: u64,
     pub name: String,
@@ -227,6 +231,7 @@ pub struct ThreadPerson {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct OutboxRow {
     /// It failed because it cannot start a thread, so offer
     /// [`send_in_channel`](crate::Core::send_in_channel).
@@ -243,6 +248,7 @@ pub struct OutboxRow {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum OutboxState {
     Sending,
     /// The server refused it, for this reason. Offer [`crate::Core::resend_message`] and
@@ -281,6 +287,7 @@ pub struct Timeline {
 
 /// What the person may do with a message right now. The server has the final word.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct Allowed {
     pub edit: bool,
     pub delete: bool,

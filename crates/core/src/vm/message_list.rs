@@ -32,6 +32,7 @@ const IDS: usize = 100;
 const TRIES: u32 = 5;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum MessageScope {
     /// Every unmuted message across subscribed channels and direct messages (`in:home`).
     All,

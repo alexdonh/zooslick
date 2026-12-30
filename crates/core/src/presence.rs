@@ -6,7 +6,7 @@ use std::{
 };
 
 use tokio::sync::{Notify, watch};
-use zoolip_api::Client;
+use zooslack_api::Client;
 
 use crate::{Core, sync::Live};
 
@@ -45,16 +45,26 @@ pub(crate) async fn keep(
     live: Arc<Live>,
     connected: Arc<Notify>,
     mut input: watch::Receiver<Option<SystemTime>>,
+    mut suspended: watch::Receiver<bool>,
 ) {
     let mut told = None;
     loop {
+        if *suspended.borrow() {
+            if suspended.wait_for(|s| !*s).await.is_err() {
+                return;
+            }
+            continue;
+        }
         let known = live.lock().store.as_ref().map(|store| {
             let is_off = store.realm.settings.realm_presence_disabled;
             let every = Duration::from_secs(store.realm.presence_ping_seconds.max(1));
             (is_off, every, store.presences.last_update_id)
         });
         let Some((false, every, last_update_id)) = known else {
-            connected.notified().await;
+            tokio::select! {
+                () = connected.notified() => {}
+                _ = suspended.changed() => {}
+            }
             continue;
         };
         let last_input = *input.borrow_and_update();
@@ -75,6 +85,7 @@ pub(crate) async fn keep(
         tokio::select! {
             () = sleep => {}
             () = connected.notified() => {}
+            _ = suspended.changed() => {}
             // others see at once that the person is back
             _ = input.changed(), if !is_active => {}
         }

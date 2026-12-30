@@ -10,6 +10,7 @@ use crate::{Core, Error, Result, store::Store};
 const MAX_INDEX: u32 = 1000;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct TodoList {
     /// Defaults to `"Task list"` when the author leaves it empty.
     pub title: String,
@@ -17,10 +18,11 @@ pub struct TodoList {
     /// Only the author can rename the list.
     pub is_ours: bool,
     /// Next task index for the current user.
-    next_index: u32,
+    pub next_index: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct TodoTask {
     /// Key used in `strike` submessages (`"{idx},canned"` or `"{idx},{sender_id}"`).
     pub key: String,

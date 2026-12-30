@@ -9,6 +9,7 @@ use super::{ListDiff, absolute, diff::Listener};
 use crate::{Account, ConnectionState, Core, Notice, Result, session::Session};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct AccountRow {
     pub id: i64,
     pub name: String,

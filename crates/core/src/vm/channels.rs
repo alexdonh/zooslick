@@ -15,6 +15,7 @@ use crate::{
 type Refusal = Option<String>;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct ChannelItem {
     pub id: u64,
     pub name: String,
@@ -27,6 +28,7 @@ pub struct ChannelItem {
 
 /// What a person hears of a channel. Threads and direct mentions have their own settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum ChannelLevel {
     /// All new messages.
     All,

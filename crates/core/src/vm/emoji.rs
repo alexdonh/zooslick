@@ -26,6 +26,7 @@ const HEAD_START: f64 = 1.5;
 const MOST_USED: usize = 36;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum EmojiCategory {
     Frequent,
     Smileys,
@@ -60,6 +61,7 @@ impl EmojiCategory {
 
 /// Never empty.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct EmojiSection {
     pub category: EmojiCategory,
     /// All are [`super::CompletionKind::Emoji`].

@@ -6,6 +6,7 @@ use zooslack_api::VideoChatProvider;
 use crate::{Core, Error, Result, store::Store};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
 pub enum CallProvider {
     JitsiMeet,
     Zoom,
@@ -31,6 +32,7 @@ impl CallProvider {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct CreatedCall {
     /// Address to open in the browser.
     pub url: String,

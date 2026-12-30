@@ -24,6 +24,7 @@ pub const MAX_STATUS: usize = 60;
 
 /// What someone chose to show next to their name.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct StatusEmoji {
     pub name: String,
     /// The character, unless it is an image.
@@ -32,6 +33,7 @@ pub struct StatusEmoji {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct PersonRow {
     pub id: u64,
     pub name: String,
@@ -44,6 +46,7 @@ pub struct PersonRow {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct Profile {
     pub person: PersonRow,
     /// Larger than that of the row.
@@ -64,12 +67,14 @@ pub struct Profile {
 
 /// Something about a person that this organization asks for.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct ProfileRow {
     pub name: String,
     pub value: Vec<Block>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct GroupRow {
     pub id: u64,
     pub name: String,
@@ -95,6 +100,7 @@ pub struct InviteCapabilities {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Record))]
 pub struct InviteRow {
     pub id: u64,
     pub is_multiuse: bool,
