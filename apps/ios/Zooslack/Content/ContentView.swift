@@ -408,10 +408,10 @@ struct InlineTextView: View {
         case text(AttributedString)
         case emoji(url: String, name: String)
 
-        var spoken: String {
+        var spoken: Text {
             switch self {
-            case .text(let text): String(text.characters)
-            case .emoji(_, let name): name
+            case .text(let text): Text(text)
+            case .emoji(_, let name): Text(name)
             }
         }
     }
@@ -420,14 +420,16 @@ struct InlineTextView: View {
         let pieces = pieces()
         let urls = pieces.compactMap { if case .emoji(let url, _) = $0 { url } else { nil } }
         let moves = !reduceMotion && urls.contains { image($0)?.images != nil }
-        // an image in a text does not move by itself
-        TimelineView(.animation(minimumInterval: 0.1, paused: !moves)) { now in
-            let text = pieces.reduce(Text("")) { $0 + text($1, at: now.date) }
+        Group {
             if urls.isEmpty {
-                text
+                pieces.reduce(Text("")) { $0 + $1.spoken }
             } else {
-                // VoiceOver leaves out images in a text, whatever their label
-                text.accessibilityLabel(pieces.map(\.spoken).joined())
+                // an image in a text does not move by itself
+                TimelineView(.animation(minimumInterval: 0.1, paused: !moves)) { now in
+                    pieces.reduce(Text("")) { $0 + text($1, at: now.date) }
+                }
+                // VoiceOver leaves out images in a text, and loses its place in one that is always drawn again
+                .accessibilityRepresentation { pieces.reduce(Text("")) { $0 + $1.spoken } }
             }
         }
             .foregroundStyle(ZooslackTheme.textPrimary(scheme))
