@@ -265,6 +265,10 @@ pub struct ProfileField {
     pub order: i64,
     #[serde(default)]
     pub display_in_profile_summary: bool,
+    #[serde(default)]
+    pub required: bool,
+    #[serde(default = "yes")]
+    pub editable_by_user: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -430,6 +434,8 @@ pub struct Reminder {
 pub struct UserSettings {
     /// `None` means whatever is usual in the user's language.
     pub twenty_four_hour_time: Option<bool>,
+    #[serde(default)]
+    pub timezone: String,
     pub automatically_follow_topics_policy: AutoFollowPolicy,
     pub display_emoji_reaction_users: bool,
     pub emojiset: String,
@@ -438,12 +444,32 @@ pub struct UserSettings {
     pub enable_sounds: bool,
     pub enable_stream_audible_notifications: bool,
     pub enable_stream_desktop_notifications: bool,
+    #[serde(default)]
+    pub enable_stream_push_notifications: bool,
+    #[serde(default)]
+    pub enable_stream_email_notifications: bool,
     pub enable_followed_topic_audible_notifications: bool,
     pub enable_followed_topic_desktop_notifications: bool,
+    #[serde(default)]
+    pub enable_followed_topic_push_notifications: bool,
+    #[serde(default)]
+    pub enable_followed_topic_email_notifications: bool,
     pub enable_followed_topic_wildcard_mentions_notify: bool,
+    #[serde(default)]
+    pub enable_offline_push_notifications: bool,
+    #[serde(default)]
+    pub enable_online_push_notifications: bool,
+    #[serde(default)]
+    pub enable_offline_email_notifications: bool,
+    #[serde(default)]
+    pub enable_digest_emails: bool,
+    #[serde(default)]
+    pub message_content_in_email_notifications: bool,
     pub enter_sends: bool,
     pub pm_content_in_desktop_notifications: bool,
     pub presence_enabled: bool,
+    #[serde(default = "yes")]
+    pub receives_typing_notifications: bool,
     pub send_private_typing_notifications: bool,
     pub send_stream_typing_notifications: bool,
     pub send_read_receipts: bool,
@@ -475,6 +501,14 @@ pub struct Realm {
     pub realm_message_edit_history_visibility_policy: String,
     pub realm_enable_read_receipts: bool,
     pub realm_presence_disabled: bool,
+    #[serde(default)]
+    pub realm_name_changes_disabled: bool,
+    #[serde(default)]
+    pub realm_avatar_changes_disabled: bool,
+    #[serde(default)]
+    pub realm_email_auth_enabled: bool,
+    #[serde(default)]
+    pub realm_password_auth_enabled: bool,
     /// Where reports about messages go; -1 if nobody takes them.
     pub realm_moderation_request_channel_id: i64,
     /// Days until a new member counts as a full member.

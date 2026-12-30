@@ -92,6 +92,10 @@ impl Store {
                     klipy: s.klipy_api_key,
                 },
                 server_jitsi_server_url: s.server_jitsi_server_url,
+                server_name_changes_disabled: s.server_name_changes_disabled,
+                server_avatar_changes_disabled: s.server_avatar_changes_disabled,
+                max_avatar_file_size_mib: s.max_avatar_file_size_mib,
+                password_min_length: s.password_min_length,
             },
             presences: Presences::new(
                 PresenceUpdate {

@@ -27,6 +27,10 @@ pub(crate) struct RealmStore {
     pub presence_ping_seconds: u64,
     pub gif_keys: GifKeys,
     pub server_jitsi_server_url: Option<String>,
+    pub server_name_changes_disabled: bool,
+    pub server_avatar_changes_disabled: bool,
+    pub max_avatar_file_size_mib: u64,
+    pub password_min_length: usize,
 }
 
 /// Named as in the API.

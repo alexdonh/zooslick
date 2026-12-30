@@ -83,6 +83,14 @@ pub struct Snapshot {
     /// Server-wide default Jitsi URL when the organization leaves `realm_jitsi_server_url` unset.
     #[serde(default)]
     pub server_jitsi_server_url: Option<String>,
+    #[serde(default)]
+    pub server_name_changes_disabled: bool,
+    #[serde(default)]
+    pub server_avatar_changes_disabled: bool,
+    #[serde(default)]
+    pub max_avatar_file_size_mib: u64,
+    #[serde(default)]
+    pub password_min_length: usize,
 }
 
 impl Client {

@@ -15,6 +15,7 @@ pub(crate) mod planned;
 mod poll;
 mod quote;
 mod search;
+mod settings;
 pub(crate) mod sidebar;
 mod switcher;
 pub(crate) mod threads;
@@ -46,6 +47,10 @@ pub use planned::{
 };
 pub use poll::{Poll, PollOption};
 pub use search::{SearchHit, SearchPage, SearchQuery};
+pub use settings::{
+    AccountSettings, EditableProfileField, MutedPerson, NotificationSettings, PrivacySettings,
+    ServerBoolSetting, timezones,
+};
 pub use sidebar::{ChannelRow, DmRow, Section, SidebarFilter, SidebarKey, SidebarRow, next_place};
 pub use switcher::SwitcherRow;
 pub use threads::{
