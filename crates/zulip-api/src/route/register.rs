@@ -80,6 +80,9 @@ pub struct Snapshot {
     pub tenor_api_key: String,
     #[serde(default)]
     pub klipy_api_key: String,
+    /// Server-wide default Jitsi URL when the organization leaves `realm_jitsi_server_url` unset.
+    #[serde(default)]
+    pub server_jitsi_server_url: Option<String>,
 }
 
 impl Client {

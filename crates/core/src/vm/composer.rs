@@ -36,6 +36,7 @@ pub use self::{
 use super::{TimelineTarget, planned::maybe_done, renames};
 use crate::{
     AbortOnDrop, Core, Result,
+    call::{CallProvider, provider_in as call_provider_in},
     content::{Block, parse},
     gif::{GifProvider, providers_in},
     session::Session,
@@ -72,6 +73,8 @@ pub struct ComposerState {
     pub can_write: bool,
     /// GIF providers enabled by this organization; empty hides the GIF button.
     pub gif_providers: Vec<GifProvider>,
+    /// Video call provider enabled by this organization; `None` hides the call button.
+    pub call_provider: Option<CallProvider>,
     /// Why the message cannot be sent now.
     pub blocked: Option<Blocked>,
 }
@@ -942,6 +945,10 @@ impl Open {
                 .as_ref()
                 .map_or_else(Vec::new, |sent| sent.gif_providers.clone()),
         };
+        let call_provider = match (store, &self.sent) {
+            (Some(store), _) => call_provider_in(store),
+            (None, sent) => sent.as_ref().and_then(|sent| sent.call_provider),
+        };
         let files = self.files.iter().map(|file| file.attachment.clone());
         let state = ComposerState {
             target: self.target.clone(),
@@ -952,6 +959,7 @@ impl Open {
             can_schedule: !matches!(self.target, TimelineTarget::NewThread { .. }),
             can_write: self.can_write(live),
             gif_providers,
+            call_provider,
             blocked,
         };
         if self.sent.as_ref() != Some(&state) {

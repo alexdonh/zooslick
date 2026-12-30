@@ -1,5 +1,6 @@
 //! Sync, store, view models and threads shared by all Zoolip apps.
 
+pub mod call;
 pub mod content;
 mod db;
 mod error;
@@ -18,6 +19,7 @@ use std::{path::Path, sync::Arc};
 
 use tokio::{runtime::Runtime, task::JoinHandle};
 
+pub use call::{CallProvider, CreatedCall};
 pub use error::{Error, Result};
 pub use gif::{GifItem, GifPage, GifProvider, gif_markdown};
 pub use notify::Notice;

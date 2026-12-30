@@ -46,6 +46,8 @@ pub enum Error {
     UnknownEmoji,
     #[error("GIF search is not available in this organization")]
     GifsUnavailable,
+    #[error("video calls are not available in this organization")]
+    CallsUnavailable,
     #[error("not a name for an emoji")]
     BadEmojiName,
     #[error("another custom emoji has this name")]
@@ -82,6 +84,9 @@ impl Error {
             Self::Api(Api::Unauthorized { code, .. }) if code == "INVALID_API_KEY" => {
                 "You were signed out. Sign in again."
             }
+            Self::Api(Api::Api { code, .. }) if code == "INVALID_VIDEO_CALL_PROVIDER_TOKEN" => {
+                "Authorize your video call account in Zulip on the web first."
+            }
             Self::Api(Api::Unauthorized { msg, .. } | Api::Api { msg, .. }) => msg,
             Self::Api(Api::RateLimited { .. }) => "Too many tries. Wait a moment, then try again.",
             Self::Api(Api::UnsupportedServer { .. }) => {
@@ -106,6 +111,7 @@ impl Error {
             Self::NotConnected => "Not connected.",
             Self::UnknownEmoji => "This emoji is not available here.",
             Self::GifsUnavailable => "GIF search is not available in this organization.",
+            Self::CallsUnavailable => "Video calls are not available in this organization.",
             Self::BadEmojiName => {
                 "Use letters from a to z, digits, - and _. A letter or a digit comes last."
             }

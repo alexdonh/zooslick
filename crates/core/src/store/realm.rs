@@ -26,6 +26,7 @@ pub(crate) struct RealmStore {
     pub external_accounts: HashMap<String, ExternalAccount>,
     pub presence_ping_seconds: u64,
     pub gif_keys: GifKeys,
+    pub server_jitsi_server_url: Option<String>,
 }
 
 /// Named as in the API.

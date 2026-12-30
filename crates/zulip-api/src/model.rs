@@ -55,6 +55,20 @@ int_enum!(
         R = 4,
     }
 );
+int_enum!(
+    /// Video call provider configured for the organization.
+    VideoChatProvider {
+        Disabled = 0,
+        JitsiMeet = 1,
+        Zoom = 3,
+        BigBlueButton = 4,
+        ZoomServerToServer = 5,
+        ConstructorGroups = 6,
+        NextcloudTalk = 7,
+        Webex = 8,
+        GoogleMeet = 9,
+    }
+);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -445,6 +459,8 @@ pub struct Realm {
     pub realm_empty_topic_display_name: String,
     pub realm_default_code_block_language: String,
     pub realm_gif_rating_policy: GifRatingPolicy,
+    pub realm_video_chat_provider: VideoChatProvider,
+    pub realm_jitsi_server_url: Option<String>,
     pub realm_allow_message_editing: bool,
     pub realm_message_edit_history_visibility_policy: String,
     pub realm_enable_read_receipts: bool,

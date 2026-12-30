@@ -91,6 +91,7 @@ impl Store {
                     tenor: s.tenor_api_key,
                     klipy: s.klipy_api_key,
                 },
+                server_jitsi_server_url: s.server_jitsi_server_url,
             },
             presences: Presences::new(
                 PresenceUpdate {
