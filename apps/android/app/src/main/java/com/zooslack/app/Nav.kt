@@ -461,7 +461,7 @@ private fun rememberListWidth(): Dp? {
     val fold = layout?.displayFeatures?.filterIsInstance<FoldingFeature>()
         ?.firstOrNull { it.orientation == FoldingFeature.Orientation.VERTICAL && it.isSeparating }
     val rail = 80.dp
-    return fold?.let { with(density) { it.bounds.left.toDp() } - rail } ?: 360.dp
+    return fold?.let { with(density) { it.bounds.left.toDp() } - rail } ?: minOf(360.dp, (windowWidth - rail) * 0.45f)
 }
 
 @Composable

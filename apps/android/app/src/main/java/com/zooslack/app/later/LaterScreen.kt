@@ -44,6 +44,7 @@ import com.zooslack.app.shared.BackButton
 import com.zooslack.app.shared.ChooseTimeDialog
 import com.zooslack.app.shared.DiffLiveList
 import com.zooslack.app.shared.EmptyOrErrorState
+import com.zooslack.app.shared.TabLabel
 import com.zooslack.app.shared.perform
 import com.zooslack.app.shared.placeName
 import com.zooslack.app.shared.rememberTopListState
@@ -68,8 +69,8 @@ fun LaterScreen(
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
             TabRow(selectedTabIndex = if (showReminders) 1 else 0) {
-                Tab(selected = !showReminders, onClick = { showReminders = false }, text = { Text("Saved") })
-                Tab(selected = showReminders, onClick = { showReminders = true }, text = { Text("Reminders") })
+                Tab(selected = !showReminders, onClick = { showReminders = false }, text = { TabLabel("Saved") })
+                Tab(selected = showReminders, onClick = { showReminders = true }, text = { TabLabel("Reminders") })
             }
             if (showReminders) {
                 RemindersListView(app, accountId, onOpenConversation)
@@ -142,9 +143,9 @@ fun OutgoingScreen(
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
             TabRow(selectedTabIndex = tab) {
-                Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Drafts") })
-                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Scheduled") })
-                Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text("Sent") })
+                Tab(selected = tab == 0, onClick = { tab = 0 }, text = { TabLabel("Drafts") })
+                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { TabLabel("Scheduled") })
+                Tab(selected = tab == 2, onClick = { tab = 2 }, text = { TabLabel("Sent") })
             }
             when (tab) {
                 0 -> DraftsListView(app, accountId, onOpenConversation)

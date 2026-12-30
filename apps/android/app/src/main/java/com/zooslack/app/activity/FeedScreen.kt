@@ -42,6 +42,7 @@ import com.zooslack.app.shared.DiffLiveList
 import com.zooslack.app.shared.EmptyOrErrorState
 import com.zooslack.app.shared.LoadMoreRow
 import com.zooslack.app.shared.LoadingRow
+import com.zooslack.app.shared.TabLabel
 import com.zooslack.app.shared.ZooslackAsyncImage
 import com.zooslack.app.shared.shortTime
 import com.zooslack.core.MessageScope
@@ -64,8 +65,8 @@ fun FeedScreen(
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
             TabRow(selectedTabIndex = if (showRecent) 1 else 0) {
-                Tab(selected = !showRecent, onClick = { showRecent = false }, text = { Text("All messages") })
-                Tab(selected = showRecent, onClick = { showRecent = true }, text = { Text("Recent") })
+                Tab(selected = !showRecent, onClick = { showRecent = false }, text = { TabLabel("All messages") })
+                Tab(selected = showRecent, onClick = { showRecent = true }, text = { TabLabel("Recent") })
             }
             if (showRecent) {
                 RecentListView(app, accountId, onOpenConversation)

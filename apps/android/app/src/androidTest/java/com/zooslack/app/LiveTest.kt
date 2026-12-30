@@ -71,6 +71,9 @@ abstract class LiveTest {
     }
 
     fun back() {
+        val isBeside = compose.activity.resources.configuration.screenWidthDp >= 600
+        // on a wide screen the first one is beside the list, and has nowhere to go back to
+        if (isBeside && !exists(hasContentDescription("Back"))) return
         compose.onAllNodes(hasContentDescription("Back")).onFirst().performClick()
     }
 

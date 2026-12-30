@@ -56,6 +56,7 @@ import com.zooslack.app.shared.EmptyOrErrorState
 import com.zooslack.app.shared.Icon
 import com.zooslack.app.shared.LoadingRow
 import com.zooslack.app.shared.OnServerChange
+import com.zooslack.app.shared.TabLabel
 import com.zooslack.app.shared.copyToClipboard
 import com.zooslack.app.shared.describeError
 import com.zooslack.app.shared.perform
@@ -134,8 +135,8 @@ fun PeopleScreen(
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
             TabRow(selectedTabIndex = if (showGroups) 1 else 0) {
-                Tab(selected = !showGroups, onClick = { showGroups = false }, text = { Text("People") })
-                Tab(selected = showGroups, onClick = { showGroups = true }, text = { Text("Groups") })
+                Tab(selected = !showGroups, onClick = { showGroups = false }, text = { TabLabel("People") })
+                Tab(selected = showGroups, onClick = { showGroups = true }, text = { TabLabel("Groups") })
             }
             SearchField(query, { query = it }, Modifier.testTag("people_search"))
             Box(modifier = Modifier.fillMaxSize()) {

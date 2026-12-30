@@ -31,6 +31,7 @@ import com.zooslack.app.shared.LoadMoreRow
 import com.zooslack.app.shared.LoadingRow
 import com.zooslack.app.shared.MessageCard
 import com.zooslack.app.shared.RootBar
+import com.zooslack.app.shared.TabLabel
 import com.zooslack.app.shared.rememberTopListState
 import com.zooslack.core.MessageScope
 import com.zooslack.ffi.FfiMessageListRow
@@ -97,8 +98,8 @@ fun ActivityScreen(
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding).testTag("activity_screen")) {
             TabRow(selectedTabIndex = if (scope == MessageScope.Mentions) 0 else 1) {
-                Tab(selected = scope == MessageScope.Mentions, onClick = { scope = MessageScope.Mentions }, text = { Text("Mentions") })
-                Tab(selected = scope == MessageScope.Reactions, onClick = { scope = MessageScope.Reactions }, text = { Text("Reactions") })
+                Tab(selected = scope == MessageScope.Mentions, onClick = { scope = MessageScope.Mentions }, text = { TabLabel("Mentions") })
+                Tab(selected = scope == MessageScope.Reactions, onClick = { scope = MessageScope.Reactions }, text = { TabLabel("Reactions") })
             }
             MessagesListView(
                 app = app,

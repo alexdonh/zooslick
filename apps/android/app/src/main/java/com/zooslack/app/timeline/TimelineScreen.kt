@@ -80,6 +80,7 @@ import com.zooslack.app.shared.BotBadge
 import com.zooslack.app.shared.ChooseDayDialog
 import com.zooslack.app.shared.EmojiView
 import com.zooslack.app.shared.Icon
+import com.zooslack.app.shared.TabLabel
 import com.zooslack.app.shared.ZooslackAsyncImage
 import com.zooslack.app.shared.copyToClipboard
 import com.zooslack.app.shared.openLink
@@ -315,14 +316,14 @@ fun TimelineScreen(
                 )
                 TabRow(selectedTabIndex = tabs.indexOfFirst { it.second == part }.coerceAtLeast(0)) {
                     tabs.forEach { (label, value) ->
-                        Tab(selected = part == value, onClick = { part = value }, text = { Text(label) })
+                        Tab(selected = part == value, onClick = { part = value }, text = { TabLabel(label) })
                     }
                 }
             } else if (threadInfo != null) {
                 val tabs = listOf("Messages" to TimelinePart.MESSAGES, "Files" to TimelinePart.FILES)
                 TabRow(selectedTabIndex = tabs.indexOfFirst { it.second == part }.coerceAtLeast(0)) {
                     tabs.forEach { (label, value) ->
-                        Tab(selected = part == value, onClick = { part = value }, text = { Text(label) })
+                        Tab(selected = part == value, onClick = { part = value }, text = { TabLabel(label) })
                     }
                 }
             } else if (model.target is TimelineTarget.NewThread) {
