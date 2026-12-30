@@ -23,6 +23,41 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: Zooslack
+        excludes: ["*.entitlements"]
+      - path: Generated/Swift
+        optional: false
+    dependencies:
+      - framework: Generated/ZooslackFFI.xcframework
+        embed: false
+      - target: ShareExtension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.zooslack.app
+        CODE_SIGN_ENTITLEMENTS: Zooslack/Zooslack.entitlements
+        INFOPLIST_FILE: Zooslack/Info.plist
+        PRODUCT_NAME: Zooslack
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        OTHER_LDFLAGS:
+          - "$(inherited)"
+          - "-lz"
+          - "-lsqlite3"
+          - "-framework"
+          - "Security"
+          - "-framework"
+          - "SystemConfiguration"
+
+  ShareExtension:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: ShareExtension
+        excludes: ["*.entitlements"]
+      - path: Zooslack/KeychainStore.swift
+      - path: Zooslack/Theme.swift
+      - path: Zooslack/Shared/Storage.swift
       - path: Generated/Swift
         optional: false
     dependencies:
@@ -30,12 +65,12 @@ targets:
         embed: false
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.zooslack.app
-        INFOPLIST_FILE: Zooslack/Info.plist
-        PRODUCT_NAME: Zooslack
+        PRODUCT_BUNDLE_IDENTIFIER: com.zooslack.app.share
+        CODE_SIGN_ENTITLEMENTS: ShareExtension/ShareExtension.entitlements
+        INFOPLIST_FILE: ShareExtension/Info.plist
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "1"
-        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        APPLICATION_EXTENSION_API_ONLY: "YES"
         OTHER_LDFLAGS:
           - "$(inherited)"
           - "-lz"
