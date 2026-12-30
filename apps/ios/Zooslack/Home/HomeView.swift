@@ -452,11 +452,14 @@ struct DmsView: View {
 struct NewMessageSheet: View {
     @EnvironmentObject private var app: AppModel
     let accountId: Int64
+    @Environment(\.dismiss) private var dismiss
     let open: (ConversationDestination) -> Void
 
     var body: some View {
         PeoplePicker(accountId: accountId, title: "New message", action: "Go") { ids in
             let target = try app.core.dmWith(accountId: accountId, userIds: ids)
+            // under an open sheet nothing would open
+            dismiss()
             open(ConversationDestination(accountId: accountId, target: target, startsWriting: true))
         }
     }

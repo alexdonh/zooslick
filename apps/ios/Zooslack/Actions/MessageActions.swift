@@ -352,7 +352,6 @@ private struct SelectTextSheet: View {
                         Button("Forward…") { forward(selection) }
                     }
                 }
-                .disabled(false)
         }
     }
 }
