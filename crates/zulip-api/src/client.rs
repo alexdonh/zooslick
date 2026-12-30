@@ -61,7 +61,18 @@ impl Client {
         if let Some(path) = dev_ca {
             let pem = std::fs::read(path)
                 .unwrap_or_else(|e| panic!("ZOOSLACK_DEV_CA {}: {e}", path.display()));
-            http = http.tls_certs_merge([Certificate::from_pem(&pem)?]);
+            #[cfg(target_os = "android")]
+            if realm.host_str() == Some("zulip.localhost") {
+                let port = realm.port_or_known_default().unwrap_or(443);
+                http = http.tls_certs_only([Certificate::from_pem(&pem)?]).resolve(
+                    "zulip.localhost",
+                    std::net::SocketAddr::from(([127, 0, 0, 1], port)),
+                );
+            }
+            #[cfg(not(target_os = "android"))]
+            {
+                http = http.tls_certs_merge([Certificate::from_pem(&pem)?]);
+            }
         }
         Ok(Self {
             http: http.build()?,
