@@ -7,3 +7,7 @@ ffi_module_filename = "ZooslackBindingsFFI"
 package_name = "com.zooslack.ffi"
 cdylib_name = "zooslack_ffi"
 android = true
+
+[bindings.kotlin.rename]
+"FfiError.Core.message" = "detail"
+"FfiError.Internal.message" = "detail"
