@@ -332,12 +332,14 @@ fun LoginScreen(
                 }
             }
 
-            HorizontalDivider(color = colors.border)
-            TextButton(
-                onClick = { app.showContentGallery = true },
-                modifier = Modifier.testTag("open_content_gallery_button"),
-            ) {
-                Text("Preview Content Gallery")
+            if (BuildConfig.DEBUG) {
+                HorizontalDivider(color = colors.border)
+                TextButton(
+                    onClick = { app.showContentGallery = true },
+                    modifier = Modifier.testTag("open_content_gallery_button"),
+                ) {
+                    Text("Preview Content Gallery")
+                }
             }
         }
     }
