@@ -128,6 +128,38 @@ fn decode(operand: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
+/// The address of a channel, topic or direct message conversation, as the web app writes it.
+pub(crate) fn conversation_address(
+    realm: &Url,
+    channels: &Channels,
+    self_id: u64,
+    place: &Conversation,
+) -> String {
+    let part = match place {
+        Conversation::Topic(id, topic) => {
+            let channel = channels.by_id.get(id);
+            let name = channel.map_or(String::new(), |c| format!("-{}", c.name.replace(' ', "-")));
+            if topic.name.is_empty() {
+                format!("channel/{id}{}", encode(&name))
+            } else {
+                format!(
+                    "channel/{id}{}/topic/{}",
+                    encode(&name),
+                    encode(&topic.name)
+                )
+            }
+        }
+        Conversation::Dm(others) => {
+            let mut ids = [&others[..], &[self_id]].concat();
+            ids.sort_unstable();
+            let ids: Vec<_> = ids.iter().map(u64::to_string).collect();
+            format!("dm/{}", ids.join(","))
+        }
+        Conversation::NewThread(message_id) => return format!("{realm}#narrow/near/{message_id}"),
+    };
+    format!("{realm}#narrow/{part}")
+}
+
 /// The address of a message, as the web app writes it.
 pub(crate) fn address(
     realm: &Url,

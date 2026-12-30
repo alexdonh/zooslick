@@ -62,6 +62,41 @@ pub struct ChannelDetails {
     pub leaves_for_good: bool,
 }
 
+/// Zulip's palette of channel colors (hex, display name), primary hues first.
+pub const CHANNEL_COLORS: &[(&str, &str)] = &[
+    ("#4f8de4", "Blue"),
+    ("#e4523d", "Red"),
+    ("#53a063", "Green"),
+    ("#bd86e5", "Purple"),
+    ("#f4ae55", "Orange"),
+    ("#fae589", "Yellow"),
+    ("#76ce90", "Mint"),
+    ("#a6c7e5", "Sky"),
+    ("#e79ab5", "Pink"),
+    ("#addfe5", "Aqua"),
+    ("#b0a5fd", "Lavender"),
+    ("#c2c2c2", "Gray"),
+    ("#bfd56f", "Lime"),
+    ("#f5ce6e", "Gold"),
+    ("#c2726a", "Coral"),
+    ("#94c849", "Leaf"),
+    ("#ee7e4a", "Tangerine"),
+    ("#a6dcbf", "Seafoam"),
+    ("#95a5fd", "Periwinkle"),
+    ("#9987e1", "Violet"),
+    ("#c6a8ad", "Mauve"),
+    ("#e7cc4d", "Mustard"),
+    ("#c8bebf", "Silver"),
+    ("#a47462", "Brown"),
+];
+
+fn is_valid_hex_color(color: &str) -> bool {
+    let Some(hex) = color.strip_prefix('#') else {
+        return false;
+    };
+    (hex.len() == 3 || hex.len() == 6) && hex.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 const ARCHIVED: &str = "This channel is archived.";
 
 fn refuse(is_allowed: bool, why: &str) -> Refusal {
@@ -342,6 +377,40 @@ impl Core {
         let client = self.client(account_id)?;
         self.run(async move {
             let set = client.set_subscription_property(channel_id, "pin_to_top", star);
+            Ok(set.await?)
+        })
+        .await
+    }
+
+    /// Mutes or unmutes a channel without changing its other notification overrides.
+    pub async fn set_channel_muted(
+        &self,
+        account_id: i64,
+        channel_id: u64,
+        muted: bool,
+    ) -> Result<()> {
+        let client = self.client(account_id)?;
+        self.run(async move {
+            let set = client.set_subscription_property(channel_id, "is_muted", muted);
+            Ok(set.await?)
+        })
+        .await
+    }
+
+    /// Sets the user's personal color for a subscribed channel (`#rgb` or `#rrggbb`).
+    pub async fn set_channel_color(
+        &self,
+        account_id: i64,
+        channel_id: u64,
+        color: String,
+    ) -> Result<()> {
+        let color = color.trim().to_ascii_lowercase();
+        if !is_valid_hex_color(&color) {
+            return Err(Error::InvalidColor);
+        }
+        let client = self.client(account_id)?;
+        self.run(async move {
+            let set = client.set_subscription_property(channel_id, "color", &color);
             Ok(set.await?)
         })
         .await

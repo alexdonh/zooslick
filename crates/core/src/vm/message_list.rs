@@ -21,7 +21,7 @@ use super::{
 use crate::{
     AbortOnDrop, Core, Error, Result,
     content::{Block, parse},
-    store::{Store, has_mention, is_mention},
+    store::{Conversation, Store, has_mention, is_mention},
     sync::Live,
 };
 
@@ -33,6 +33,8 @@ const TRIES: u32 = 5;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MessageScope {
+    /// Every unmuted message across subscribed channels and direct messages (`in:home`).
+    All,
     /// Those that mention us, by name or with everyone else.
     Mentions,
     /// Our own that others reacted to.
@@ -119,6 +121,7 @@ pub(crate) struct MessageListState {
 
 fn belongs(scope: MessageScope, self_id: u64, message: &Message) -> bool {
     match scope {
+        MessageScope::All => true,
         MessageScope::Mentions => has_mention(&message.flags),
         MessageScope::Reactions => {
             let by_others = message.reactions.iter().any(|r| r.user_id != self_id);
@@ -128,6 +131,13 @@ fn belongs(scope: MessageScope, self_id: u64, message: &Message) -> bool {
         MessageScope::Saved => true,
         MessageScope::Sent => message.sender_id == self_id,
     }
+}
+
+fn is_visible(scope: MessageScope, self_id: u64, store: &Store, message: &Message) -> bool {
+    if scope != MessageScope::All {
+        return true;
+    }
+    Conversation::of(message, self_id).is_ok_and(|place| !store.is_muted(&place))
 }
 
 impl MessageListState {
@@ -285,7 +295,9 @@ impl MessageListState {
             EventData::Message { message, flags, .. } => {
                 let mut message = (*message).clone();
                 message.flags.clone_from(flags);
-                if self.scope != MessageScope::Saved {
+                if self.scope != MessageScope::Saved
+                    && is_visible(self.scope, self.self_id, store, &message)
+                {
                     self.fresh.insert(message.id);
                     self.add(message);
                 }
@@ -335,7 +347,10 @@ impl MessageListState {
     fn rows(&self, store: &Store) -> Vec<MessageListRow> {
         let is_saved = self.scope == MessageScope::Saved;
         let known = self.known.iter().rev();
-        let known = known.filter(|(id, _)| !is_saved || store.starred.contains(id));
+        let known = known.filter(|(id, known)| {
+            (!is_saved || store.starred.contains(id))
+                && is_visible(self.scope, self.self_id, store, &known.message)
+        });
         let rows = known.filter_map(|(id, known)| {
             let Known { message, content } = known;
             Some(MessageListRow::Message(Box::new(ListedMessage {
@@ -484,6 +499,7 @@ async fn page(
 ) -> zoolip_api::Result<Answer> {
     let narrow = Narrow::default();
     let narrow = match scope {
+        MessageScope::All => narrow.term("in", "home"),
         MessageScope::Mentions => narrow.term("is", "mentioned"),
         MessageScope::Reactions => narrow.term("sender", self_id).term("has", "reaction"),
         MessageScope::Saved => narrow.term("is", "starred"),

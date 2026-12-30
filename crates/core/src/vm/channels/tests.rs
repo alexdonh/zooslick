@@ -115,6 +115,48 @@ fn levels() {
     assert_eq!(level(&store, 999), None);
 }
 
+#[test]
+fn validates_channel_colors_and_conversation_links() {
+    for &(hex, name) in CHANNEL_COLORS {
+        assert!(is_valid_hex_color(hex), "{name}: {hex}");
+    }
+    for bad in ["", "76ce90", "#12", "#1234", "#1234567", "#zzzzzz"] {
+        assert!(!is_valid_hex_color(bad), "{bad}");
+    }
+    let core = core_with(Default::default());
+    let sql = "INSERT INTO accounts VALUES (1, 'https://127.0.0.1:1/', '', '', 8, '', 498, '', 0)";
+    core.session.db.lock().execute(sql, []).unwrap();
+    let _live = core.pretend(1, snapshot());
+    let err = block_on(core.set_channel_color(1, GENERAL, "red".into())).unwrap_err();
+    assert!(matches!(err, Error::InvalidColor));
+
+    let ch = crate::vm::TimelineTarget::Topic {
+        channel_id: GENERAL,
+        topic: String::new(),
+    };
+    let link = core.conversation_link(1, &ch).unwrap();
+    assert!(link.ends_with("#narrow/channel/3-general"), "{link}");
+    assert_eq!(
+        block_on(core.open_link(1, link)).unwrap(),
+        crate::vm::Opening::Timeline {
+            target: ch,
+            near: None,
+        }
+    );
+    let dm = crate::vm::TimelineTarget::Dm {
+        user_ids: vec![BOB],
+    };
+    let dm_link = core.conversation_link(1, &dm).unwrap();
+    assert!(dm_link.ends_with("#narrow/dm/8,9"), "{dm_link}");
+    assert_eq!(
+        block_on(core.open_link(1, dm_link)).unwrap(),
+        crate::vm::Opening::Timeline {
+            target: dm,
+            near: None,
+        }
+    );
+}
+
 /// Bob makes a channel and Alice sees each step.
 #[test]
 fn live_channel_of_ones_own() {

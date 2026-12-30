@@ -18,11 +18,12 @@ pub(crate) mod sidebar;
 mod switcher;
 pub(crate) mod threads;
 mod timeline;
+pub(crate) mod unreads;
 
 use url::Url;
 
 pub use accounts::AccountRow;
-pub use channels::{ChannelDetails, ChannelItem, ChannelLevel};
+pub use channels::{CHANNEL_COLORS, ChannelDetails, ChannelItem, ChannelLevel};
 pub use composer::{
     Attachment, AttachmentState, Blocked, Completion, CompletionKind, Completions, Composer,
     ComposerState, Edit, Format, MAX_SNIPPET_TITLE, SnippetRow, UploadError, format_poll,
@@ -43,7 +44,7 @@ pub use planned::{
 };
 pub use poll::{Poll, PollOption};
 pub use search::{SearchHit, SearchPage, SearchQuery};
-pub use sidebar::{ChannelRow, DmRow, Section, SidebarKey, SidebarRow, next_place};
+pub use sidebar::{ChannelRow, DmRow, Section, SidebarFilter, SidebarKey, SidebarRow, next_place};
 pub use switcher::SwitcherRow;
 pub use threads::{
     ThreadItem, ThreadLevel, ThreadList, ThreadScope, ThreadState, ThreadsKey, ThreadsRow,
@@ -53,6 +54,10 @@ pub use timeline::{
     Timeline, TimelineStart, TimelineTarget, TimelineUpdate,
 };
 pub(crate) use timeline::{TimelineState, renames, topic_move};
+pub use unreads::{
+    RecentConversation, RecentKey, RecentList, RecentPlace, RecentRow, UnreadChannel, UnreadDm,
+    UnreadOverview, UnreadTopic,
+};
 
 use crate::store::Store;
 

@@ -215,6 +215,33 @@ fn reactions_of_others_to_our_messages() {
     assert_eq!(list.state.start(&list.store), None);
 }
 
+#[test]
+fn all_messages_hides_muted_channels_live() {
+    let mut list = List::new(MessageScope::All, &[]);
+    list.answer(vec![message(10, "visible", &[])], None);
+    assert_eq!(list.shown(), ["10 visible 0"]);
+    list.event(json!({
+        "type": "subscription",
+        "op": "update",
+        "stream_id": GENERAL,
+        "property": "is_muted",
+        "value": true,
+    }));
+    assert!(list.shown().is_empty());
+    // Messages arriving while muted are skipped.
+    list.event(json!({"type": "message", "flags": [], "message": message(11, "hidden", &[])}));
+    assert!(list.shown().is_empty());
+    // Unmuting restores the known message.
+    list.event(json!({
+        "type": "subscription",
+        "op": "update",
+        "stream_id": GENERAL,
+        "property": "is_muted",
+        "value": false,
+    }));
+    assert_eq!(list.shown(), ["10 visible 0"]);
+}
+
 fn wait(list: &MessageList, rows: &mut Vec<MessageListRow>, id: u64, there: bool) {
     let end = Instant::now() + Duration::from_secs(20);
     loop {

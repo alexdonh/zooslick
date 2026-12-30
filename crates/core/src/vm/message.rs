@@ -12,7 +12,7 @@ use super::{
 };
 use crate::{
     Core, Error, Result,
-    content::{Destination, address, destination},
+    content::{Destination, address, conversation_address, destination},
     images::media_name,
     store::{EmojiNames, Store},
 };
@@ -326,6 +326,37 @@ impl Core {
         .await
     }
 
+    /// Only this topic in the channel, including the empty topic (`""`) without marking other
+    /// threads of the channel read.
+    pub async fn mark_topic_read(
+        &self,
+        account_id: i64,
+        channel_id: u64,
+        topic: String,
+    ) -> Result<()> {
+        let client = self.client(account_id)?;
+        let narrow = Narrow::default()
+            .channel(channel_id)
+            .topic(&topic)
+            .term("is", "unread");
+        self.run(async move {
+            let all = client.update_flags_from(&narrow, Anchor::Oldest, FlagOp::Add, "read");
+            Ok(all.await?)
+        })
+        .await
+    }
+
+    /// All unread direct messages.
+    pub async fn mark_dms_read(&self, account_id: i64) -> Result<()> {
+        let client = self.client(account_id)?;
+        let narrow = Narrow::default().term("is", "dm").term("is", "unread");
+        self.run(async move {
+            let all = client.update_flags_from(&narrow, Anchor::Oldest, FlagOp::Add, "read");
+            Ok(all.await?)
+        })
+        .await
+    }
+
     /// What to show for a link in a message.
     pub async fn open_link(&self, account_id: i64, url: String) -> Result<Opening> {
         let client = self.client(account_id)?;
@@ -384,6 +415,21 @@ impl Core {
             })
         })
         .await
+    }
+
+    /// The address of a channel, topic or direct message conversation, for others in the
+    /// organization.
+    pub fn conversation_link(&self, account_id: i64, target: &TimelineTarget) -> Result<String> {
+        self.read_live(account_id, |live| {
+            let store = live.store.as_ref().ok_or(Error::NotConnected)?;
+            let place = target.place(store.user_id);
+            Ok(conversation_address(
+                live.realm(),
+                &store.channels,
+                store.user_id,
+                &place,
+            ))
+        })?
     }
 
     /// The address of a message, for others in the organization.

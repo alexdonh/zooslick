@@ -1,19 +1,40 @@
 use std::collections::{HashMap, HashSet};
 
 use url::Url;
-use zoolip_api::Channel;
+use zoolip_api::{Channel, DemoteInactiveStreams};
 
 use super::{
-    Availability, ListDiff, StatusEmoji, TimelineTarget, diff::Listener, people::status_emoji,
-    person, threads::followed_with_unread,
+    Availability, ListDiff, StatusEmoji, TimelineTarget, diff::Listener, fold,
+    people::status_emoji, person, threads::followed_with_unread,
 };
 use crate::{
     Core, Result,
     store::{Count, Counts, Store},
 };
 
+/// Minimum number of subscribed channels before Zulip's automatic inactive-channel hiding kicks in.
+const AUTO_DEMOTE_THRESHOLD: usize = 20;
+
+/// Client-side filter for the sidebar list.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SidebarFilter {
+    /// Substring matched without case or accents against channel and DM names.
+    pub query: String,
+    /// Show only channels and DMs that have unread messages or mentions.
+    pub unread_only: bool,
+    /// Expand the hidden inactive channels section.
+    pub show_inactive: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SidebarRow {
+    /// All unmuted unread conversations (Zulip's inbox).
+    Unreads {
+        /// Total unmuted unread messages.
+        unread: u32,
+    },
+    /// Combined "All messages" feed and recent conversations.
+    Feed,
     /// The list of followed threads.
     Threads {
         /// Threads, not messages.
@@ -38,6 +59,11 @@ pub enum SidebarRow {
         /// Then only its rows with unread messages are here.
         is_collapsed: bool,
     },
+    /// Collapsible disclosure row holding channels with no recent activity.
+    Inactive {
+        count: u32,
+        is_expanded: bool,
+    },
     Channel(ChannelRow),
     Dm(DmRow),
 }
@@ -59,10 +85,17 @@ pub enum Section {
 pub struct ChannelRow {
     pub id: u64,
     pub name: String,
+    /// Personal subscription color as hex (e.g. `#76ce90`), empty when not joined.
+    pub color: String,
     pub is_private: bool,
     /// We are in it.
     pub is_joined: bool,
+    pub is_pinned: bool,
     pub is_muted: bool,
+    /// No messages in Zulip's recent-activity window.
+    pub is_inactive: bool,
+    /// After leaving, only someone else can bring us back.
+    pub leaves_for_good: bool,
     /// Not counting what is muted.
     pub unread: u32,
     pub mentions: u32,
@@ -108,6 +141,14 @@ impl Core {
         Ok(saved.unwrap_or_default())
     }
 
+    /// Updates the sidebar filter for this account and immediately refreshes sidebar listeners.
+    pub fn set_sidebar_filter(&self, account_id: i64, filter: SidebarFilter) -> Result<()> {
+        self.with_live(account_id, |live| {
+            live.sidebar_filter = filter;
+            Ok(())
+        })
+    }
+
     /// Remembered on this device.
     pub fn collapse_section(
         &self,
@@ -130,11 +171,14 @@ impl Core {
 /// Tells rows apart, whatever they show.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum SidebarKey {
+    Unreads,
+    Feed,
     Threads,
     Activity,
     Later,
     Outgoing,
     Section(String),
+    Inactive,
     Channel(u64),
     Dm(Vec<u64>),
 }
@@ -153,11 +197,14 @@ impl Section {
 impl SidebarRow {
     pub fn key(&self) -> SidebarKey {
         match self {
+            Self::Unreads { .. } => SidebarKey::Unreads,
+            Self::Feed => SidebarKey::Feed,
             Self::Threads { .. } => SidebarKey::Threads,
             Self::Activity { .. } => SidebarKey::Activity,
             Self::Later => SidebarKey::Later,
             Self::Outgoing { .. } => SidebarKey::Outgoing,
             Self::Section { section, .. } => SidebarKey::Section(section.key()),
+            Self::Inactive { .. } => SidebarKey::Inactive,
             Self::Channel(row) => SidebarKey::Channel(row.id),
             Self::Dm(row) => SidebarKey::Dm(row.user_ids.clone()),
         }
@@ -168,11 +215,14 @@ impl SidebarRow {
     /// What a click opens, if that is a conversation.
     pub fn target(&self) -> Option<TimelineTarget> {
         match self {
-            Self::Threads { .. }
+            Self::Unreads { .. }
+            | Self::Feed
+            | Self::Threads { .. }
             | Self::Activity { .. }
             | Self::Later
             | Self::Outgoing { .. }
-            | Self::Section { .. } => None,
+            | Self::Section { .. }
+            | Self::Inactive { .. } => None,
             Self::Channel(row) => Some(TimelineTarget::Topic {
                 channel_id: row.id,
                 topic: String::new(),
@@ -222,17 +272,51 @@ pub(crate) fn rows(
     counts: &Counts,
     realm: &Url,
     collapsed: &HashSet<String>,
+    filter: &SidebarFilter,
     drafts: u32,
 ) -> Vec<SidebarRow> {
+    let query = fold(filter.query.trim());
+    let channel_query = fold(filter.query.trim().trim_start_matches('#'));
+    let has_query = !query.is_empty();
+    let only_unread = filter.unread_only;
+
+    let active_subs = store
+        .channels
+        .subscribed
+        .keys()
+        .filter(|id| store.channels.by_id.get(id).is_some_and(|c| !c.is_archived))
+        .count();
+    let demote_inactive = !has_query
+        && !only_unread
+        && match store.settings.demote_inactive_streams {
+            DemoteInactiveStreams::Always => true,
+            DemoteInactiveStreams::Never => false,
+            DemoteInactiveStreams::Automatic | DemoteInactiveStreams::Unknown => {
+                active_subs >= AUTO_DEMOTE_THRESHOLD
+            }
+        };
+
     let mut folders: Vec<_> = store.channels.folders.values().collect();
     folders.retain(|folder| !folder.is_archived);
     folders.sort_by_key(|folder| (folder.order, folder.id));
-    let (mut starred, mut others) = (vec![], vec![]);
+    let (mut starred, mut others, mut inactive) = (vec![], vec![], vec![]);
     let mut in_folder: HashMap<u64, Vec<ChannelRow>> = HashMap::new();
     for (id, subscribed) in &store.channels.subscribed {
         let Some(channel) = store.channels.by_id.get(id).filter(|c| !c.is_archived) else {
             continue;
         };
+        let row = channel_row(store, counts, channel);
+        let has_unread = row.unread > 0 || row.mentions > 0;
+        if only_unread && !has_unread {
+            continue;
+        }
+        if has_query && !fold(&row.name).contains(&channel_query) {
+            continue;
+        }
+        if demote_inactive && row.is_inactive && !subscribed.settings.pin_to_top && !has_unread {
+            inactive.push(row);
+            continue;
+        }
         let folder = channel.folder_id;
         let section = if subscribed.settings.pin_to_top {
             &mut starred
@@ -241,27 +325,36 @@ pub(crate) fn rows(
         } else {
             &mut others
         };
-        section.push(channel_row(store, counts, channel));
+        section.push(row);
     }
 
-    let mut out = vec![
-        SidebarRow::Threads {
-            unread: followed_with_unread(store),
-        },
-        SidebarRow::Activity {
-            unread: counts.all.mentions,
-        },
-        SidebarRow::Later,
-        SidebarRow::Outgoing {
-            drafts,
-            has_failed: store.scheduled.values().any(|message| message.failed),
-        },
-    ];
+    let mut out = if has_query {
+        vec![]
+    } else {
+        vec![
+            SidebarRow::Unreads {
+                unread: counts.all.unread,
+            },
+            SidebarRow::Feed,
+            SidebarRow::Threads {
+                unread: followed_with_unread(store),
+            },
+            SidebarRow::Activity {
+                unread: counts.all.mentions,
+            },
+            SidebarRow::Later,
+            SidebarRow::Outgoing {
+                drafts,
+                has_failed: store.scheduled.values().any(|message| message.failed),
+            },
+        ]
+    };
     let mut add = |section: Section, mut rows: Vec<ChannelRow>| {
-        // new ones come in from its row
-        if !rows.is_empty() || section == Section::Channels {
+        // When unfiltered, keep the main Channels section so its "+" button stays reachable.
+        let keep_empty = section == Section::Channels && !has_query && !only_unread;
+        if !rows.is_empty() || keep_empty {
             rows.sort_by_cached_key(|row| (row.is_muted, row.name.to_lowercase(), row.id));
-            let is_collapsed = collapsed.contains(&section.key());
+            let is_collapsed = !has_query && collapsed.contains(&section.key());
             if is_collapsed {
                 rows.retain(|row| row.unread > 0 || row.mentions > 0);
             }
@@ -282,19 +375,36 @@ pub(crate) fn rows(
     }
     add(Section::Channels, others);
 
+    if !inactive.is_empty() {
+        inactive.sort_by_cached_key(|row| (row.is_muted, row.name.to_lowercase(), row.id));
+        out.push(SidebarRow::Inactive {
+            count: inactive.len() as u32,
+            is_expanded: filter.show_inactive,
+        });
+        if filter.show_inactive {
+            out.extend(inactive.into_iter().map(SidebarRow::Channel));
+        }
+    }
+
     let mut dms: Vec<_> = store.recent_dms.iter().collect();
     dms.retain(|(user_ids, _)| !store.is_dm_muted(user_ids));
     dms.sort_by_key(|(_, last_message)| std::cmp::Reverse(**last_message));
     let section = Section::Dms;
-    let is_collapsed = collapsed.contains(&section.key());
-    out.push(SidebarRow::Section {
-        section,
-        is_collapsed,
-    });
-    let dms = dms.into_iter();
-    let dms = dms.map(|(user_ids, _)| dm_row(store, counts, realm, user_ids));
-    let dms = dms.filter(|row| !is_collapsed || row.unread > 0);
-    out.extend(dms.map(SidebarRow::Dm));
+    let is_collapsed = !has_query && collapsed.contains(&section.key());
+    let dms: Vec<_> = dms
+        .into_iter()
+        .map(|(user_ids, _)| dm_row(store, counts, realm, user_ids))
+        .filter(|row| !only_unread || row.unread > 0)
+        .filter(|row| !has_query || fold(&row.name).contains(&query))
+        .filter(|row| !is_collapsed || row.unread > 0)
+        .collect();
+    if !dms.is_empty() || (!has_query && !only_unread) {
+        out.push(SidebarRow::Section {
+            section,
+            is_collapsed,
+        });
+        out.extend(dms.into_iter().map(SidebarRow::Dm));
+    }
     out
 }
 
@@ -305,9 +415,15 @@ pub(crate) fn channel_row(store: &Store, counts: &Counts, channel: &Channel) -> 
     ChannelRow {
         id,
         name: channel.name.clone(),
+        color: subscribed
+            .map(|s| s.settings.color.clone())
+            .unwrap_or_default(),
         is_private: channel.invite_only,
         is_joined: subscribed.is_some(),
+        is_pinned: subscribed.is_some_and(|s| s.settings.pin_to_top),
         is_muted: subscribed.is_some_and(|s| s.settings.is_muted),
+        is_inactive: !channel.is_recently_active,
+        leaves_for_good: !store.can_return(channel),
         unread,
         mentions,
     }
@@ -381,19 +497,33 @@ mod tests {
     }
 
     fn shown_with(store: &Store, collapsed: &HashSet<String>) -> Vec<String> {
-        let rows = rows(store, &store.counts(), &realm(), collapsed, 0);
+        shown_filtered(store, collapsed, &SidebarFilter::default())
+    }
+
+    fn shown_filtered(
+        store: &Store,
+        collapsed: &HashSet<String>,
+        filter: &SidebarFilter,
+    ) -> Vec<String> {
+        let rows = rows(store, &store.counts(), &realm(), collapsed, filter, 0);
         let counts = |unread, mentions| match (unread, mentions) {
             (0, 0) => String::new(),
             _ => format!(" {unread}/{mentions}"),
         };
-        // the first rows are always there
+        let skip = if filter.query.trim().is_empty() { 6 } else { 0 };
         rows.into_iter()
-            .skip(4)
+            .skip(skip)
             .map(|row| match row {
                 SidebarRow::Section { section, .. } => match section {
                     Section::Folder { name, .. } => format!("= {name}"),
                     section => format!("= {section:?}"),
                 },
+                SidebarRow::Inactive { count, is_expanded } => {
+                    format!(
+                        "= Inactive {count} {}",
+                        if is_expanded { "open" } else { "closed" }
+                    )
+                }
                 SidebarRow::Channel(c) => {
                     let muted = if c.is_muted { " muted" } else { "" };
                     format!("{}{muted}{}", c.name, counts(c.unread, c.mentions))
@@ -542,9 +672,13 @@ mod tests {
             SidebarRow::Channel(ChannelRow {
                 id,
                 name: String::new(),
+                color: String::new(),
                 is_private: false,
                 is_joined: true,
+                is_pinned: false,
                 is_muted: false,
+                is_inactive: false,
+                leaves_for_good: false,
                 unread,
                 mentions,
             })
@@ -626,6 +760,121 @@ mod tests {
     }
 
     #[test]
+    fn filters_by_query_unread_only_and_hides_inactive_channels() {
+        let mut s = quiet();
+        // Force demotion of inactive channels regardless of count.
+        s.user_settings.demote_inactive_streams = DemoteInactiveStreams::Always;
+        // Mark sandbox (2) and general (3) inactive; pin sandbox so it stays visible.
+        for sub in &mut s.subscriptions {
+            if sub.channel.stream_id == 2 || sub.channel.stream_id == 3 {
+                sub.channel.is_recently_active = false;
+            }
+            if sub.channel.stream_id == 2 {
+                sub.settings.pin_to_top = true;
+            }
+        }
+        let mut store = Store::new(s);
+        for json in [
+            message(1, To::Dm(&[BOB]), &[]),
+            message(2, To::Dm(&[CAROL]), &["read"]),
+            message(3, To::Topic(6, "a"), &[]),
+        ] {
+            store.apply(event(json)).unwrap();
+        }
+
+        // Default filter: sandbox stays (pinned), general is hidden under Inactive 1 closed.
+        let shown = shown_filtered(&store, &HashSet::new(), &SidebarFilter::default());
+        assert!(shown.contains(&"sandbox".into()), "{shown:?}");
+        assert!(!shown.contains(&"general".into()), "{shown:?}");
+        assert!(shown.contains(&"= Inactive 1 closed".into()), "{shown:?}");
+
+        // Expanding inactive reveals general under the disclosure row.
+        let expanded = SidebarFilter {
+            show_inactive: true,
+            ..Default::default()
+        };
+        let shown = shown_filtered(&store, &HashSet::new(), &expanded);
+        assert!(shown.contains(&"= Inactive 1 open".into()), "{shown:?}");
+        assert!(shown.contains(&"general".into()), "{shown:?}");
+
+        // Query finds inactive and collapsed channels and strips leading '#'.
+        let collapsed = [Section::Channels.key(), Section::Dms.key()].into();
+        let by_name = SidebarFilter {
+            query: "#gen".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            shown_filtered(&store, &collapsed, &by_name),
+            ["= Channels", "general"]
+        );
+        let by_dm = SidebarFilter {
+            query: "car".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            shown_filtered(&store, &collapsed, &by_dm),
+            ["= Dms", "Carol"]
+        );
+
+        // Unread only shows only unread channels & DMs (chat-only + Bob).
+        let unread_only = SidebarFilter {
+            unread_only: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            shown_filtered(&store, &HashSet::new(), &unread_only),
+            ["= Channels", "chat-only 1/0", "= Dms", "Bob 1/0"]
+        );
+
+        // An inactive channel with an unread message stays visible, not hidden.
+        store
+            .apply(event(message(4, To::Topic(3, "x"), &[])))
+            .unwrap();
+        let shown = shown_filtered(&store, &HashSet::new(), &SidebarFilter::default());
+        assert!(shown.contains(&"general 1/0".into()), "{shown:?}");
+        assert!(
+            !shown.iter().any(|row| row.starts_with("= Inactive")),
+            "{shown:?}"
+        );
+    }
+
+    #[test]
+    fn automatic_inactive_demotion_triggers_at_twenty_channels() {
+        let mut s = quiet();
+        s.user_settings.demote_inactive_streams = DemoteInactiveStreams::Automatic;
+        s.subscriptions[0].channel.is_recently_active = false;
+        let name = s.subscriptions[0].channel.name.clone();
+        // Below 20 subscriptions: inactive channel stays visible.
+        let small = Store::new(s.clone());
+        let shown = shown_filtered(&small, &HashSet::new(), &SidebarFilter::default());
+        assert!(shown.contains(&name), "{shown:?}");
+
+        // Add synthetic subscriptions up to 20: inactive channel moves under Inactive.
+        let template = s.subscriptions[1].clone();
+        let mut next_id = 100u64;
+        while s.subscriptions.len() < AUTO_DEMOTE_THRESHOLD {
+            let mut extra = template.clone();
+            extra.channel.stream_id = next_id;
+            extra.channel.name = format!("extra-{next_id}");
+            extra.channel.is_recently_active = true;
+            extra.settings.pin_to_top = false;
+            s.streams.push(extra.channel.clone());
+            s.subscriptions.push(extra);
+            next_id += 1;
+        }
+        let large = Store::new(s.clone());
+        let shown = shown_filtered(&large, &HashSet::new(), &SidebarFilter::default());
+        assert!(!shown.contains(&name), "{shown:?}");
+        assert!(shown.contains(&"= Inactive 1 closed".into()), "{shown:?}");
+
+        // Never overrides the threshold.
+        s.user_settings.demote_inactive_streams = DemoteInactiveStreams::Never;
+        let never = Store::new(s);
+        let shown = shown_filtered(&never, &HashSet::new(), &SidebarFilter::default());
+        assert!(shown.contains(&name), "{shown:?}");
+    }
+
+    #[test]
     fn changes_add_up() {
         let mut below = random(0x1234_5678_9ABC_DEF1);
         let mut store = Store::new(quiet());
@@ -647,7 +896,14 @@ mod tests {
                 _ => message(id as u64, to, &[["mentioned", "x"][below(2)]]),
             };
             store.apply(event(json)).unwrap();
-            let rows = rows(&store, &store.counts(), &realm(), &HashSet::new(), 0);
+            let rows = rows(
+                &store,
+                &store.counts(),
+                &realm(),
+                &HashSet::new(),
+                &SidebarFilter::default(),
+                0,
+            );
             assert!(listener.publish(&rows, SidebarRow::key));
             while let Ok(diffs) = updates.try_recv() {
                 assert!(!diffs.is_empty());

@@ -8,7 +8,7 @@ mod plain;
 mod time;
 
 pub use ast::*;
-pub(crate) use link::{Destination, address, destination};
+pub(crate) use link::{Destination, address, conversation_address, destination};
 pub use plain::plain_text;
 pub(crate) use time::local_short;
 pub use time::{local_clock, local_day, local_time};

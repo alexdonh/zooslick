@@ -46,6 +46,10 @@ int_enum!(ProfileFieldType {
     Pronouns = 8,
 });
 int_enum!(
+    /// Whether channels with no recent messages are hidden in the sidebar.
+    DemoteInactiveStreams { Automatic = 1, Always = 2, Never = 3 }
+);
+int_enum!(
     /// Maximum rating of GIFs retrieved from GIPHY, Tenor and KLIPY.
     GifRatingPolicy {
         Disabled = 0,
@@ -446,6 +450,12 @@ pub struct UserSettings {
     pub starred_message_counts: bool,
     pub translate_emoticons: bool,
     pub wildcard_mentions_notify: bool,
+    #[serde(default = "default_demote")]
+    pub demote_inactive_streams: DemoteInactiveStreams,
+}
+
+fn default_demote() -> DemoteInactiveStreams {
+    DemoteInactiveStreams::Automatic
 }
 
 /// Organization settings. A `realm` event names the property without the `realm_` prefix.

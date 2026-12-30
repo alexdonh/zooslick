@@ -32,8 +32,10 @@ use crate::{
         emoji::{EmojiUse, emoji_depend_on},
         message_list::MessageListState,
         planned::Planned,
-        renames, sidebar,
+        renames,
+        sidebar::{self, SidebarFilter},
         threads::{ThreadListState, follow_ours},
+        unreads::RecentListState,
     },
 };
 
@@ -85,6 +87,7 @@ impl Drop for Connection {
         live.drafts.close();
         live.thread_lists.clear();
         live.message_lists.clear();
+        live.recent_lists.clear();
         live.watchers.clear();
         live.is_closed = true;
         live.accounts.set(live.account_id, None);
@@ -127,10 +130,12 @@ pub(crate) struct LiveData {
     pub timelines: HashMap<u64, TimelineState>,
     pub thread_lists: HashMap<u64, ThreadListState>,
     pub message_lists: HashMap<u64, MessageListState>,
+    pub recent_lists: HashMap<u64, RecentListState>,
     /// Threads that started from main messages, with these: channel, topic, messages.
     pub started: Vec<(u64, String, Vec<u64>)>,
     started_some: Arc<Notify>,
     pub sidebars: Vec<Listener<SidebarRow>>,
+    pub sidebar_filter: SidebarFilter,
     pub planned: Planned,
     pub drafts: DraftSync,
     /// Keys of sections.
@@ -167,9 +172,11 @@ impl Live {
             timelines: HashMap::new(),
             thread_lists: HashMap::new(),
             message_lists: HashMap::new(),
+            recent_lists: HashMap::new(),
             started: vec![],
             started_some: Arc::default(),
             sidebars: vec![],
+            sidebar_filter: SidebarFilter::default(),
             planned: Planned::default(),
             drafts: DraftSync::default(),
             collapsed: HashSet::new(),
@@ -195,6 +202,7 @@ impl LiveData {
             timelines,
             thread_lists,
             message_lists,
+            recent_lists,
             composers,
             ..
         } = self;
@@ -205,6 +213,7 @@ impl LiveData {
                     timelines.values_mut().for_each(TimelineState::retry);
                     thread_lists.values_mut().for_each(ThreadListState::retry);
                     message_lists.values_mut().for_each(MessageListState::retry);
+                    recent_lists.values_mut().for_each(RecentListState::retry);
                     outbox.wake();
                 }
             }
@@ -223,6 +232,7 @@ impl LiveData {
                 message_lists
                     .values_mut()
                     .for_each(MessageListState::reload);
+                recent_lists.values_mut().for_each(RecentListState::reload);
                 self.emoji_changed();
             }
             Update::Event(event) => {
@@ -237,6 +247,9 @@ impl LiveData {
                     list.apply(&event.data, store);
                 }
                 for list in message_lists.values_mut() {
+                    list.apply(&event.data, store);
+                }
+                for list in recent_lists.values_mut() {
                     list.apply(&event.data, store);
                 }
                 self.notify(&event.data);
@@ -331,7 +344,14 @@ impl LiveData {
             if !self.sidebars.is_empty() {
                 let rows = {
                     let drafts = self.drafts.count(store);
-                    sidebar::rows(store, &counts, &self.realm, &self.collapsed, drafts)
+                    sidebar::rows(
+                        store,
+                        &counts,
+                        &self.realm,
+                        &self.collapsed,
+                        &self.sidebar_filter,
+                        drafts,
+                    )
                 };
                 let sidebars = &mut self.sidebars;
                 sidebars.retain_mut(|sidebar| sidebar.publish(&rows, SidebarRow::key));
@@ -343,6 +363,9 @@ impl LiveData {
                 list.publish(store);
             }
             for list in self.message_lists.values_mut() {
+                list.publish(store);
+            }
+            for list in self.recent_lists.values_mut() {
                 list.publish(store);
             }
         }

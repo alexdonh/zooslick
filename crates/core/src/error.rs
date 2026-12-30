@@ -32,6 +32,8 @@ pub enum Error {
     NoChannelName,
     #[error("another channel has this name")]
     ChannelNameTaken,
+    #[error("not a valid channel color")]
+    InvalidColor,
     #[error("empty, or already in the poll")]
     PollOptionTaken,
     /// With the number of characters that fit.
@@ -129,6 +131,7 @@ impl Error {
             Self::NoChannelName => "A channel needs a name.",
             Self::PollOptionTaken => "The poll already has this option.",
             Self::ChannelNameTaken => "There is already a channel with this name.",
+            Self::InvalidColor => "Choose a valid hex color such as #76ce90.",
             Self::TooLong(limit) => return format!("Use at most {limit} characters."),
             Self::NoSuchMessage => "This message is not there any more.",
             Self::MaybeDone => {
