@@ -224,7 +224,7 @@ fun SnippetsSheet(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(row.title, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                                 TextButton(onClick = { deleting = row }) {
-                                    Text("Delete", color = ZooslackTheme.colors.badge)
+                                    Text("Delete", color = ZooslackTheme.colors.danger)
                                 }
                             }
                             Text(
@@ -282,7 +282,7 @@ fun SnippetsSheet(
                         deleting = null
                         perform(scope, app) { app.core.deleteSavedSnippet(accountId, row.id) }
                     },
-                ) { Text("Delete", color = ZooslackTheme.colors.badge) }
+                ) { Text("Delete", color = ZooslackTheme.colors.danger) }
             },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
         )
@@ -361,7 +361,7 @@ fun GifPickerSheet(
             when {
                 problem != null && items.isEmpty() -> {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-                        Text(problem!!, color = ZooslackTheme.colors.badge)
+                        Text(problem!!, color = ZooslackTheme.colors.danger)
                         Button(onClick = { scope.launch { load(null) } }) { Text("Try again") }
                     }
                 }

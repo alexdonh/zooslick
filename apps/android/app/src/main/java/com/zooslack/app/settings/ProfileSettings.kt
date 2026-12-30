@@ -99,7 +99,7 @@ internal fun ProfileSettings(app: AppModel, accountId: Long, push: (SettingsPage
             ActionRow("Choose a picture", color = colors.accent, enabled = !isUploading) {
                 picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             }
-            ActionRow("Remove", color = colors.badge) {
+            ActionRow("Remove", color = colors.danger) {
                 perform(scope, app) { app.core.deleteAvatar(accountId) }
             }
         } else {

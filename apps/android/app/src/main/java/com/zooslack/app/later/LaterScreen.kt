@@ -26,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,11 +58,12 @@ fun LaterScreen(
     app: AppModel,
     accountId: Long,
     onOpenConversation: (ConversationDestination) -> Unit,
+    onBack: () -> Unit,
 ) {
-    var showReminders by remember { mutableStateOf(false) }
+    var showReminders by rememberSaveable { mutableStateOf(false) }
     Scaffold(
         containerColor = ZooslackTheme.colors.contentBackground,
-        topBar = { TopAppBar(title = { Text("Later") }) },
+        topBar = { TopAppBar(title = { Text("Later") }, navigationIcon = { BackButton(onBack) }) },
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
             TabRow(selectedTabIndex = if (showReminders) 1 else 0) {
@@ -106,11 +108,11 @@ private fun RemindersListView(app: AppModel, accountId: Long, onOpenConversation
                             Text(
                                 (if (row.failed) "Could not remind: " else "") + localTimeText(row.deliverAt),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (row.failed) ZooslackTheme.colors.badge else ZooslackTheme.colors.textMuted,
+                                color = if (row.failed) ZooslackTheme.colors.danger else ZooslackTheme.colors.textMuted,
                                 modifier = Modifier.weight(1f),
                             )
                             TextButton(onClick = { perform(scope, app) { app.core.deleteReminder(accountId, row.id) } }) {
-                                Text("Delete", color = ZooslackTheme.colors.badge)
+                                Text("Delete", color = ZooslackTheme.colors.danger)
                             }
                         }
                         MessageContentView(app, accountId, row.content)
@@ -132,7 +134,7 @@ fun OutgoingScreen(
     onOpenConversation: (ConversationDestination) -> Unit,
     onBack: () -> Unit,
 ) {
-    var tab by remember { mutableStateOf(0) }
+    var tab by rememberSaveable { mutableStateOf(0) }
     Scaffold(
         containerColor = ZooslackTheme.colors.contentBackground,
         topBar = { TopAppBar(title = { Text("Drafts & sent") }, navigationIcon = { BackButton(onBack) }) },
@@ -182,7 +184,7 @@ private fun DraftsListView(app: AppModel, accountId: Long, onOpenConversation: (
                                 color = ZooslackTheme.colors.textMuted,
                                 modifier = Modifier.weight(1f),
                             )
-                            TextButton(onClick = { deleting = row.id }) { Text("Delete", color = ZooslackTheme.colors.badge) }
+                            TextButton(onClick = { deleting = row.id }) { Text("Delete", color = ZooslackTheme.colors.danger) }
                         }
                         Text(row.text, maxLines = 4, overflow = TextOverflow.Ellipsis)
                     }
@@ -203,7 +205,7 @@ private fun DraftsListView(app: AppModel, accountId: Long, onOpenConversation: (
                         deleting = null
                         runCatching { app.core.deleteDraft(accountId, id) }.onFailure { report(app, it) }
                     },
-                ) { Text("Delete", color = ZooslackTheme.colors.badge) }
+                ) { Text("Delete", color = ZooslackTheme.colors.danger) }
             },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
         )
@@ -235,7 +237,7 @@ private fun ScheduledListView(app: AppModel, accountId: Long, onOpenConversation
                         Text(
                             "${if (row.failed) "Could not be sent: " else ""}${localTimeText(row.deliverAt)} · ${placeName(row.place)}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (row.failed) ZooslackTheme.colors.badge else ZooslackTheme.colors.textMuted,
+                            color = if (row.failed) ZooslackTheme.colors.danger else ZooslackTheme.colors.textMuted,
                         )
                         MessageContentView(app, accountId, row.content)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -247,7 +249,7 @@ private fun ScheduledListView(app: AppModel, accountId: Long, onOpenConversation
                                     )
                                 },
                             ) { Text("Edit") }
-                            TextButton(onClick = { deleting = row.id }) { Text("Delete", color = ZooslackTheme.colors.badge) }
+                            TextButton(onClick = { deleting = row.id }) { Text("Delete", color = ZooslackTheme.colors.danger) }
                         }
                     }
                     HorizontalDivider(color = ZooslackTheme.colors.border)
@@ -272,7 +274,7 @@ private fun ScheduledListView(app: AppModel, accountId: Long, onOpenConversation
                         deleting = null
                         perform(scope, app) { app.core.deleteScheduled(accountId, id) }
                     },
-                ) { Text("Delete", color = ZooslackTheme.colors.badge) }
+                ) { Text("Delete", color = ZooslackTheme.colors.danger) }
             },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
         )

@@ -315,7 +315,7 @@ fun LoginScreen(
                 ) {
                     Text(
                         text = displayedError,
-                        color = colors.badge,
+                        color = colors.danger,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(12.dp).testTag("login_error_label"),
                     )

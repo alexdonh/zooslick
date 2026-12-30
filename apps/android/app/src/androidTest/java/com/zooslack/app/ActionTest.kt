@@ -9,6 +9,7 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -82,12 +83,13 @@ class ActionTest : LiveTest() {
         compose.onNode(hasText("Cancel")).performClick()
         back()
 
-        compose.onNode(hasTestTag("tab_later")).performClick()
+        compose.onNode(hasText("Later")).performScrollTo().performClick()
         waitFor(news)
         shot("later")
         compose.onNode(hasText("Reminders")).performClick()
         waitFor(news)
         shot("reminders")
+        back()
 
         compose.onNode(hasTestTag("tab_activity")).performClick()
         waitFor(news)

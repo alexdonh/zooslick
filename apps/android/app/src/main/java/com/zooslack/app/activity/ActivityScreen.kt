@@ -30,6 +30,7 @@ import com.zooslack.app.shared.EmptyOrErrorState
 import com.zooslack.app.shared.LoadMoreRow
 import com.zooslack.app.shared.LoadingRow
 import com.zooslack.app.shared.MessageCard
+import com.zooslack.app.shared.RootBar
 import com.zooslack.core.MessageScope
 import com.zooslack.ffi.FfiMessageListRow
 
@@ -91,7 +92,7 @@ fun ActivityScreen(
     var scope by remember { mutableStateOf<MessageScope>(MessageScope.Mentions) }
     Scaffold(
         containerColor = ZooslackTheme.colors.contentBackground,
-        topBar = { TopAppBar(title = { Text("Activity") }) },
+        topBar = { RootBar("Activity") },
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding).testTag("activity_screen")) {
             TabRow(selectedTabIndex = if (scope == MessageScope.Mentions) 0 else 1) {

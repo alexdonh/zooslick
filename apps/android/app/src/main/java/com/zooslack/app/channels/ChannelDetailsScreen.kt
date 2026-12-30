@@ -408,7 +408,7 @@ private fun MemberRow(
         }
         DropdownMenu(expanded = showsMenu, onDismissRequest = { showsMenu = false }) {
             DropdownMenuItem(
-                text = { Text("Remove", color = ZooslackTheme.colors.badge) },
+                text = { Text("Remove", color = ZooslackTheme.colors.danger) },
                 onClick = {
                     showsMenu = false
                     onRemove()
@@ -437,7 +437,7 @@ private fun Confirm(
                     onDismiss()
                     onConfirm()
                 },
-            ) { Text(action, color = if (isDestructive) ZooslackTheme.colors.badge else ZooslackTheme.colors.accent) }
+            ) { Text(action, color = if (isDestructive) ZooslackTheme.colors.danger else ZooslackTheme.colors.accent) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )

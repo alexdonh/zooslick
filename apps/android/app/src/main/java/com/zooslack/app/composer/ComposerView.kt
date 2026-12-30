@@ -4,8 +4,10 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -21,16 +23,19 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,7 +44,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -49,15 +56,18 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.zooslack.app.R
 import com.zooslack.app.ZooslackTheme
 import com.zooslack.app.content.MessageContentView
+import com.zooslack.app.shared.ActionSheet
 import com.zooslack.app.shared.ChooseTimeDialog
 import com.zooslack.app.shared.EmojiView
 import com.zooslack.app.shared.Icon
@@ -85,9 +95,10 @@ fun ComposerView(
     val context = LocalContext.current
     val state = model.state
     val canWrite = state?.canWrite == true
+    val haptics = LocalHapticFeedback.current
 
     var showFormats by remember { mutableStateOf(false) }
-    var showAddMenu by remember { mutableStateOf(false) }
+    var showAdd by remember { mutableStateOf(false) }
     var showScheduleMenu by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf<ComposerSheet?>(null) }
     var cameraFile by remember { mutableStateOf<File?>(null) }
@@ -110,16 +121,24 @@ fun ComposerView(
         cameraFile = null
     }
 
+    var isFocused by remember { mutableStateOf(false) }
+    val files = state?.attachments.orEmpty()
+    // one line until it is used, so that the conversation has the room
+    val isOpen = isFocused || model.value.text.isNotEmpty() || files.isNotEmpty() || model.preview != null
+
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(colors.contentBackground),
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .clip(RoundedCornerShape(COMPOSER_RADIUS))
+            .background(colors.contentBackground)
+            .border(1.dp, if (isFocused) colors.accent else colors.border, RoundedCornerShape(COMPOSER_RADIUS))
+            .animateContentSize(),
     ) {
-        if (showFormats) {
+        if (showFormats && isOpen) {
             FormatBar(enabled = model.preview == null, onFormat = model::format)
         }
 
-        val files = state?.attachments.orEmpty()
         if (files.isNotEmpty()) {
             Row(
                 modifier = Modifier
@@ -149,7 +168,7 @@ fun ComposerView(
             ) {
                 when (preview) {
                     is ComposerPreview.Loading -> Text("Rendering preview…", color = colors.textMuted)
-                    is ComposerPreview.Failed -> Text(preview.reason, color = colors.badge)
+                    is ComposerPreview.Failed -> Text(preview.reason, color = colors.danger)
                     is ComposerPreview.Ready -> {
                         if (preview.blocks.isEmpty()) {
                             Text("Nothing to preview.", color = colors.textMuted)
@@ -160,14 +179,23 @@ fun ComposerView(
                 }
             }
         } else {
-            OutlinedTextField(
+            Row(verticalAlignment = Alignment.CenterVertically) {
+            if (!isOpen) AddButton { showAdd = true }
+            TextField(
                 value = model.value,
                 onValueChange = model::onValueChange,
-                placeholder = { Text(model.placeholder) },
+                placeholder = { Text(model.placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 maxLines = 6,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                ),
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                    .weight(1f)
+                    .onFocusChanged { isFocused = it.isFocused }
                     .onPreviewKeyEvent { ev ->
                         if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                         val hasCompletions = !model.completions?.rows.isNullOrEmpty()
@@ -195,85 +223,23 @@ fun ComposerView(
                     }
                     .testTag("composer_text"),
             )
+            }
         }
 
         state?.blockedMessage?.let { problem ->
             Text(
                 problem,
                 style = MaterialTheme.typography.bodySmall,
-                color = colors.badge,
+                color = colors.danger,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp).testTag("composer_problem"),
             )
         }
 
-        Row(
+        if (isOpen) Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box {
-                IconButton(
-                    onClick = { showAddMenu = true },
-                    modifier = Modifier.testTag("composer_add"),
-                ) {
-                    Icon(R.drawable.tabler_circle_plus, contentDescription = "Add", tint = colors.textMuted)
-                }
-                DropdownMenu(expanded = showAddMenu, onDismissRequest = { showAddMenu = false }) {
-                    DropdownMenuItem(
-                        text = { Text("Photos and videos") },
-                        onClick = {
-                            showAddMenu = false
-                            photosLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Take a photo") },
-                        onClick = {
-                            showAddMenu = false
-                            val dir = File(context.cacheDir, "camera").apply { mkdirs() }
-                            val file = File(dir, "photo_${System.currentTimeMillis()}.jpg")
-                            cameraFile = file
-                            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-                            runCatching { cameraLauncher.launch(uri) }
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Files") },
-                        onClick = { showAddMenu = false; filesLauncher.launch(arrayOf("*/*")) },
-                    )
-                    if (!state?.gifProviders.isNullOrEmpty()) {
-                        DropdownMenuItem(
-                            text = { Text("GIF") },
-                            onClick = { showAddMenu = false; sheet = ComposerSheet.GIF },
-                        )
-                    }
-                    DropdownMenuItem(
-                        text = { Text("Saved snippets") },
-                        onClick = { showAddMenu = false; sheet = ComposerSheet.SNIPPETS },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Insert time") },
-                        onClick = { showAddMenu = false; sheet = ComposerSheet.TIME },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Create a poll") },
-                        enabled = canWrite,
-                        onClick = { showAddMenu = false; sheet = ComposerSheet.POLL },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Create a to-do list") },
-                        enabled = canWrite,
-                        onClick = { showAddMenu = false; sheet = ComposerSheet.TODO },
-                    )
-                    state?.callProvider?.let { provider ->
-                        DropdownMenuItem(
-                            text = { Text("Start a ${callProviderName(provider)} call") },
-                            enabled = canWrite && !model.isCalling,
-                            onClick = { showAddMenu = false; model.startCall(context) },
-                        )
-                    }
-                }
-            }
-
+            AddButton { showAdd = true }
             IconButton(onClick = { showFormats = !showFormats }) {
                 Icon(
                     R.drawable.tabler_typography,
@@ -320,19 +286,22 @@ fun ComposerView(
             }
             Surface(
                 color = if (model.canSend) colors.accent else colors.secondaryBackground,
-                shape = RoundedCornerShape(8.dp),
+                shape = CircleShape,
                 modifier = Modifier
-                    .padding(end = 6.dp)
-                    .size(44.dp, 38.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(enabled = model.canSend) { model.send() }
+                    .padding(end = 4.dp)
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .clickable(enabled = model.canSend) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        model.send()
+                    }
                     .testTag("composer_send"),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         R.drawable.tabler_send_2,
                         contentDescription = "Send",
-                        tint = if (model.canSend) Color.White else colors.textMuted,
+                        tint = if (model.canSend) MaterialTheme.colorScheme.onPrimary else colors.textMuted,
                         modifier = Modifier.size(18.dp),
                     )
                 }
@@ -354,6 +323,36 @@ fun ComposerView(
             ) {
                 Text("Also send to channel", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                 Switch(checked = model.alsoInChannel, onCheckedChange = null)
+            }
+        }
+    }
+
+    if (showAdd) {
+        ActionSheet("Add to message", { showAdd = false }) {
+            Action(R.drawable.tabler_photo, "Photos and videos") {
+                photosLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+            }
+            Action(R.drawable.tabler_camera, "Take a photo") {
+                val dir = File(context.cacheDir, "camera").apply { mkdirs() }
+                val file = File(dir, "photo_${System.currentTimeMillis()}.jpg")
+                cameraFile = file
+                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                runCatching { cameraLauncher.launch(uri) }
+            }
+            Action(R.drawable.tabler_paperclip, "Files") { filesLauncher.launch(arrayOf("*/*")) }
+            if (!state?.gifProviders.isNullOrEmpty()) {
+                Action(R.drawable.tabler_gif, "GIF") { sheet = ComposerSheet.GIF }
+            }
+            Action(R.drawable.tabler_note, "Saved snippets") { sheet = ComposerSheet.SNIPPETS }
+            Action(R.drawable.tabler_clock, "Insert time") { sheet = ComposerSheet.TIME }
+            Action(R.drawable.tabler_chart_bar, "Create a poll", enabled = canWrite) { sheet = ComposerSheet.POLL }
+            Action(R.drawable.tabler_list_check, "Create a to-do list", enabled = canWrite) { sheet = ComposerSheet.TODO }
+            state?.callProvider?.let { provider ->
+                Action(
+                    R.drawable.tabler_video,
+                    "Start a ${callProviderName(provider)} call",
+                    enabled = canWrite && !model.isCalling,
+                ) { model.startCall(context) }
             }
         }
     }
@@ -397,6 +396,15 @@ fun ComposerView(
     }
 }
 
+private val COMPOSER_RADIUS = 24.dp
+
+@Composable
+private fun AddButton(onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.testTag("composer_add")) {
+        Icon(R.drawable.tabler_circle_plus, contentDescription = "Add", tint = ZooslackTheme.colors.textMuted)
+    }
+}
+
 @Composable
 private fun FormatBar(enabled: Boolean, onFormat: (Format) -> Unit) {
     Row(
@@ -434,7 +442,7 @@ private fun AttachmentChip(file: Attachment, onRemove: () -> Unit) {
     }
     Surface(
         shape = RoundedCornerShape(8.dp),
-        border = BorderStroke(1.dp, if (detail?.second == true) colors.badge else colors.border),
+        border = BorderStroke(1.dp, if (detail?.second == true) colors.danger else colors.border),
         color = colors.secondaryBackground,
     ) {
         Row(
@@ -449,7 +457,7 @@ private fun AttachmentChip(file: Attachment, onRemove: () -> Unit) {
                     Text(
                         detail.first,
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (detail.second) colors.badge else colors.textMuted,
+                        color = if (detail.second) colors.danger else colors.textMuted,
                     )
                 }
             }

@@ -144,7 +144,7 @@ internal fun ChannelFormDialog(
 
 @Composable
 internal fun FormProblem(text: String?) {
-    if (text != null) Text(text, style = MaterialTheme.typography.bodySmall, color = ZooslackTheme.colors.badge)
+    if (text != null) Text(text, style = MaterialTheme.typography.bodySmall, color = ZooslackTheme.colors.danger)
 }
 
 /** A list row that acts as a button. */
@@ -160,7 +160,7 @@ internal fun ActionRow(
     val colors = ZooslackTheme.colors
     val tint: Color = when {
         !enabled -> colors.textMuted
-        isDestructive -> colors.badge
+        isDestructive -> colors.danger
         else -> colors.accent
     }
     Row(

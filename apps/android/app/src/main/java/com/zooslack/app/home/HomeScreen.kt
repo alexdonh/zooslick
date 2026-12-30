@@ -1,29 +1,38 @@
 package com.zooslack.app.home
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -32,38 +41,47 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.zooslack.app.AppModel
-import com.zooslack.app.AppTab
+import com.zooslack.app.BuildConfig
 import com.zooslack.app.ConversationDestination
 import com.zooslack.app.Place
 import com.zooslack.app.R
 import com.zooslack.app.SpecialDestination
 import com.zooslack.app.ZooslackTheme
 import com.zooslack.app.parseHexColor
+import com.zooslack.app.shared.ActionSheet
 import com.zooslack.app.shared.BadgePill
 import com.zooslack.app.shared.BotBadge
 import com.zooslack.app.shared.EmojiView
 import com.zooslack.app.shared.Icon
+import com.zooslack.app.shared.RootBar
 import com.zooslack.app.shared.ZooslackAsyncImage
 import com.zooslack.app.shared.copyToClipboard
 import com.zooslack.app.shared.perform
@@ -82,161 +100,82 @@ import com.zooslack.core.TimelineTarget
 fun HomeScreen(
     app: AppModel,
     onOpenPlace: (Place) -> Unit,
-    onOpenSettings: () -> Unit = {},
-    onOpenChannels: () -> Unit = {},
-    onOpenPeople: () -> Unit = {},
-    onOpenNewMessage: () -> Unit = {},
-    onOpenChannelDetails: (ULong) -> Unit = {},
+    onOpenSettings: () -> Unit,
+    onOpenChannels: () -> Unit,
+    onOpenPeople: () -> Unit,
+    onOpenNewMessage: () -> Unit,
+    onOpenChannelDetails: (ULong) -> Unit,
 ) {
     val colors = ZooslackTheme.colors
     val scope = rememberCoroutineScope()
     val accountId = app.activeAccountId
-    var query by remember { mutableStateOf("") }
-    var unreadOnly by remember { mutableStateOf(false) }
-    var showInactive by remember { mutableStateOf(false) }
-    var showOrgMenu by remember { mutableStateOf(false) }
-    var showMoreMenu by remember { mutableStateOf(false) }
+    var unreadOnly by rememberSaveable { mutableStateOf(false) }
+    var showInactive by rememberSaveable { mutableStateOf(false) }
+    var showOrganizations by remember { mutableStateOf(false) }
+    var showMore by remember { mutableStateOf(false) }
     var showSwitcher by remember { mutableStateOf(false) }
     var leavingChannel by remember { mutableStateOf<ChannelRow?>(null) }
+    val scroll = TopAppBarDefaults.enterAlwaysScrollBehavior()
+    val name = app.activeAccount?.let { it.name.ifBlank { it.realmUrl } } ?: "Home"
 
-    LaunchedEffect(accountId, query, unreadOnly, showInactive) {
+    LaunchedEffect(accountId, unreadOnly, showInactive) {
         if (accountId != null) {
-            runCatching {
-                app.core.setSidebarFilter(accountId, SidebarFilter(query, unreadOnly, showInactive))
-            }
+            runCatching { app.core.setSidebarFilter(accountId, SidebarFilter("", unreadOnly, showInactive)) }
         }
     }
 
     Scaffold(
+        modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         containerColor = colors.contentBackground,
         topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = colors.contentBackground,
-                    titleContentColor = colors.textPrimary,
-                ),
-                title = {
-                    val active = app.activeAccount
-                    Text(
-                        text = active?.name?.ifBlank { active.realmUrl } ?: "Home",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                navigationIcon = {
-                    Box {
-                        IconButton(onClick = { showOrgMenu = true }) {
-                            Icon(R.drawable.tabler_building, contentDescription = "Switch organization")
-                        }
-                        DropdownMenu(expanded = showOrgMenu, onDismissRequest = { showOrgMenu = false }) {
-                            app.accounts.forEach { account ->
-                                DropdownMenuItem(
-                                    text = { Text(account.name.ifBlank { account.realmUrl }) },
-                                    trailingIcon = if (account.id == accountId) {
-                                        { Icon(R.drawable.tabler_check, contentDescription = null) }
-                                    } else {
-                                        null
-                                    },
-                                    onClick = {
-                                        showOrgMenu = false
-                                        app.selectAccount(account.id)
-                                    },
-                                )
-                            }
-                            DropdownMenuItem(
-                                text = { Text("Add Organization") },
-                                onClick = {
-                                    showOrgMenu = false
-                                    app.showAddAccount = true
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Content Gallery") },
-                                onClick = {
-                                    showOrgMenu = false
-                                    app.showContentGallery = true
-                                },
-                            )
-                        }
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { unreadOnly = !unreadOnly }) {
-                        Icon(
-                            R.drawable.tabler_filter,
-                            contentDescription = "Unread only",
-                            tint = if (unreadOnly) colors.accent else colors.textPrimary,
-                        )
-                    }
-                    IconButton(onClick = { showSwitcher = true }) {
-                        Icon(R.drawable.tabler_search, contentDescription = "Quick switcher")
-                    }
-                    Box {
-                        IconButton(onClick = { showMoreMenu = true }) {
-                            Icon(R.drawable.tabler_dots_vertical, contentDescription = "More")
-                        }
-                        DropdownMenu(expanded = showMoreMenu, onDismissRequest = { showMoreMenu = false }) {
-                            DropdownMenuItem(
-                                text = { Text("New message") },
-                                onClick = { showMoreMenu = false; onOpenNewMessage() },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Browse channels") },
-                                onClick = { showMoreMenu = false; onOpenChannels() },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("People and groups") },
-                                onClick = { showMoreMenu = false; onOpenPeople() },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Settings") },
-                                onClick = { showMoreMenu = false; onOpenSettings() },
-                            )
-                            if (accountId != null) {
-                                DropdownMenuItem(
-                                    text = { Text("Mark all read") },
-                                    onClick = {
-                                        showMoreMenu = false
-                                        perform(scope, app) { app.core.markRead(accountId, null) }
-                                    },
+            // the name makes room for the list, the way to jump stays
+            Column(modifier = Modifier.background(colors.sidebarBackground)) {
+                RootBar(
+                    title = name,
+                    scroll = scroll,
+                    leading = {
+                        IconButton(onClick = { showOrganizations = true }) {
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color.White.copy(alpha = 0.18f))
+                                    .semantics { contentDescription = "Switch organization" },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    name.take(1).uppercase(),
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.clearAndSetSemantics {},
                                 )
                             }
                         }
-                    }
-                },
-            )
+                    },
+                    actions = {
+                        IconButton(onClick = { showMore = true }) {
+                            Icon(R.drawable.tabler_dots, contentDescription = "More")
+                        }
+                    },
+                )
+                JumpField { showSwitcher = true }
+            }
+        },
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = onOpenNewMessage,
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+            ) { Icon(R.drawable.tabler_edit, contentDescription = "New message") }
         },
     ) { padding ->
         LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .testTag("home_list"),
+            modifier = Modifier.fillMaxSize().padding(padding).testTag("home_list"),
+            contentPadding = PaddingValues(bottom = 88.dp),
         ) {
-            item(key = "filter_bar") {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    placeholder = { Text("Filter channels & DMs") },
-                    singleLine = true,
-                    trailingIcon = if (query.isNotEmpty()) {
-                        {
-                            IconButton(onClick = { query = "" }) {
-                                Icon(R.drawable.tabler_x, contentDescription = "Clear filter")
-                            }
-                        }
-                    } else {
-                        null
-                    },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                )
-            }
-
             app.connectionState?.let { state ->
                 if (state !is ConnectionState.Live) {
-                    item(key = "conn_banner") {
-                        ConnectionBanner(app, state)
-                    }
+                    item(key = "conn_banner") { ConnectionBanner(app, state) }
                 }
             }
 
@@ -252,18 +191,64 @@ fun HomeScreen(
                     }
                 }
             } else {
-                items(app.sidebarRows, key = { it.stableKey() }) { row ->
-                    SidebarItemView(
-                        app = app,
-                        accountId = accountId,
-                        row = row,
-                        onOpenPlace = onOpenPlace,
-                        onToggleInactive = { showInactive = it },
-                        onOpenChannelDetails = onOpenChannelDetails,
-                        onAskLeaveChannel = { leavingChannel = it },
+                item(key = "tiles") { Tiles(app.sidebarRows, onOpenPlace) }
+                item(key = "filter") {
+                    FilterChip(
+                        selected = unreadOnly,
+                        onClick = { unreadOnly = !unreadOnly },
+                        label = { Text("Unread only") },
+                        leadingIcon = {
+                            Icon(
+                                if (unreadOnly) R.drawable.tabler_check else R.drawable.tabler_filter,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        },
+                        modifier = Modifier.padding(horizontal = 16.dp),
                     )
                 }
+                items(app.sidebarRows.filterNot(SidebarRow::isShortcut), key = { it.stableKey() }) { row ->
+                    Box(modifier = Modifier.animateItem()) {
+                        SidebarItemView(
+                            app = app,
+                            accountId = accountId,
+                            row = row,
+                            onOpenPlace = onOpenPlace,
+                            onToggleInactive = { showInactive = it },
+                            onOpenChannelDetails = onOpenChannelDetails,
+                            onAskLeaveChannel = { leavingChannel = it },
+                        )
+                    }
+                }
             }
+        }
+    }
+
+    if (showOrganizations) {
+        ActionSheet("Organizations", { showOrganizations = false }) {
+            app.accounts.forEach { account ->
+                Action(
+                    if (account.id == accountId) R.drawable.tabler_circle_check_filled else R.drawable.tabler_building,
+                    account.name.ifBlank { account.realmUrl },
+                ) { app.selectAccount(account.id) }
+            }
+            Action(R.drawable.tabler_plus, "Add organization") { app.showAddAccount = true }
+            if (BuildConfig.DEBUG) {
+                Action(R.drawable.tabler_photo, "Content gallery") { app.showContentGallery = true }
+            }
+        }
+    }
+
+    if (showMore) {
+        ActionSheet(null, { showMore = false }) {
+            Action(R.drawable.tabler_hash, "Browse channels", onClick = onOpenChannels)
+            Action(R.drawable.tabler_users, "People and groups", onClick = onOpenPeople)
+            if (accountId != null) {
+                Action(R.drawable.tabler_checks, "Mark all as read") {
+                    perform(scope, app) { app.core.markRead(accountId, null) }
+                }
+            }
+            Action(R.drawable.tabler_settings, "Settings", onClick = onOpenSettings)
         }
     }
 
@@ -271,7 +256,7 @@ fun HomeScreen(
         QuickSwitcherSheet(
             app = app,
             accountId = accountId,
-            title = "Jump To",
+            title = "Jump to",
             onDismiss = { showSwitcher = false },
             onSelect = { target ->
                 showSwitcher = false
@@ -293,12 +278,108 @@ fun HomeScreen(
                             perform(scope, app) { app.core.leaveChannel(accountId, channel.id) }
                         }
                     },
-                ) { Text("Leave", color = colors.badge) }
+                ) { Text("Leave", color = colors.danger) }
             },
             dismissButton = {
                 TextButton(onClick = { leavingChannel = null }) { Text("Cancel") }
             },
         )
+    }
+}
+
+/** Looks like a search field and opens the switcher, where the keyboard comes up. */
+@Composable
+private fun JumpField(onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp)
+            .fillMaxWidth()
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.16f))
+            .clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(R.drawable.tabler_search, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+        Text("Jump to…", color = Color.White, maxLines = 1)
+    }
+}
+
+/** Activity has a tab, everything else that is no conversation is a tile. */
+private fun SidebarRow.isShortcut() = when (this) {
+    is SidebarRow.Unreads, is SidebarRow.Feed, is SidebarRow.Threads, is SidebarRow.Activity,
+    is SidebarRow.Later, is SidebarRow.Outgoing,
+    -> true
+    else -> false
+}
+
+@Composable
+private fun Tiles(rows: List<SidebarRow>, onOpenPlace: (Place) -> Unit) {
+    fun open(to: SpecialDestination) = { onOpenPlace(Place.Special(to)) }
+    Row(
+        modifier = Modifier
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 16.dp)
+            .height(IntrinsicSize.Max),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        rows.forEach { row ->
+            when (row) {
+                is SidebarRow.Unreads -> Tile(R.drawable.tabler_inbox, "Unreads", row.unread, open(SpecialDestination.UNREADS))
+                is SidebarRow.Threads -> Tile(R.drawable.tabler_messages, "Threads", row.unread, open(SpecialDestination.THREADS))
+                is SidebarRow.Later -> Tile(R.drawable.tabler_bookmark, "Later", 0u, open(SpecialDestination.LATER))
+                is SidebarRow.Outgoing -> Tile(
+                    R.drawable.tabler_send,
+                    "Drafts & sent",
+                    row.drafts,
+                    open(SpecialDestination.OUTGOING),
+                    hasFailed = row.hasFailed,
+                )
+                is SidebarRow.Feed -> Tile(R.drawable.tabler_message, "All messages", 0u, open(SpecialDestination.FEED))
+                else -> {}
+            }
+        }
+    }
+}
+
+@Composable
+private fun Tile(@DrawableRes icon: Int, label: String, count: UInt, onClick: () -> Unit, hasFailed: Boolean = false) {
+    val colors = ZooslackTheme.colors
+    val detail = when {
+        hasFailed -> "Not sent"
+        count > 0u -> count.toString()
+        else -> null
+    }
+    Column(
+        modifier = Modifier
+            .widthIn(min = 104.dp)
+            .fillMaxHeight()
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.secondaryBackground)
+            .border(1.dp, colors.border, RoundedCornerShape(12.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(
+                if (hasFailed) R.drawable.tabler_alert_triangle else icon,
+                contentDescription = null,
+                tint = if (hasFailed) colors.danger else colors.textPrimary,
+                modifier = Modifier.size(22.dp),
+            )
+            if (detail != null) {
+                Text(
+                    detail,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = if (hasFailed) colors.danger else colors.accent,
+                )
+            }
+        }
+        Text(label, style = MaterialTheme.typography.bodySmall, color = colors.textPrimary)
     }
 }
 
@@ -329,7 +410,7 @@ private fun ConnectionBanner(app: AppModel, state: ConnectionState) {
                     Text(
                         "Signed out. Sign in again to reconnect.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = colors.badge,
+                        color = colors.danger,
                         modifier = Modifier.weight(1f),
                     )
                     TextButton(onClick = { app.showAddAccount = true }) { Text("Sign in") }
@@ -338,7 +419,7 @@ private fun ConnectionBanner(app: AppModel, state: ConnectionState) {
                     Text(
                         "Unsupported Zulip server (FL ${state.featureLevel}). Needs Zulip 12.0+ (FL 498).",
                         style = MaterialTheme.typography.bodySmall,
-                        color = colors.badge,
+                        color = colors.danger,
                     )
                 }
                 is ConnectionState.Live -> {}
@@ -363,45 +444,15 @@ private fun SidebarItemView(
     val context = LocalContext.current
 
     when (row) {
-        is SidebarRow.Unreads -> ShortcutRow(R.drawable.tabler_inbox, "Unreads", row.unread, false) {
-            onOpenPlace(Place.Special(SpecialDestination.UNREADS))
-        }
-        is SidebarRow.Feed -> ShortcutRow(R.drawable.tabler_messages, "All Messages & Recent", 0u, false) {
-            onOpenPlace(Place.Special(SpecialDestination.FEED))
-        }
-        is SidebarRow.Threads -> ShortcutRow(R.drawable.tabler_message_circle, "Threads", row.unread, false) {
-            onOpenPlace(Place.Special(SpecialDestination.THREADS))
-        }
-        is SidebarRow.Activity -> ShortcutRow(R.drawable.tabler_bell, "Activity", row.unread, true) {
-            app.selectedTab = AppTab.ACTIVITY
-        }
-        is SidebarRow.Later -> ShortcutRow(R.drawable.tabler_bookmark, "Later", 0u, false) {
-            app.selectedTab = AppTab.LATER
-        }
-        is SidebarRow.Outgoing -> {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onOpenPlace(Place.Special(SpecialDestination.OUTGOING)) }
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Icon(R.drawable.tabler_send_2, contentDescription = null, tint = colors.textMuted, modifier = Modifier.size(20.dp))
-                Text("Drafts & Sent", modifier = Modifier.weight(1f), color = colors.textPrimary)
-                if (row.hasFailed) {
-                    Icon(R.drawable.tabler_alert_triangle, contentDescription = "Failed messages", tint = colors.badge)
-                } else if (row.drafts > 0u) {
-                    BadgePill(row.drafts, highlight = false)
-                }
-            }
-        }
+        is SidebarRow.Unreads, is SidebarRow.Feed, is SidebarRow.Threads, is SidebarRow.Activity,
+        is SidebarRow.Later, is SidebarRow.Outgoing,
+        -> {} // tiles
         is SidebarRow.Section -> {
             val title = when (val s = row.section) {
-                is SidebarSection.Starred -> "STARRED"
-                is SidebarSection.Folder -> s.name.uppercase()
-                is SidebarSection.Channels -> "CHANNELS"
-                is SidebarSection.Dms -> "DIRECT MESSAGES"
+                is SidebarSection.Starred -> "Starred"
+                is SidebarSection.Folder -> s.name
+                is SidebarSection.Channels -> "Channels"
+                is SidebarSection.Dms -> "Direct messages"
             }
             Row(
                 modifier = Modifier
@@ -411,7 +462,8 @@ private fun SidebarItemView(
                             runCatching { app.core.collapseSection(accountId, row.section, !row.isCollapsed) }
                         }
                     }
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .heightIn(min = 48.dp)
+                    .padding(horizontal = 16.dp)
                     .semantics { heading() },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -424,8 +476,7 @@ private fun SidebarItemView(
                 )
                 Text(
                     title,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.titleSmall,
                     color = colors.textMuted,
                 )
             }
@@ -435,7 +486,8 @@ private fun SidebarItemView(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { onToggleInactive(!row.isExpanded) }
-                    .padding(horizontal = 18.dp, vertical = 8.dp),
+                    .heightIn(min = 48.dp)
+                    .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -460,52 +512,34 @@ private fun SidebarItemView(
                                 onOpenPlace(Place.Conversation(ConversationDestination(accountId, TimelineTarget.Topic(ch.id, ""))))
                             }
                         },
+                        onLongClickLabel = "More actions",
                         onLongClick = { showMenu = true },
                     ),
                 )
                 if (accountId != null) {
-                    DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                        val target = TimelineTarget.Topic(ch.id, "")
-                        DropdownMenuItem(
-                            text = { Text("Mark as read") },
-                            onClick = { showMenu = false; perform(scope, app) { app.core.markRead(accountId, target) } },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(if (ch.isMuted) "Unmute channel" else "Mute channel") },
-                            onClick = {
-                                showMenu = false
+                    val target = TimelineTarget.Topic(ch.id, "")
+                    if (showMenu) {
+                        ActionSheet("#${ch.name}", { showMenu = false }) {
+                            Action(R.drawable.tabler_checks, "Mark as read") { perform(scope, app) { app.core.markRead(accountId, target) } }
+                            Action(R.drawable.tabler_bell_off, if (ch.isMuted) "Unmute channel" else "Mute channel") {
                                 perform(scope, app) { app.core.setChannelMuted(accountId, ch.id, !ch.isMuted) }
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(if (ch.isPinned) "Unpin from top" else "Pin to top") },
-                            onClick = {
-                                showMenu = false
-                                perform(scope, app) { app.core.starChannel(accountId, ch.id, !ch.isPinned) }
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Copy link") },
-                            onClick = {
-                                showMenu = false
+                            }
+                            Action(
+                                if (ch.isPinned) R.drawable.tabler_pinned_off else R.drawable.tabler_pin,
+                                if (ch.isPinned) "Unpin from top" else "Pin to top",
+                            ) { perform(scope, app) { app.core.starChannel(accountId, ch.id, !ch.isPinned) } }
+                            Action(R.drawable.tabler_link, "Copy link") {
                                 runCatching { copyToClipboard(context, "link", app.core.conversationLink(accountId, target)) }
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Channel details") },
-                            onClick = { showMenu = false; onOpenChannelDetails(ch.id) },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Leave channel", color = colors.badge) },
-                            onClick = {
-                                showMenu = false
+                            }
+                            Action(R.drawable.tabler_info_circle, "Channel details") { onOpenChannelDetails(ch.id) }
+                            Action(R.drawable.tabler_logout, "Leave channel", isDestructive = true) {
                                 if (ch.leavesForGood) {
                                     onAskLeaveChannel(ch)
                                 } else {
                                     perform(scope, app) { app.core.leaveChannel(accountId, ch.id) }
                                 }
-                            },
-                        )
+                            }
+                        }
                     }
                 }
             }
@@ -524,53 +558,28 @@ private fun SidebarItemView(
                                 onOpenPlace(Place.Conversation(ConversationDestination(accountId, TimelineTarget.Dm(dm.userIds))))
                             }
                         },
+                        onLongClickLabel = "More actions",
                         onLongClick = { showMenu = true },
                     ),
                 )
                 if (accountId != null) {
-                    DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                        val target = TimelineTarget.Dm(dm.userIds)
-                        DropdownMenuItem(
-                            text = { Text("Mark as read") },
-                            onClick = { showMenu = false; perform(scope, app) { app.core.markRead(accountId, target) } },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Copy link") },
-                            onClick = {
-                                showMenu = false
+                    val target = TimelineTarget.Dm(dm.userIds)
+                    if (showMenu) {
+                        ActionSheet(dm.name, { showMenu = false }) {
+                            Action(R.drawable.tabler_checks, "Mark as read") { perform(scope, app) { app.core.markRead(accountId, target) } }
+                            Action(R.drawable.tabler_link, "Copy link") {
                                 runCatching { copyToClipboard(context, "link", app.core.conversationLink(accountId, target)) }
-                            },
-                        )
-                        if (dm.userIds.size == 1) {
-                            DropdownMenuItem(
-                                text = { Text("Mute person") },
-                                onClick = {
-                                    showMenu = false
+                            }
+                            if (dm.userIds.size == 1) {
+                                Action(R.drawable.tabler_volume_off, "Mute person") {
                                     perform(scope, app) { app.core.mutePerson(accountId, dm.userIds[0], true) }
-                                },
-                            )
+                                }
+                            }
                         }
                     }
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun ShortcutRow(icon: Int, label: String, count: UInt, highlight: Boolean, onClick: () -> Unit) {
-    val colors = ZooslackTheme.colors
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Icon(icon, contentDescription = null, tint = colors.textMuted, modifier = Modifier.size(20.dp))
-        Text(label, modifier = Modifier.weight(1f), color = colors.textPrimary)
-        if (count > 0u) BadgePill(count, highlight)
     }
 }
 
@@ -581,7 +590,8 @@ fun ChannelSidebarRowView(channel: ChannelRow, modifier: Modifier = Modifier) {
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 11.dp),
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -613,9 +623,10 @@ fun DmSidebarRowView(app: AppModel, accountId: Long, dm: DmRow, modifier: Modifi
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .heightIn(min = 52.dp)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Box(modifier = Modifier.size(28.dp)) {
             val avatar = dm.avatarUrl
@@ -677,20 +688,20 @@ fun DmsScreen(
     app: AppModel,
     accountId: Long,
     onOpenPlace: (Place) -> Unit,
-    onOpenNewMessage: () -> Unit = {},
+    onOpenNewMessage: () -> Unit,
 ) {
     val dms = app.dmRows.mapNotNull { (it as? SidebarRow.Dm)?.v1 }
     Scaffold(
         containerColor = ZooslackTheme.colors.contentBackground,
         topBar = {
-            TopAppBar(
-                title = { Text("DMs") },
-                actions = {
-                    IconButton(onClick = onOpenNewMessage) {
-                        Icon(R.drawable.tabler_edit, contentDescription = "New message")
-                    }
-                },
-            )
+            RootBar("Direct messages")
+        },
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = onOpenNewMessage,
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+            ) { Icon(R.drawable.tabler_edit, contentDescription = "New message") }
         },
     ) { padding ->
         if (dms.isEmpty()) {
@@ -698,7 +709,10 @@ fun DmsScreen(
                 Text("No direct messages yet.", color = ZooslackTheme.colors.textMuted)
             }
         } else {
-            LazyColumn(modifier = Modifier.fillMaxSize().padding(padding).testTag("dm_list")) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().padding(padding).testTag("dm_list"),
+                contentPadding = PaddingValues(top = 8.dp, bottom = 88.dp),
+            ) {
                 items(dms, key = { it.userIds.joinToString(",") }) { dm ->
                     DmSidebarRowView(
                         app = app,
@@ -726,11 +740,13 @@ fun QuickSwitcherSheet(
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<SwitcherRow>>(emptyList()) }
 
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
     LaunchedEffect(accountId, query) {
         results = runCatching { app.core.findPlaces(accountId, query) }.getOrDefault(emptyList())
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
             Text(
                 title,
@@ -741,9 +757,11 @@ fun QuickSwitcherSheet(
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text("Jump to channel, person, or thread…") },
+                placeholder = { Text("Channel, person or thread") },
+                leadingIcon = { Icon(R.drawable.tabler_search, contentDescription = null) },
+                shape = CircleShape,
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                modifier = Modifier.focusRequester(focus).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             )
             LazyColumn(modifier = Modifier.fillMaxWidth()) {
                 items(results) { row ->

@@ -107,7 +107,7 @@ fun MessageDetailsDialog(
                 null -> {
                     if (problem != null) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(problem!!, color = ZooslackTheme.colors.badge)
+                            Text(problem!!, color = ZooslackTheme.colors.danger)
                             TextButton(onClick = { scope.launch { load() } }) { Text("Try again") }
                         }
                     } else {

@@ -152,7 +152,7 @@ private fun SettingsHome(
             }
 
             SettingsDivider()
-            ActionRow("Sign out", color = colors.badge, modifier = Modifier.padding(top = 16.dp)) { isSigningOut = true }
+            ActionRow("Sign out", color = colors.danger, modifier = Modifier.padding(top = 16.dp)) { isSigningOut = true }
         }
     }
 
@@ -169,7 +169,7 @@ private fun SettingsHome(
                         app.signOut(accountId)
                         onBack()
                     },
-                ) { Text("Sign out", color = colors.badge) }
+                ) { Text("Sign out", color = colors.danger) }
             },
             dismissButton = { TextButton(onClick = { isSigningOut = false }) { Text("Cancel") } },
         )

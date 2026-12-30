@@ -382,7 +382,7 @@ fun MyFilesScreen(
                             load()
                         }
                     },
-                ) { Text("Delete", color = colors.badge) }
+                ) { Text("Delete", color = colors.danger) }
             },
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
         )
@@ -431,7 +431,7 @@ private fun MyFileRow(file: MyFile, onOpen: () -> Unit, onGoToMessage: (() -> Un
                 )
             }
             DropdownMenuItem(
-                text = { Text("Delete", color = colors.badge) },
+                text = { Text("Delete", color = colors.danger) },
                 onClick = {
                     showMenu = false
                     onDelete()
