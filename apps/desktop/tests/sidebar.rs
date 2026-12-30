@@ -67,6 +67,7 @@ fn follows_updates_and_the_keyboard(cx: &mut TestAppContext) {
                 SidebarEvent::OpenFeed => "feed".into(),
                 SidebarEvent::OpenThreads => "threads".into(),
                 SidebarEvent::OpenPage(_) => "page".into(),
+                SidebarEvent::OpenMyFiles => "my-files".into(),
                 SidebarEvent::Browse => "browse".into(),
                 SidebarEvent::NewMessage => "new message".into(),
                 SidebarEvent::SetStatus | SidebarEvent::ShowMe => unreachable!(),

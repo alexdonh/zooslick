@@ -23,6 +23,7 @@ use crate::{
     core,
     dialog::{Open, follow},
     feed::FeedView,
+    files::{FilesEvent, MyFilesView},
     list_page::{ListPage, Page, PageEvent, Source},
     log_error,
     people::{NewMessage, People, Profile, SetStatus},
@@ -65,6 +66,7 @@ enum Place {
     Unreads,
     Feed,
     Threads,
+    MyFiles,
     Page(Page),
     /// With what it found.
     Search(Entity<SearchView>),
@@ -74,6 +76,7 @@ enum Instead {
     Unreads(Entity<UnreadsView>, #[expect(dead_code)] Subscription),
     Feed(Entity<FeedView>, #[expect(dead_code)] Subscription),
     Threads(Entity<ThreadsView>, #[expect(dead_code)] Subscription),
+    MyFiles(Entity<MyFilesView>, #[expect(dead_code)] Subscription),
     Search(Entity<SearchView>, #[expect(dead_code)] Subscription),
     Page(Entity<ListPage>, #[expect(dead_code)] Subscription),
 }
@@ -124,6 +127,7 @@ impl AccountView {
             SidebarEvent::OpenFeed => self.open_feed(window, cx),
             SidebarEvent::OpenThreads => self.open_threads(window, cx),
             SidebarEvent::OpenPage(page) => self.open_page(*page, window, cx),
+            SidebarEvent::OpenMyFiles => self.open_my_files(window, cx),
             SidebarEvent::SetStatus => SetStatus::show(self.id, window, cx),
             SidebarEvent::ShowMe => match core(cx).me(self.id) {
                 Ok(me) => self.show_person(me.id, window, cx),
@@ -236,6 +240,24 @@ impl AccountView {
             }
             Err(e) => Accounts::notify(&e, cx),
         }
+        cx.notify();
+    }
+
+    pub fn open_my_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.remember(Place::MyFiles);
+        self.sidebar.update(cx, |sidebar, cx| sidebar.show_none(cx));
+        if let Some(Instead::MyFiles(..)) = self.instead {
+            return;
+        }
+        let view = MyFilesView::open(self.id, cx);
+        view.focus_handle(cx).focus(window, cx);
+        let events = cx.subscribe_in(&view, window, |this, _, event, window, cx| match event {
+            FilesEvent::Open(target, start) => this.open(target.clone(), *start, window, cx),
+            FilesEvent::OpenMessage(id) => this.open_message(*id, window, cx),
+            FilesEvent::OpenMyFiles => {}
+        });
+        self.instead = Some(Instead::MyFiles(view, events));
+        self.thread = None;
         cx.notify();
     }
 
@@ -382,7 +404,11 @@ impl AccountView {
             // it can go from one conversation to another
             Some(Instead::Search(..)) => true,
             Some(
-                Instead::Unreads(..) | Instead::Feed(..) | Instead::Threads(..) | Instead::Page(..),
+                Instead::Unreads(..)
+                | Instead::Feed(..)
+                | Instead::Threads(..)
+                | Instead::MyFiles(..)
+                | Instead::Page(..),
             ) => false,
         };
         let open = self.parts.as_ref().filter(|_| here && is_shown);
@@ -444,6 +470,8 @@ impl AccountView {
             TimelineEvent::Open(target, start) => self.open(target.clone(), *start, window, cx),
             TimelineEvent::OpenThread(target) => self.open_thread(target.clone(), window, cx),
             TimelineEvent::Tab => cx.notify(),
+            TimelineEvent::OpenMessage(id) => self.open_message(*id, window, cx),
+            TimelineEvent::OpenMyFiles => self.open_my_files(window, cx),
             TimelineEvent::Details(channel) => {
                 Details::show(self.id, *channel, Self::opener(cx), window, cx);
             }
@@ -464,6 +492,8 @@ impl AccountView {
                         ThreadEvent::Open(target, start) => {
                             this.open(target.clone(), *start, window, cx);
                         }
+                        ThreadEvent::OpenMessage(id) => this.open_message(*id, window, cx),
+                        ThreadEvent::OpenMyFiles => this.open_my_files(window, cx),
                     });
                 self.thread = Some((pane, events));
                 self.thread_width = width(THREAD_WIDTH, 380., cx);
@@ -485,18 +515,18 @@ impl AccountView {
 
     /// Without the thread beside it.
     fn main_focus(&self, cx: &App) -> FocusHandle {
-        let parts = self.parts.as_ref().map(|parts| {
-            let threads = parts.timeline.read(cx).threads.as_ref();
-            (parts, threads.map(|(view, _)| view))
-        });
+        let parts = self
+            .parts
+            .as_ref()
+            .map(|parts| (parts, parts.timeline.read(cx).tab_focus(cx)));
         match (&self.instead, parts) {
             (Some(Instead::Search(view, _)), _) => view.focus_handle(cx),
             (Some(Instead::Unreads(view, _)), _) => view.focus_handle(cx),
             (Some(Instead::Feed(view, _)), _) => view.focus_handle(cx),
+            (Some(Instead::MyFiles(view, _)), _) => view.focus_handle(cx),
             (Some(Instead::Page(view, _)), _) => view.focus_handle(cx),
-            (Some(Instead::Threads(view, _)), _) | (None, Some((_, Some(view)))) => {
-                view.focus_handle(cx)
-            }
+            (Some(Instead::Threads(view, _)), _) => view.focus_handle(cx),
+            (None, Some((_, Some(focus)))) => focus,
             (None, Some((parts, None))) => parts.composer.focus_handle(cx),
             (None, None) => self.sidebar.focus_handle(cx),
         }
@@ -527,6 +557,7 @@ impl AccountView {
             Place::Unreads => self.open_unreads(window, cx),
             Place::Feed => self.open_feed(window, cx),
             Place::Threads => self.open_threads(window, cx),
+            Place::MyFiles => self.open_my_files(window, cx),
             Place::Page(page) => self.open_page(page, window, cx),
             Place::Search(view) => self.show_search(view, window, cx),
         }
@@ -627,6 +658,7 @@ impl Render for AccountView {
             Instead::Unreads(view, _) => view.clone().into_any_element(),
             Instead::Feed(view, _) => view.clone().into_any_element(),
             Instead::Threads(view, _) => view.clone().into_any_element(),
+            Instead::MyFiles(view, _) => view.clone().into_any_element(),
             Instead::Search(view, _) => view.clone().into_any_element(),
             Instead::Page(view, _) => view.clone().into_any_element(),
         });
@@ -636,7 +668,7 @@ impl Render for AccountView {
             Some(parts) => v_flex()
                 .size_full()
                 .child(div().flex_1().min_h_0().child(parts.timeline.clone()))
-                .when(parts.timeline.read(cx).threads.is_none(), |view| {
+                .when(parts.timeline.read(cx).shows_messages(), |view| {
                     view.child(parts.composer.clone())
                 })
                 .into_any_element(),

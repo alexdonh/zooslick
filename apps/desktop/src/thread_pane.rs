@@ -22,8 +22,10 @@ use zoolip_core::{
 
 use crate::{
     account_view::follow_composer,
+    channel_tabs::{tab, tab_bar},
     composer::Composer,
     core,
+    files::{ConversationFilesView, FilesEvent},
     icons::IconName,
     timeline::{TimelineEvent, TimelineView},
 };
@@ -34,12 +36,16 @@ pub enum ThreadEvent {
     Close,
     /// A link leads there.
     Open(TimelineTarget, TimelineStart),
+    OpenMessage(u64),
+    OpenMyFiles,
 }
 
 pub struct ThreadPane {
     account: i64,
     timeline: Entity<TimelineView>,
     composer: Entity<Composer>,
+    /// Files tab shown in place of the thread messages when active.
+    files: Option<(Entity<ConversationFilesView>, Subscription)>,
     /// What the person wants to call a new thread.
     name: Entity<InputState>,
     /// Shown while that is empty.
@@ -67,6 +73,7 @@ impl ThreadPane {
             let name = cx.new(|cx| InputState::new(window, cx));
             Self {
                 account,
+                files: None,
                 automatic: None,
                 rename: None,
                 _events: [
@@ -130,6 +137,8 @@ impl ThreadPane {
             }
             // it is this one
             TimelineEvent::OpenThread(_) | TimelineEvent::Tab => {}
+            TimelineEvent::OpenMessage(id) => cx.emit(ThreadEvent::OpenMessage(*id)),
+            TimelineEvent::OpenMyFiles => cx.emit(ThreadEvent::OpenMyFiles),
             // only its header, which a pane does not have
             TimelineEvent::Details(_) => {}
         }
@@ -243,6 +252,51 @@ impl ThreadPane {
             })
     }
 
+    fn show_files(&mut self, show: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if show == self.files.is_some() {
+            return;
+        }
+        self.files = None;
+        if show {
+            let target = self.target(cx).clone();
+            let view = ConversationFilesView::open(self.account, target, cx);
+            view.focus_handle(cx).focus(window, cx);
+            let events = cx.subscribe_in(&view, window, |this, _, event, window, cx| match event {
+                FilesEvent::Open(target, start) => {
+                    if target == this.target(cx) {
+                        this.show_files(false, window, cx);
+                    } else {
+                        cx.emit(ThreadEvent::Open(target.clone(), *start));
+                    }
+                }
+                FilesEvent::OpenMessage(id) => cx.emit(ThreadEvent::OpenMessage(*id)),
+                FilesEvent::OpenMyFiles => cx.emit(ThreadEvent::OpenMyFiles),
+            });
+            self.files = Some((view, events));
+        } else {
+            self.focus(window, cx);
+        }
+        cx.notify();
+    }
+
+    fn tabs(&self, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
+        if matches!(self.target(cx), TimelineTarget::NewThread { .. }) {
+            return None;
+        }
+        let shows_files = self.files.is_some();
+        Some(
+            tab_bar(cx)
+                .child(
+                    tab("thread-tab-messages", "Messages", !shows_files, cx).on_click(
+                        cx.listener(|this, _, window, cx| this.show_files(false, window, cx)),
+                    ),
+                )
+                .child(tab("thread-tab-files", "Files", shows_files, cx).on_click(
+                    cx.listener(|this, _, window, cx| this.show_files(true, window, cx)),
+                )),
+        )
+    }
+
     fn header(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let theme = cx.theme();
         let target = self.target(cx);
@@ -346,7 +400,8 @@ impl Render for ThreadPane {
             .size_full()
             .bg(theme.background)
             .child(self.header(cx))
-            .when(is_linked, |pane| {
+            .children(self.tabs(cx))
+            .when(is_linked && self.files.is_none(), |pane| {
                 pane.child(
                     div()
                         .id("linked-thread")
@@ -361,7 +416,11 @@ impl Render for ThreadPane {
                         .child(notice),
                 )
             })
-            .child(div().flex_1().min_h_0().child(self.timeline.clone()))
-            .child(self.composer.clone())
+            .map(|pane| match &self.files {
+                Some((files, _)) => pane.child(div().flex_1().min_h_0().child(files.clone())),
+                None => pane
+                    .child(div().flex_1().min_h_0().child(self.timeline.clone()))
+                    .child(self.composer.clone()),
+            })
     }
 }

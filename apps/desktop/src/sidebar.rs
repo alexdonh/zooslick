@@ -56,6 +56,7 @@ pub enum SidebarEvent {
     OpenFeed,
     OpenThreads,
     OpenPage(Page),
+    OpenMyFiles,
     Browse,
     NewMessage,
     SetStatus,
@@ -259,6 +260,7 @@ impl Sidebar {
                 let menu = menu
                     .item(item("Set a status…", || SidebarEvent::SetStatus))
                     .item(item("Profile", || SidebarEvent::ShowMe))
+                    .item(item("My files", || SidebarEvent::OpenMyFiles))
                     .item(PopupMenuItem::new("Settings…").on_click(|_, window, cx| {
                         window.dispatch_action(Box::new(OpenSettings), cx);
                     }));

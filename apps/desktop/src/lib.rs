@@ -10,6 +10,7 @@ pub mod content;
 mod dialog;
 mod emoji_picker;
 mod feed;
+mod files;
 pub mod gallery;
 mod gif_picker;
 mod icons;

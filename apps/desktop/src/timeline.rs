@@ -33,6 +33,7 @@ use crate::{
     core,
     dialog::{Open, follow},
     emoji_picker::{EmojiPicker, PickerEvent, watch_emoji},
+    files::ConversationFilesView,
     icons::IconName,
     key,
     keymap::SearchHere,
@@ -72,10 +73,23 @@ pub enum TimelineEvent {
     Open(TimelineTarget, TimelineStart),
     /// To read or start the thread of a message.
     OpenThread(TimelineTarget),
-    /// The threads take the place of the messages, or the other way round.
+    /// The threads or files tab takes the place of the messages, or the other way round.
     Tab,
+    /// Open a message by id.
+    OpenMessage(u64),
+    /// Open the user's uploaded files.
+    OpenMyFiles,
     /// Of the channel with this id.
     Details(u64),
+}
+
+pub(crate) enum TimelineTab {
+    Messages,
+    Threads(Entity<ThreadsView>, #[expect(dead_code)] Subscription),
+    Files(
+        Entity<ConversationFilesView>,
+        #[expect(dead_code)] Subscription,
+    ),
 }
 
 pub struct TimelineView {
@@ -122,7 +136,7 @@ pub struct TimelineView {
     pub(crate) is_linked: bool,
     pub(crate) new_replies: u32,
     /// Shown in place of the messages.
-    pub(crate) threads: Option<(Entity<ThreadsView>, Subscription)>,
+    pub(crate) tab: TimelineTab,
     lightbox: Option<(Entity<Lightbox>, Subscription)>,
     is_calling: bool,
     focus: FocusHandle,
@@ -237,7 +251,7 @@ impl TimelineView {
             is_pane: false,
             is_linked: false,
             new_replies: 0,
-            threads: None,
+            tab: TimelineTab::Messages,
             lightbox: None,
             is_calling: false,
             focus: cx.focus_handle(),
@@ -250,6 +264,18 @@ impl TimelineView {
                 this.list.remeasure();
                 cx.notify();
             }),
+        }
+    }
+
+    pub(crate) fn shows_messages(&self) -> bool {
+        matches!(self.tab, TimelineTab::Messages)
+    }
+
+    pub(crate) fn tab_focus(&self, cx: &App) -> Option<FocusHandle> {
+        match &self.tab {
+            TimelineTab::Messages => None,
+            TimelineTab::Threads(view, _) => Some(view.focus_handle(cx)),
+            TimelineTab::Files(view, _) => Some(view.focus_handle(cx)),
         }
     }
 
@@ -1166,8 +1192,14 @@ impl Render for TimelineView {
                     .children(self.tabs(cx))
                     .children(self.new_replies_bar(cx))
             });
-        if let Some((threads, _)) = &self.threads {
-            return view.child(div().flex_1().min_h_0().child(threads.clone()));
+        match &self.tab {
+            TimelineTab::Threads(threads, _) => {
+                return view.child(div().flex_1().min_h_0().child(threads.clone()));
+            }
+            TimelineTab::Files(files, _) => {
+                return view.child(div().flex_1().min_h_0().child(files.clone()));
+            }
+            TimelineTab::Messages => {}
         }
         view.child(
             div()
