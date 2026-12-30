@@ -1,61 +1,6 @@
 import XCTest
 
-/// Against the server of `dev/zulip`, whose CA the simulator has to trust. Run with
-/// `TEST_RUNNER_ZULIP_LIVE=1 xcodebuild test ...`; skipped without.
-final class LiveTests: XCTestCase {
-    /// Launched once, because that takes longer than the tests.
-    private static let app = XCUIApplication()
-    private static var isReady = false
-    private static var alice: String?
-    private var app: XCUIApplication { Self.app }
-
-    override func setUpWithError() throws {
-        try XCTSkipUnless(ProcessInfo.processInfo.environment["ZULIP_LIVE"] == "1", "needs the dev server")
-        continueAfterFailure = false
-        if !Self.isReady {
-            app.launch()
-            signInIfNeeded()
-            Self.isReady = true
-        }
-        app.tabBars.buttons["Home"].tap()
-    }
-
-    private func signInIfNeeded() {
-        let server = app.textFields["login_server_field"]
-        guard server.waitForExistence(timeout: 3) else { return }
-        server.tap()
-        server.typeText("zulip.localhost:8443\n")
-        let email = app.textFields["login_email_field"]
-        XCTAssertTrue(email.waitForExistence(timeout: 15))
-        email.tap()
-        email.typeText("bob@zooslack.test")
-        let password = app.secureTextFields["login_password_field"]
-        password.tap()
-        password.typeText("zooslack-dev-password\n")
-        let notNow = app.buttons["Not Now"]
-        if notNow.waitForExistence(timeout: 3) {
-            notNow.tap()
-        }
-    }
-
-    private func shot(_ name: String) {
-        let shot = XCTAttachment(screenshot: app.screenshot())
-        shot.name = name
-        shot.lifetime = .keepAlways
-        add(shot)
-    }
-
-    private var messages: XCUIElementQuery {
-        app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'message-'"))
-    }
-
-    private func open(_ channel: String) {
-        let row = app.staticTexts[channel].firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 20), "no \(channel) in the sidebar")
-        row.tap()
-        XCTAssertTrue(messages.firstMatch.waitForExistence(timeout: 20), "no messages in \(channel)")
-    }
-
+final class LiveTests: LiveTestCase {
     func testChannelThreadAndBack() throws {
         shot("home")
         open("general")
@@ -67,7 +12,7 @@ final class LiveTests: XCTestCase {
         shot("channel")
 
         // Alice starts a thread while the channel is open
-        let topic = "phone \(UUID().uuidString.prefix(8))"
+        let topic = word("phone")
         try send("The first message of a thread", topic: topic)
         try send("An answer", topic: topic)
         let footer = app.buttons.matching(NSPredicate(format: "identifier == 'thread_footer' AND label BEGINSWITH %@", topic)).firstMatch
@@ -146,34 +91,85 @@ final class LiveTests: XCTestCase {
         return (tops, above)
     }
 
-    private func send(_ text: String, topic: String) throws {
-        if Self.alice == nil {
-            let login = try post("fetch_api_key", ["username": "alice@zooslack.test", "password": "zooslack-dev-password"])
-            let key = try XCTUnwrap(login["api_key"] as? String)
-            Self.alice = Data("alice@zooslack.test:\(key)".utf8).base64EncodedString()
-        }
-        _ = try post("messages", ["type": "channel", "to": "general", "topic": topic, "content": text])
+    func testComposerCompletesAndSends() throws {
+        open("general")
+        clearField()
+        assertAboveKeyboard(field)
+        assertAboveKeyboard(sendButton)
+        let word = "sent \(UUID().uuidString.prefix(8))"
+        field.typeText("Tiếng Việt 👋 \(word) @ali")
+        let alice = app.descendants(matching: .any)["completions"].buttons.firstMatch
+        XCTAssertTrue(alice.waitForExistence(timeout: 5), "no suggestions")
+        XCTAssertLessThanOrEqual(alice.frame.maxY, field.frame.minY)
+        shot("completions")
+        alice.tap()
+        XCTAssertTrue((field.value as? String ?? "").hasSuffix("@**Alice** "), "\(field.value ?? "")")
+        sendButton.tap()
+        let sent = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", word)).firstMatch
+        XCTAssertTrue(sent.waitForExistence(timeout: 10))
+        XCTAssertEqual(field.value as? String, "")
+        XCTAssertTrue(sent.isHittable)
+        XCTAssertLessThanOrEqual(sent.frame.maxY, field.frame.minY)
+
+        // many lines do not push the field behind the keyboard
+        field.typeText((1...12).map { "line \($0)" }.joined(separator: "\n"))
+        assertAboveKeyboard(field)
+        assertAboveKeyboard(sendButton)
+        shot("long text")
+        clearField()
     }
 
-    private func post(_ path: String, _ fields: [String: String]) throws -> [String: Any] {
-        var request = URLRequest(url: URL(string: "https://zulip.localhost:8443/api/v1/\(path)")!)
-        request.httpMethod = "POST"
-        var form = URLComponents()
-        form.queryItems = fields.map { URLQueryItem(name: $0, value: $1) }
-        request.httpBody = Data((form.percentEncodedQuery ?? "").utf8)
-        if let alice = Self.alice {
-            request.setValue("Basic \(alice)", forHTTPHeaderField: "Authorization")
+    func testDraftSurvivesRelaunch() {
+        open("general")
+        clearField()
+        let draft = "Bản nháp 📝 \(UUID().uuidString.prefix(8))"
+        field.typeText(draft)
+        app.terminate()
+        app.launch()
+        open("general")
+        XCTAssertEqual(field.value as? String, draft)
+        clearField()
+    }
+
+    func testPhotoAndFile() {
+        open("general")
+        clearField()
+        app.buttons["composer_add"].tap()
+        app.buttons["Photos and videos"].tap()
+        let photo = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo'")).firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout: 20), "no photos")
+        photo.tap()
+        shot("photo picker")
+        // the one of the picker; the other is ours
+        app.buttons.matching(NSPredicate(format: "identifier == 'Add'")).firstMatch.tap()
+        let chip = app.descendants(matching: .any).matching(identifier: "attachment")
+        let hasChip = chip.firstMatch.waitForExistence(timeout: 20)
+        shot("photo chosen")
+        XCTAssertTrue(hasChip, "the photo is not attached")
+        app.buttons["composer_add"].tap()
+        // the other one is a tab of the channel
+        let files = app.buttons.matching(NSPredicate(format: "label == 'Files' AND identifier == 'doc'")).firstMatch
+        XCTAssertTrue(files.waitForExistence(timeout: 5))
+        files.tap()
+        let file = app.cells.matching(NSPredicate(format: "label BEGINSWITH 'zooslack-test'")).firstMatch
+        if !file.waitForExistence(timeout: 5) {
+            app.buttons["Browse"].tap()
+            let phone = app.staticTexts["On My iPhone"].firstMatch
+            if phone.waitForExistence(timeout: 5) { phone.tap() }
         }
-        var result: Result<Data, Error> = .failure(URLError(.timedOut))
-        let done = expectation(description: path)
-        URLSession.shared.dataTask(with: request) { data, _, error in
-            result = data.map { .success($0) } ?? .failure(error ?? URLError(.unknown))
-            done.fulfill()
-        }.resume()
-        wait(for: [done], timeout: 15)
-        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: result.get()) as? [String: Any])
-        XCTAssertEqual(json["result"] as? String, "success", "\(json)")
-        return json
+        XCTAssertTrue(file.waitForExistence(timeout: 10), "no zooslack-test.txt in the files of the phone")
+        file.tap()
+        if app.buttons["Open"].exists { app.buttons["Open"].tap() }
+        XCTAssertTrue(chip.element(boundBy: 1).waitForExistence(timeout: 10))
+        let word = "files \(UUID().uuidString.prefix(8))"
+        field.typeText(word)
+        let isReady = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: sendButton)
+        wait(for: [isReady], timeout: 30)
+        shot("attachments")
+        sendButton.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", word)).firstMatch.waitForExistence(timeout: 10))
+        XCTAssertFalse(chip.firstMatch.exists)
+        shot("sent files")
     }
 
     func testDirectMessages() {

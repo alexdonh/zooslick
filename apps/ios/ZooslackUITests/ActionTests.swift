@@ -1,0 +1,112 @@
+import XCTest
+
+/// What can be done with a message, and the lists where it then shows.
+final class ActionTests: LiveTestCase {
+    private func serverMessage(_ id: UInt64) throws -> [String: Any] {
+        try XCTUnwrap(serverMessages().first { $0["id"] as? UInt64 == id })
+    }
+
+    func testReactEditQuoteDelete() throws {
+        let mine = word("mine")
+        let id = try XCTUnwrap(call("bob", "POST", "messages", [
+            "type": "channel", "to": "general", "topic": "", "content": mine,
+        ])["id"] as? UInt64)
+        openAtEnd("general")
+        clearField()
+
+        let row = text(mine)
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.press(forDuration: 0.8)
+        let react = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'React with'")).firstMatch
+        XCTAssertTrue(react.waitForExistence(timeout: 5))
+        shot("actions")
+        react.tap()
+        try eventually("one reaction") { try (serverMessage(id)["reactions"] as? [Any])?.count == 1 }
+
+        act("Edit message", on: mine)
+        let edit = app.descendants(matching: .any)["edit_text"].firstMatch
+        XCTAssertTrue(edit.waitForExistence(timeout: 10))
+        edit.tap()
+        edit.typeText(" changed")
+        shot("edit")
+        app.buttons["Save"].tap()
+        try eventually("edited") { try (serverMessage(id)["content"] as? String ?? "").contains("changed") }
+
+        act("Quote", on: mine)
+        try eventually("quoted") { (field.value as? String ?? "").contains("```quote") }
+        clearField()
+        goHome()
+        openAtEnd("general")
+
+        act("Delete message…", on: mine)
+        let delete = app.buttons["Delete"].firstMatch
+        XCTAssertTrue(delete.waitForExistence(timeout: 5))
+        delete.tap()
+        try eventually("deleted") { try !serverMessages().contains { $0["id"] as? UInt64 == id } }
+        XCTAssertTrue(text(mine).waitForNonExistence(timeout: 10))
+    }
+
+    func testSaveRemindActivityAndForward() throws {
+        let news = word("later")
+        openAtEnd("general")
+        let id = try send("@**Bob** \(news)", topic: "")
+        act("Save", on: news)
+        try eventually("saved") { try (serverMessage(id)["flags"] as? [String] ?? []).contains("starred") }
+
+        act("Remind me about this", on: news)
+        let tomorrow = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Tomorrow'")).firstMatch
+        XCTAssertTrue(tomorrow.waitForExistence(timeout: 5))
+        tomorrow.tap()
+        XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 10))
+        shot("reminder")
+        app.alerts.buttons.firstMatch.tap()
+
+        act("Forward…", on: news)
+        XCTAssertTrue(app.navigationBars["Forward"].waitForExistence(timeout: 5))
+        shot("forward")
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.navigationBars["Forward"].waitForNonExistence(timeout: 5))
+
+        goHome()
+        app.tabBars.buttons["Later"].tap()
+        XCTAssertTrue(text(news).waitForExistence(timeout: 15), "not in Later")
+        shot("later")
+        app.buttons["Reminders"].tap()
+        XCTAssertTrue(text(news).waitForExistence(timeout: 15), "no reminder")
+        shot("reminders")
+
+        app.tabBars.buttons["Activity"].tap()
+        XCTAssertTrue(text(news).waitForExistence(timeout: 15), "not in Activity")
+        shot("activity")
+        // live, and a tap leads there
+        let live = word("live")
+        try send("@**Bob** \(live)", topic: "")
+        XCTAssertTrue(text(live).waitForExistence(timeout: 10), "not live")
+        text(live).tap()
+        XCTAssertTrue(app.navigationBars["#general"].waitForExistence(timeout: 10))
+        XCTAssertTrue(text(live).waitForExistence(timeout: 10))
+        app.navigationBars.buttons["BackButton"].tap()
+    }
+
+    func testSearch() throws {
+        let needle = "needle\(UUID().uuidString.prefix(6))"
+        try send("Find the \(needle) here", topic: "")
+        app.tabBars.buttons["Search"].tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        shot("search start")
+        search.tap()
+        search.typeText("from:alice in:#general \(needle)\n")
+        let hit = text(needle)
+        // the server indexes new messages a moment later
+        for _ in 0..<5 where !hit.waitForExistence(timeout: 3) {
+            search.tap()
+            search.typeText("\n")
+        }
+        XCTAssertTrue(hit.exists, "nothing found")
+        shot("search")
+        hit.tap()
+        XCTAssertTrue(app.navigationBars["#general"].waitForExistence(timeout: 10))
+        XCTAssertTrue(text(needle).waitForExistence(timeout: 10))
+    }
+}
