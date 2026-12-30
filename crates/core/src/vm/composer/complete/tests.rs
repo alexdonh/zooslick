@@ -353,8 +353,9 @@ fn replaces_what_was_typed() {
     ] {
         assert_eq!(app.complete(text, 4).unwrap().rows[0].insert, insert);
     }
-    assert_eq!(app.inserts("/"), ["/me", "/poll"]);
+    assert_eq!(app.inserts("/"), ["/me", "/poll", "/todo"]);
     assert_eq!(app.inserts("/po"), ["/poll"]);
+    assert_eq!(app.inserts("/to"), ["/todo"]);
 }
 
 #[test]

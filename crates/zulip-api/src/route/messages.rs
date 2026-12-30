@@ -386,6 +386,17 @@ impl Client {
         let response: Response = self.get(&format!("messages/{id}/history"), params).await?;
         Ok(response.message_history)
     }
+
+    /// Turns markdown into the HTML the server would show, without sending a message.
+    pub async fn render_message(&self, content: &str) -> Result<String> {
+        #[derive(Deserialize)]
+        struct Response {
+            rendered: String,
+        }
+        let params = Params::new().raw("content", content);
+        let response: Response = self.post("messages/render", params).await?;
+        Ok(response.rendered)
+    }
 }
 
 #[cfg(test)]
@@ -461,6 +472,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn renders_markdown() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({"rendered": "<p><strong>hi</strong></p>"})),
+            )
+            .mount(&server)
+            .await;
+        let client = Client::build(server.uri().parse().unwrap(), None, None).unwrap();
+        let html = client.render_message("**hi**").await.unwrap();
+        assert_eq!(html, "<p><strong>hi</strong></p>");
+        let requests = server.received_requests().await.unwrap();
+        assert_eq!(requests[0].url.path(), "/api/v1/messages/render");
+        assert_eq!(String::from_utf8_lossy(&requests[0].body), "content=**hi**");
+    }
+
+    #[tokio::test]
     async fn live_messages() {
         let Some(alice) = live::user("alice").await else {
             return;
@@ -482,6 +511,10 @@ mod tests {
         let sent = bob.message(id).await.unwrap();
         assert_eq!(sent.subject, "");
         assert_eq!(sent.content, "<p><strong>first</strong></p>");
+        assert_eq!(
+            bob.render_message("**first**").await.unwrap(),
+            "<p><strong>first</strong></p>"
+        );
         assert_eq!(sent.stream_id, Some(general));
         assert!(sent.flags.contains(&"read".into()));
         let by_id = bob.messages_by_id(&[id, u32::MAX.into()]).await.unwrap();

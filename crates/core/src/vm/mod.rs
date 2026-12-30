@@ -25,7 +25,8 @@ pub use accounts::AccountRow;
 pub use channels::{ChannelDetails, ChannelItem, ChannelLevel};
 pub use composer::{
     Attachment, AttachmentState, Blocked, Completion, CompletionKind, Completions, Composer,
-    ComposerState, Edit, Format, UploadError, toggle_format,
+    ComposerState, Edit, Format, MAX_SNIPPET_TITLE, SnippetRow, UploadError, format_poll,
+    format_todo, global_time, html_to_markdown, link_over_selection, toggle_format,
 };
 pub use details::VersionRow;
 pub use diff::{ListDiff, apply};

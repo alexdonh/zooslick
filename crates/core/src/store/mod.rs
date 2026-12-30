@@ -18,7 +18,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use zoolip_api::{
-    Changes, Draft, EventData, PresenceUpdate, Reminder, ScheduledMessage, Snapshot, UserSettings,
+    Changes, Draft, EventData, PresenceUpdate, Reminder, SavedSnippet, ScheduledMessage, Snapshot,
+    UserSettings,
 };
 
 pub(crate) use channels::{Channels, TopicKey};
@@ -57,6 +58,7 @@ pub(crate) struct Store {
     /// Not sent yet, or failed.
     pub scheduled: BTreeMap<u64, ScheduledMessage>,
     pub reminders: BTreeMap<u64, Reminder>,
+    pub saved_snippets: BTreeMap<u64, SavedSnippet>,
 }
 
 impl Store {
@@ -109,10 +111,12 @@ impl Store {
             drafts: BTreeMap::new(),
             scheduled: BTreeMap::new(),
             reminders: BTreeMap::new(),
+            saved_snippets: BTreeMap::new(),
         };
         store.add_drafts(s.drafts);
         store.add_scheduled(s.scheduled_messages);
         store.add_reminders(s.reminders);
+        store.add_snippets(s.saved_snippets);
         for dm in s.recent_private_conversations {
             let place = Conversation::dm(dm.user_ids, s.user_id);
             store.see_dm(place, dm.max_message_id);
@@ -151,6 +155,12 @@ impl Store {
         let reminders = reminders.into_iter();
         self.reminders
             .extend(reminders.map(|reminder| (reminder.reminder_id, reminder)));
+    }
+
+    fn add_snippets(&mut self, snippets: Vec<SavedSnippet>) {
+        let snippets = snippets.into_iter();
+        self.saved_snippets
+            .extend(snippets.map(|snippet| (snippet.id, snippet)));
     }
 
     fn star(&mut self, event: &EventData) {
@@ -251,6 +261,12 @@ impl Store {
             } => drop(self.scheduled.remove(&scheduled_message_id)),
             RemindersAdded { reminders } => self.add_reminders(reminders),
             ReminderRemoved { reminder_id } => drop(self.reminders.remove(&reminder_id)),
+            SnippetAdded { saved_snippet } | SnippetChanged { saved_snippet } => {
+                self.add_snippets(vec![saved_snippet]);
+            }
+            SnippetRemoved { saved_snippet_id } => {
+                drop(self.saved_snippets.remove(&saved_snippet_id));
+            }
 
             Presence { presences } => self.presences.add(presences),
 

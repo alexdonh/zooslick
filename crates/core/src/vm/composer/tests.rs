@@ -562,3 +562,64 @@ fn live_composer() {
     });
     block_on(clean).unwrap();
 }
+
+#[test]
+fn send_text_keeps_the_draft() {
+    let core = core();
+    let live = core.pretend(1, snapshot());
+    let composer = core.composer(1, topic("a")).unwrap();
+    composer.edit("still writing");
+    assert!(state_now(&composer).can_write);
+    assert!(
+        composer
+            .send_text("/poll Lunch?\nPho\nPizza", false)
+            .unwrap()
+    );
+    assert_eq!(composer.text(), "still writing");
+    let place = topic("a").place(8);
+    let sent: Vec<_> = live
+        .lock()
+        .outbox
+        .at(&place, 8)
+        .map(|m| m.text.clone())
+        .collect();
+    assert_eq!(sent, ["/poll Lunch?\nPho\nPizza"]);
+    assert!(!composer.send_text("   ", false).unwrap());
+
+    // empty preview skips the server
+    assert_eq!(
+        block_on(core.composer(1, topic("empty")).unwrap().preview()).unwrap(),
+        vec![]
+    );
+}
+
+#[test]
+fn live_preview_renders_like_the_server() {
+    if std::env::var("ZULIP_LIVE").as_deref() != Ok("1") {
+        return;
+    }
+    let core = core_with(Default::default());
+    let login = core.login_password(
+        "zulip.localhost:8443".into(),
+        "bob@zoolip.test".into(),
+        "zoolip-dev-password".into(),
+    );
+    let bob = block_on(login).unwrap().id;
+    let _states = core.connect(bob).unwrap();
+    let start = std::time::Instant::now();
+    while core.read_live(bob, |live| live.store.is_none()).unwrap() {
+        assert!(start.elapsed().as_secs() < 20, "no snapshot");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let composer = core
+        .composer(bob, TimelineTarget::Dm { user_ids: vec![] })
+        .unwrap();
+    composer.edit("**bold** and <time:2026-12-30T09:00:00+07:00>\n```spoiler Top\nHidden\n```");
+    let blocks = block_on(composer.preview()).unwrap();
+    let text = crate::content::plain_text(&blocks);
+    assert!(text.contains("bold"), "{blocks:?}");
+    assert!(
+        blocks.iter().any(|b| matches!(b, Block::Spoiler { .. })),
+        "{blocks:?}"
+    );
+}

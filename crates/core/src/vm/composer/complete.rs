@@ -26,7 +26,7 @@ const WILDCARDS: [&str; 5] = ["all", "everyone", "channel", "stream", "topic"];
 pub(crate) const ZULIP: &str = "/static/generated/emoji/images/emoji/unicode/zulip.png";
 /// Codes, as the web app has them.
 pub(crate) const POPULAR: [&str; 6] = ["1f44d", "1f389", "1f642", "2764", "1f6e0", "1f419"];
-const COMMANDS: [&str; 2] = ["me", "poll"];
+const COMMANDS: [&str; 3] = ["me", "poll", "todo"];
 
 /// What could go in place of the text from `start` to `end`, in bytes. Never empty.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -3,6 +3,8 @@
 
 mod complete;
 mod format;
+mod paste;
+mod snippets;
 mod typing;
 
 use std::{
@@ -27,11 +29,14 @@ pub(crate) use self::complete::quality;
 use self::{complete::Context, typing::Typed};
 pub use self::{
     complete::{Completion, CompletionKind, Completions},
-    format::{Edit, Format, toggle_format},
+    format::{Edit, Format, format_poll, format_todo, global_time, toggle_format},
+    paste::{html_to_markdown, link_over_selection},
+    snippets::{MAX_SNIPPET_TITLE, SnippetRow},
 };
 use super::{TimelineTarget, planned::maybe_done, renames};
 use crate::{
     AbortOnDrop, Core, Result,
+    content::{Block, parse},
     session::Session,
     store::{
         Conversation, Store,
@@ -62,6 +67,8 @@ pub struct ComposerState {
     pub revision: u64,
     /// A thread that does not exist yet cannot be sent later.
     pub can_schedule: bool,
+    /// Whether the person can send a message here at all (even while the text field is empty).
+    pub can_write: bool,
     /// Why the message cannot be sent now.
     pub blocked: Option<Blocked>,
 }
@@ -346,6 +353,59 @@ impl Composer {
             Ok(true)
         });
         sent.unwrap_or(Ok(false))
+    }
+
+    /// Sends a standalone message (such as `/poll` or `/todo`) to this composer's destination
+    /// without touching the current draft or attachments.
+    pub fn send_text(&self, text: &str, also_in_channel: bool) -> Result<bool> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Ok(false);
+        }
+        let sent = self.link.connected(|_, live| {
+            let composers = self.link.composers.lock();
+            let Some(open) = composers.get(&self.link.id) else {
+                return Ok(false);
+            };
+            if !open.can_write(Some(live)) {
+                return Ok(false);
+            }
+            let limit = live
+                .store
+                .as_ref()
+                .map_or(usize::MAX, |s| s.realm.limits.max_message_length);
+            if text.chars().count() > limit {
+                return Err(crate::Error::TooLong(limit));
+            }
+            let target = open.target.clone();
+            drop(composers);
+            live.outbox
+                .add(target, text.to_owned(), also_in_channel, now(), |_| Ok(()))?;
+            live.publish();
+            Ok(true)
+        });
+        sent.unwrap_or(Ok(false))
+    }
+
+    /// Renders what would be sent now on the server, without sending it.
+    pub fn preview(&self) -> impl Future<Output = Result<Vec<Block>>> + use<> {
+        let link = self.link.clone();
+        let task = self.rt.spawn(async move {
+            let ready = link.connected(|client, live| {
+                let composers = link.composers.lock();
+                let open = composers.get(&link.id)?;
+                Some((client.clone(), live.realm().clone(), open.draft().body()))
+            });
+            let Some((client, realm, body)) = ready.flatten() else {
+                return Err(crate::Error::NotConnected);
+            };
+            if body.is_empty() {
+                return Ok(vec![]);
+            }
+            let html = client.render_message(&body).await?;
+            Ok(parse(&html, &realm))
+        });
+        async move { task.await.unwrap_or(Err(crate::Error::NotConnected)) }
     }
 
     /// Lets the server send the message at that time, in seconds since 1970, and starts an
@@ -848,6 +908,15 @@ impl Open {
         channel.is_some_and(|c| store.topics_policy(c) != TopicsPolicy::DisableEmptyTopic)
     }
 
+    /// Whether anything at all can be sent here right now.
+    fn can_write(&self, live: Option<&LiveData>) -> bool {
+        let Some(live) = live.filter(|live| live.is_signed_in()) else {
+            return false;
+        };
+        let store = live.store.as_ref();
+        store.and_then(|store| self.refused(store, live)).is_none()
+    }
+
     /// Without `live` it is as before.
     fn publish(&mut self, blocked: Option<Blocked>, live: Option<&LiveData>) {
         let store = live.and_then(|live| live.store.as_ref());
@@ -871,6 +940,7 @@ impl Open {
             names,
             revision: self.revision,
             can_schedule: !matches!(self.target, TimelineTarget::NewThread { .. }),
+            can_write: self.can_write(live),
             blocked,
         };
         if self.sent.as_ref() != Some(&state) {
