@@ -67,7 +67,7 @@ echo "build-ios: generating Swift bindings and C headers..."
     "$HOST_LIB" "$SWIFT_DIR"
 
 ./target/debug/uniffi-bindgen-swift \
-    --headers --modulemap --xcframework \
+    --headers --modulemap \
     --module-name ZooslackFFI \
     --modulemap-filename module.modulemap \
     "$HOST_LIB" "$HEADERS_DIR"

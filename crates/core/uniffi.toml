@@ -3,7 +3,15 @@ module_name = "ZooslackCore"
 ffi_module_name = "ZooslackFFI"
 ffi_module_filename = "ZooslackCoreFFI"
 
+[bindings.swift.rename]
+Image = "ContentImage"
+Section = "SidebarSection"
+
 [bindings.kotlin]
 package_name = "com.zooslack.core"
 cdylib_name = "zooslack_ffi"
 android = true
+
+[bindings.kotlin.rename]
+Image = "ContentImage"
+Section = "SidebarSection"
