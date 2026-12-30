@@ -2,7 +2,6 @@ package com.zooslack.app
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -25,7 +24,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.dp
+import com.zooslack.app.content.ContentGalleryScreen
+import com.zooslack.app.home.DmsScreen
+import com.zooslack.app.home.HomeScreen
+import com.zooslack.app.threads.ThreadsScreen
+import com.zooslack.app.timeline.TimelineScreen
+import com.zooslack.core.ThreadScope
 
 sealed class Place {
     data class Conversation(val destination: ConversationDestination) : Place()
@@ -40,7 +44,10 @@ fun ZooslackRoot(app: AppModel) {
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             when {
-                app.showContentGallery -> ContentGalleryHost(onClose = { app.showContentGallery = false })
+                app.showContentGallery -> ContentGalleryScreen(
+                    app = app,
+                    onClose = { app.showContentGallery = false },
+                )
                 app.accounts.isEmpty() -> LoginScreen(app = app, isModal = false, onDismiss = {})
                 else -> MainTabScaffold(app = app)
             }
@@ -64,20 +71,6 @@ fun ZooslackRoot(app: AppModel) {
 }
 
 @Composable
-private fun ContentGalleryHost(onClose: () -> Unit) {
-    Scaffold { padding ->
-        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-            TextButton(onClick = onClose, modifier = Modifier.padding(8.dp)) {
-                Text("Done")
-            }
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("Content Gallery loads in P8.3.", modifier = Modifier.testTag("content_gallery"))
-            }
-        }
-    }
-}
-
-@Composable
 fun MainTabScaffold(app: AppModel) {
     val stacks = remember(app.activeAccountId) {
         mutableStateMapOf<AppTab, List<Place>>().apply {
@@ -94,83 +87,101 @@ fun MainTabScaffold(app: AppModel) {
 
     val currentStack = stacks[app.selectedTab].orEmpty()
     val canPop = currentStack.isNotEmpty()
-    BackHandler(enabled = canPop) {
+    val pop: () -> Unit = {
         val s = stacks[app.selectedTab].orEmpty()
-        if (s.isNotEmpty()) {
-            stacks[app.selectedTab] = s.dropLast(1)
-        }
+        if (s.isNotEmpty()) stacks[app.selectedTab] = s.dropLast(1)
     }
+    BackHandler(enabled = canPop, onBack = pop)
 
     val openPlace: (Place) -> Unit = { place ->
         val tab = app.selectedTab
         stacks[tab] = stacks[tab].orEmpty() + place
     }
+    val openConversation: (ConversationDestination) -> Unit = { dest ->
+        openPlace(Place.Conversation(dest))
+    }
+
+    val accountId = app.activeAccountId
+    val top = currentStack.lastOrNull()
 
     Scaffold(
         containerColor = ZooslackTheme.colors.contentBackground,
         bottomBar = {
-            NavigationBar(containerColor = ZooslackTheme.colors.secondaryBackground) {
-                NavigationBarItem(
-                    selected = app.selectedTab == AppTab.HOME,
-                    onClick = { app.selectedTab = AppTab.HOME },
-                    icon = { Icon(Icons.Outlined.Home, contentDescription = null) },
-                    label = { Text("Home") },
-                    modifier = Modifier.testTag("tab_home"),
-                )
-                NavigationBarItem(
-                    selected = app.selectedTab == AppTab.DMS,
-                    onClick = { app.selectedTab = AppTab.DMS },
-                    icon = { Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null) },
-                    label = { Text("DMs") },
-                    modifier = Modifier.testTag("tab_dms"),
-                )
-                NavigationBarItem(
-                    selected = app.selectedTab == AppTab.ACTIVITY,
-                    onClick = { app.selectedTab = AppTab.ACTIVITY },
-                    icon = { Icon(Icons.Outlined.Notifications, contentDescription = null) },
-                    label = { Text("Activity") },
-                    modifier = Modifier.testTag("tab_activity"),
-                )
-                NavigationBarItem(
-                    selected = app.selectedTab == AppTab.LATER,
-                    onClick = { app.selectedTab = AppTab.LATER },
-                    icon = { Icon(Icons.Outlined.BookmarkBorder, contentDescription = null) },
-                    label = { Text("Later") },
-                    modifier = Modifier.testTag("tab_later"),
-                )
-                NavigationBarItem(
-                    selected = app.selectedTab == AppTab.SEARCH,
-                    onClick = { app.selectedTab = AppTab.SEARCH },
-                    icon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                    label = { Text("Search") },
-                    modifier = Modifier.testTag("tab_search"),
-                )
+            if (top == null) {
+                NavigationBar(containerColor = ZooslackTheme.colors.secondaryBackground) {
+                    NavigationBarItem(
+                        selected = app.selectedTab == AppTab.HOME,
+                        onClick = { app.selectedTab = AppTab.HOME },
+                        icon = { Icon(Icons.Outlined.Home, contentDescription = null) },
+                        label = { Text("Home") },
+                        modifier = Modifier.testTag("tab_home"),
+                    )
+                    NavigationBarItem(
+                        selected = app.selectedTab == AppTab.DMS,
+                        onClick = { app.selectedTab = AppTab.DMS },
+                        icon = { Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null) },
+                        label = { Text("DMs") },
+                        modifier = Modifier.testTag("tab_dms"),
+                    )
+                    NavigationBarItem(
+                        selected = app.selectedTab == AppTab.ACTIVITY,
+                        onClick = { app.selectedTab = AppTab.ACTIVITY },
+                        icon = { Icon(Icons.Outlined.Notifications, contentDescription = null) },
+                        label = { Text("Activity") },
+                        modifier = Modifier.testTag("tab_activity"),
+                    )
+                    NavigationBarItem(
+                        selected = app.selectedTab == AppTab.LATER,
+                        onClick = { app.selectedTab = AppTab.LATER },
+                        icon = { Icon(Icons.Outlined.BookmarkBorder, contentDescription = null) },
+                        label = { Text("Later") },
+                        modifier = Modifier.testTag("tab_later"),
+                    )
+                    NavigationBarItem(
+                        selected = app.selectedTab == AppTab.SEARCH,
+                        onClick = { app.selectedTab = AppTab.SEARCH },
+                        icon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                        label = { Text("Search") },
+                        modifier = Modifier.testTag("tab_search"),
+                    )
+                }
             }
         },
     ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .testTag("main_tabs"),
-            contentAlignment = Alignment.Center,
-        ) {
-            val active = app.activeAccount
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = active?.name?.ifBlank { active.realmUrl } ?: "Zooslack",
-                    modifier = Modifier.testTag("active_realm_name"),
+        Box(modifier = Modifier.fillMaxSize().padding(innerPadding).testTag("main_tabs")) {
+            when {
+                top is Place.Conversation -> TimelineScreen(
+                    app = app,
+                    destination = top.destination,
+                    showBack = true,
+                    onBack = pop,
+                    onOpenConversation = openConversation,
                 )
-                Text(
-                    text = app.selectedTab.name,
-                    color = ZooslackTheme.colors.textMuted,
-                )
-                if (canPop) {
-                    TextButton(onClick = { openPlace.let { stacks[app.selectedTab] = currentStack.dropLast(1) } }) {
-                        Text("Back")
-                    }
+                top is Place.Special && accountId != null -> when (top.destination) {
+                    SpecialDestination.THREADS -> ThreadsScreen(
+                        app = app,
+                        accountId = accountId,
+                        scope = ThreadScope.Followed,
+                        showTopBar = true,
+                        onOpenConversation = openConversation,
+                    )
+                    else -> PlaceholderScreen(top.destination.name)
+                }
+                accountId != null -> when (app.selectedTab) {
+                    AppTab.HOME -> HomeScreen(app = app, onOpenPlace = openPlace)
+                    AppTab.DMS -> DmsScreen(app = app, accountId = accountId, onOpenPlace = openPlace)
+                    AppTab.ACTIVITY -> PlaceholderScreen("Activity")
+                    AppTab.LATER -> PlaceholderScreen("Later")
+                    AppTab.SEARCH -> PlaceholderScreen("Search")
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PlaceholderScreen(name: String) {
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Text("$name loads in P8.4.", color = ZooslackTheme.colors.textMuted)
     }
 }
