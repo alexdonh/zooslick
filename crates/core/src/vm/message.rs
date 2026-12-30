@@ -1,6 +1,6 @@
 //! What a person can do with a message, a link or a conversation.
 
-use std::path::PathBuf;
+use std::{path::PathBuf, time::Duration};
 
 use url::Url;
 use zooslack_api::{
@@ -14,6 +14,7 @@ use crate::{
     Core, Error, Result,
     content::{Block, Destination, Inline, address, conversation_address, destination, parse},
     images::media_name,
+    session::Account,
     store::{EmojiNames, Store},
 };
 
@@ -487,6 +488,44 @@ impl Core {
         .await
     }
 
+    /// For a link from outside of the app, such as `zooslack://chat.example.com/#narrow/...`:
+    /// the account and the conversation. `None` if we show nothing for it. Anyone can make such
+    /// links, so they do nothing else. Right after the start this waits for the server.
+    pub async fn open_app_link(&self, link: String) -> Result<Option<(i64, Opening)>> {
+        let accounts = self.accounts()?;
+        let Some((account_id, url)) = in_realm(&link, &accounts) else {
+            return Ok(None);
+        };
+        let connections = self.connections.clone();
+        self.run(async move {
+            // ponytail: asks again and again, as this runs for seconds at most
+            for _ in 0..100 {
+                let is_ready = connections
+                    .lock()
+                    .get(&account_id)
+                    .is_some_and(|c| c.live.lock().store.is_some());
+                if is_ready {
+                    return Ok(());
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            Err(Error::NotConnected)
+        })
+        .await?;
+        let is_place = self.read_live(account_id, |live| {
+            let channels = &live.store.as_ref()?.channels;
+            destination(&url, live.realm(), channels)
+        })?;
+        let is_place = matches!(
+            is_place,
+            Some(Destination::Channel { .. } | Destination::Topic { .. } | Destination::Dm { .. })
+        );
+        if !is_place {
+            return Ok(None);
+        }
+        Ok(Some((account_id, self.open_link(account_id, url).await?)))
+    }
+
     /// The address of a channel, topic or direct message conversation, for others in the
     /// organization.
     pub fn conversation_link(&self, account_id: i64, target: &TimelineTarget) -> Result<String> {
@@ -639,6 +678,16 @@ fn expand_playground_url(template: &str, code: &str) -> Option<String> {
     matches!(parsed.scheme(), "http" | "https").then(|| parsed.into())
 }
 
+/// The account that a link with the scheme of the app is for, and the link on its server.
+fn in_realm(link: &str, accounts: &[Account]) -> Option<(i64, String)> {
+    let rest = link.strip_prefix("zooslack://")?;
+    accounts.iter().find_map(|account| {
+        let realm = Url::parse(&account.realm_url).ok()?;
+        let url = Url::parse(&format!("{}://{rest}", realm.scheme())).ok()?;
+        (url.origin() == realm.origin()).then(|| (account.id, url.into()))
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use futures_executor::block_on;
@@ -649,6 +698,38 @@ mod tests {
         tests::core_with,
         vm::{Allowed, MessageRow, Row, Timeline, TimelineStart, apply},
     };
+
+    #[test]
+    fn links_from_outside_find_their_account() {
+        let account = |id, realm: &str| Account {
+            id,
+            realm_url: realm.into(),
+            realm_name: String::new(),
+            realm_icon: String::new(),
+            user_id: 8,
+            email: String::new(),
+            feature_level: 517,
+            server_version: String::new(),
+        };
+        let accounts = [
+            account(1, "https://a.example/"),
+            account(2, "https://b.example:8443/"),
+        ];
+        let find = |link| in_realm(link, &accounts);
+        assert_eq!(
+            find("zooslack://b.example:8443/#narrow/dm/9/near/5"),
+            Some((2, "https://b.example:8443/#narrow/dm/9/near/5".into()))
+        );
+        assert_eq!(find("zooslack://a.example/#narrow/dm/9").unwrap().0, 1);
+        for other in [
+            "zooslack://b.example/#narrow/dm/9",
+            "zooslack://a.example@evil.example/#narrow/dm/9",
+            "https://a.example/#narrow/dm/9",
+            "zooslack://",
+        ] {
+            assert_eq!(find(other), None, "{other}");
+        }
+    }
 
     #[test]
     fn emoji_by_name() {
