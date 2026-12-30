@@ -5,6 +5,7 @@ import UIKit
 /// Login flow: enter realm URL -> discover server settings -> password or SSO via ASWebAuthenticationSession.
 struct LoginView: View {
     @EnvironmentObject private var app: AppModel
+    @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dismiss) private var dismiss
 
@@ -36,7 +37,9 @@ struct LoginView: View {
                         Text("Organization URL")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(ZooslackTheme.textMuted(scheme))
-                        HStack(spacing: 8) {
+                        let row = textSize.isAccessibilitySize
+                            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+                        row {
                             TextField("chat.example.com", text: $serverAddress)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
@@ -313,15 +316,4 @@ private final class WebAuthAnchorProvider: NSObject, ASWebAuthenticationPresenta
             .flatMap(\.windows)
             .first(where: \.isKeyWindow) ?? ASPresentationAnchor()
     }
-}
-
-func describeError(_ error: Error) -> String {
-    if let ffi = error as? FfiError {
-        switch ffi {
-        case .Core(let message): return message
-        case .Cancelled: return "Cancelled."
-        case .Internal(let message): return "Internal error: \(message)"
-        }
-    }
-    return error.localizedDescription
 }
