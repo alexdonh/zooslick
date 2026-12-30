@@ -67,6 +67,8 @@ final class TimelineListController: NSObject, UITableViewDelegate {
 
     /// Room above the row we go to.
     private static let gap: CGFloat = 24
+    /// More than it ever takes to get to a row; only so that it cannot go on for good.
+    private static let rounds = 20
 
     init(start: TimelineStart) {
         self.start = start
@@ -214,8 +216,8 @@ final class TimelineListController: NSObject, UITableViewDelegate {
     private func goToEnd() {
         guard let last = keys.indices.last, table.bounds.height > 0 else { return }
         isMoving = true
-        // the table knows real heights only of rows that it has drawn
-        for _ in 0..<4 {
+        // the table knows real heights only of rows that it has drawn, so each round can show more
+        for _ in 0..<Self.rounds {
             table.scrollToRow(at: IndexPath(row: last, section: 0), at: .bottom, animated: false)
             table.layoutIfNeeded()
             if table.contentOffset.y >= maxOffset - 0.5 { break }
@@ -230,16 +232,21 @@ final class TimelineListController: NSObject, UITableViewDelegate {
     private func go(to key: RowKey, offset: CGFloat) {
         guard let path = dataSource.indexPath(for: key) else { return }
         isMoving = true
-        for _ in 0..<4 {
+        for round in 0..<Self.rounds {
             let wanted = min(max(table.rectForRow(at: path).minY - offset, 0), max(maxOffset, 0))
             if abs(table.contentOffset.y - wanted) >= 0.5 {
                 table.contentOffset.y = wanted
+            } else if round > 0 {
+                break
             }
             table.layoutIfNeeded()
-            let isThere = abs(table.rectForRow(at: path).minY - table.contentOffset.y - offset) < 0.5
-            if isThere { break }
         }
         isMoving = false
+        // rows below can grow in the last round, and then what was the end is not any more
+        let isPastEnd = table.rectForRow(at: path).minY - offset >= maxOffset - 1
+        if isPastEnd, hasNewest {
+            return goToEnd()
+        }
         lastSize = size
         isPinned = isAtEnd && hasNewest
         chooseAnchor()
