@@ -47,6 +47,17 @@ pub(crate) fn duration_menu(
     named_time_menu(menu, title, name, pick)
 }
 
+/// Opens the date and time dialog directly. With `allow_past`, any time is accepted.
+pub(crate) fn pick_time(
+    title: &'static str,
+    allow_past: bool,
+    pick: impl Fn(i64, &mut Window, &mut App) + 'static,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    ChooseTime::open(title, allow_past, Rc::new(pick), window, cx);
+}
+
 fn named_time_menu(
     menu: PopupMenu,
     title: &'static str,
@@ -61,7 +72,7 @@ fn named_time_menu(
     });
     let menu = choices.fold(menu, PopupMenu::item);
     let other = PopupMenuItem::new("Choose a time…").on_click(move |_, window, cx| {
-        ChooseTime::open(title, pick.clone(), window, cx);
+        ChooseTime::open(title, false, pick.clone(), window, cx);
     });
     menu.separator().item(other)
 }
@@ -69,12 +80,13 @@ fn named_time_menu(
 struct ChooseTime {
     dialog: Option<DialogId>,
     time: Entity<DatePickerState>,
+    allow_past: bool,
     pick: Pick,
     _time: Subscription,
 }
 
 impl ChooseTime {
-    fn open(title: &'static str, pick: Pick, window: &mut Window, cx: &mut App) {
+    fn open(title: &'static str, allow_past: bool, pick: Pick, window: &mut Window, cx: &mut App) {
         let view = cx.new(|cx| {
             let time = cx.new(|cx| {
                 let mut picker = DatePickerState::new(window, cx)
@@ -92,6 +104,7 @@ impl ChooseTime {
                 dialog: None,
                 _time: cx.observe(&time, |_, _, cx| cx.notify()),
                 time,
+                allow_past,
                 pick,
             }
         });
@@ -130,13 +143,16 @@ impl ChooseTime {
         cx.stop_propagation();
     }
 
-    /// `None` if it is not one to come.
+    /// `None` if it is not valid (or in the past when future-only).
     fn chosen(&self, cx: &App) -> Option<i64> {
         let time = self.time.read(cx).date_time().start()?;
         let part = |part: i8| part.unsigned_abs().into();
         let (hour, minute) = (part(time.hour()), part(time.minute()));
         let (month, day) = (part(time.month()), part(time.day()));
         let at = local_timestamp(time.year().into(), month, day, hour, minute)?;
+        if self.allow_past {
+            return Some(at);
+        }
         let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
         (at > now.as_secs() as i64).then_some(at)
     }

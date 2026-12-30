@@ -1,8 +1,12 @@
-//! What GPUI has no API for: the number on the app's icon, and the tray.
+//! What GPUI has no API for: the number on the app's icon, the tray, and clipboard HTML.
 
+mod clipboard;
 #[cfg(target_os = "macos")]
 mod dock;
 mod tray;
+
+pub use clipboard::HTML_METADATA_PREFIX;
+pub(crate) use clipboard::clipboard_html;
 
 use gpui_kit::*;
 

@@ -4,14 +4,20 @@ use std::prelude::v1::test; // not the one of gpui_kit
 use std::{sync::Arc, time::Duration};
 
 use common::{act, has, is_live, open, open_workspace, start, wait};
-use gpui_kit::{test::TestWindowExt, *};
+use gpui_kit::{
+    test::{TestEventExt, TestWindowExt},
+    *,
+};
 use zoolip_core::{
     Core,
     content::plain_text,
     vm::{self, MessageRow, Row, TimelineStart, TimelineTarget},
 };
 use zoolip_desktop::settings::Settings;
-use zoolip_desktop::{accounts::Accounts, composer::Composer};
+use zoolip_desktop::{
+    accounts::Accounts,
+    composer::{Composer, HTML_METADATA_PREFIX},
+};
 
 /// One pixel.
 const PNG: &[u8] = &[
@@ -319,4 +325,303 @@ fn live_a_refused_message_can_be_edited(cx: &mut TestAppContext) {
             .any(|e| e.value().is_some_and(|text| text.starts_with("refused")))
     });
     assert!(!act(cx, window, has(discard)));
+}
+
+#[gpui_kit::test]
+fn live_composer_extras(cx: &mut TestAppContext) {
+    if !is_live() {
+        return;
+    }
+    let core = start(cx);
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let carol = runtime
+        .block_on(core.login_password(
+            common::SERVER.into(),
+            "carol@zoolip.test".into(),
+            common::PASSWORD.into(),
+        ))
+        .unwrap();
+    core.connect(carol.id).unwrap();
+    let to_self = TimelineTarget::Dm { user_ids: vec![] };
+    let timeline = core
+        .timeline(carol.id, to_self.clone(), TimelineStart::Newest)
+        .unwrap();
+    let (window, view) = open_composer(cx, carol.id, to_self);
+    wait(cx, window, "connection", |window, _| {
+        window.try_find("composer-problem").is_none()
+    });
+
+    // format buttons: link, bullet list, numbered list, quote, code block, spoiler
+    input(cx, window, "docs");
+    press(cx, window, "secondary-a");
+    act(cx, window, |w, cx| w.within("composer").click("link", cx));
+    assert_eq!(value(cx, &view), "[docs](url)");
+
+    press(cx, window, "secondary-a");
+    press(cx, window, "backspace");
+    input(cx, window, "one");
+    press(cx, window, "shift-enter");
+    input(cx, window, "two");
+    press(cx, window, "secondary-a");
+    act(cx, window, |w, cx| {
+        w.within("composer").click("bullet-list", cx)
+    });
+    assert_eq!(value(cx, &view), "- one\n- two");
+    act(cx, window, |w, cx| {
+        w.within("composer").click("bullet-list", cx)
+    });
+    assert_eq!(value(cx, &view), "one\ntwo");
+    act(cx, window, |w, cx| {
+        w.within("composer").click("numbered-list", cx)
+    });
+    assert_eq!(value(cx, &view), "1. one\n2. two");
+
+    press(cx, window, "secondary-a");
+    press(cx, window, "backspace");
+    input(cx, window, "note");
+    press(cx, window, "secondary-a");
+    act(cx, window, |w, cx| w.within("composer").click("quote", cx));
+    assert_eq!(value(cx, &view), "```quote\nnote\n```");
+    act(cx, window, |w, cx| w.within("composer").click("quote", cx));
+    assert_eq!(value(cx, &view), "note");
+    act(cx, window, |w, cx| {
+        w.within("composer").click("code-block", cx)
+    });
+    assert_eq!(value(cx, &view), "```\nnote\n```");
+    act(cx, window, |w, cx| {
+        w.within("composer").click("code-block", cx)
+    });
+    act(cx, window, |w, cx| {
+        w.within("composer").click("spoiler", cx)
+    });
+    assert_eq!(value(cx, &view), "```spoiler Header\nnote\n```");
+
+    // time picker inserts `<time:...>`
+    press(cx, window, "secondary-a");
+    press(cx, window, "backspace");
+    act(cx, window, |w, cx| {
+        w.within("composer").click("insert-time", cx)
+    });
+    wait(cx, window, "time dialog", has("choose-time"));
+    act(cx, window, |w, cx| w.click("save-time", cx));
+    wait(cx, window, "time tag", |_, cx| {
+        view.read(cx).text(cx).starts_with("<time:")
+    });
+    assert!(value(cx, &view).contains("<time:"), "{}", value(cx, &view));
+
+    // paste formatted HTML (table + link) as markdown
+    press(cx, window, "secondary-a");
+    press(cx, window, "backspace");
+    let html = r#"<p>See <a href="https://zulip.com">Zulip</a></p>
+        <table><thead><tr><th>A</th><th>B</th></tr></thead>
+        <tbody><tr><td>1</td><td>2</td></tr></tbody></table>"#;
+    act(cx, window, |window, cx| {
+        let item = ClipboardItem::new_string_with_metadata(
+            "See Zulip A B 1 2".into(),
+            format!("{HTML_METADATA_PREFIX}{html}"),
+        );
+        cx.write_to_clipboard(item);
+        window.press("secondary-v", cx);
+    });
+    let pasted = value(cx, &view);
+    assert!(pasted.contains("[Zulip](https://zulip.com)"), "{pasted}");
+    assert!(pasted.contains("| A | B |"), "{pasted}");
+    assert!(pasted.contains("| 1 | 2 |"), "{pasted}");
+
+    // paste plain URL over selection makes a markdown link
+    press(cx, window, "secondary-a");
+    press(cx, window, "backspace");
+    input(cx, window, "guide");
+    press(cx, window, "secondary-a");
+    act(cx, window, |window, cx| {
+        cx.write_to_clipboard(ClipboardItem::new_string("https://zulip.com/help/".into()));
+        window.press("secondary-v", cx);
+    });
+    assert_eq!(value(cx, &view), "[guide](https://zulip.com/help/)");
+
+    // preview via `/messages/render`
+    press(cx, window, "secondary-a");
+    press(cx, window, "backspace");
+    input(cx, window, "**bold**");
+    press(cx, window, "shift-enter");
+    input(cx, window, "```spoiler Secret");
+    press(cx, window, "shift-enter");
+    input(cx, window, "peek");
+    press(cx, window, "shift-enter");
+    input(cx, window, "```");
+    act(cx, window, |w, cx| {
+        w.within("composer").click("composer-preview-toggle", cx)
+    });
+    wait(cx, window, "rendered preview", |window, _| {
+        window.try_find("composer-preview").is_some()
+            && window
+                .within("composer-preview")
+                .elements()
+                .iter()
+                .any(|e| e.label() == Some("Show spoiler"))
+    });
+    act(cx, window, |w, cx| {
+        let at = w
+            .within("composer-preview")
+            .find_by_label("Show spoiler")
+            .bounds()
+            .center();
+        w.pointer_move(at, None, cx);
+        w.pointer_down(at, MouseButton::Left, cx);
+        w.pointer_up(at, MouseButton::Left, cx);
+    });
+    wait(cx, window, "spoiler opened", |window, _| {
+        window
+            .within("composer-preview")
+            .elements()
+            .iter()
+            .any(|e| e.label() == Some("Hide spoiler"))
+    });
+    press(cx, window, "escape");
+    assert!(!act(cx, window, has("composer-preview")));
+
+    // drag resize handle up to grow, double-click to reset
+    let before = act(cx, window, |w, _| {
+        w.find("composer-box").bounds().size.height
+    });
+    let handle = act(cx, window, |w, _| {
+        w.find("composer-resize").bounds().center()
+    });
+    let higher = point(handle.x, handle.y - px(120.));
+    act(cx, window, |w, cx| {
+        w.pointer_move(handle, None, cx);
+        w.pointer_down(handle, MouseButton::Left, cx);
+        w.pointer_move(
+            point(handle.x, handle.y - px(10.)),
+            Some(MouseButton::Left),
+            cx,
+        );
+        w.pointer_move(higher, Some(MouseButton::Left), cx);
+        w.pointer_up(higher, MouseButton::Left, cx);
+    });
+    let after = act(cx, window, |w, _| {
+        w.find("composer-box").bounds().size.height
+    });
+    assert!(
+        after > before + px(40.),
+        "before={before:?} after={after:?}"
+    );
+    act(cx, window, |w, cx| w.double_click("composer-resize", cx));
+    let reset = act(cx, window, |w, _| {
+        w.find("composer-box").bounds().size.height
+    });
+    assert!(reset < after - px(20.), "after={after:?} reset={reset:?}");
+
+    // saved snippets: live from another client, create locally, insert into composer
+    press(cx, window, "secondary-a");
+    press(cx, window, "backspace");
+    let tag = format!(
+        "ui-snip-{}",
+        std::time::UNIX_EPOCH.elapsed().unwrap().as_millis()
+    );
+    act(cx, window, |w, cx| {
+        w.within("composer").click("snippets", cx)
+    });
+    wait(cx, window, "snippets dialog", has("snippets-dialog"));
+    let web_id = runtime
+        .block_on(core.create_saved_snippet(carol.id, &tag, "Hello from web!"))
+        .unwrap();
+    wait(cx, window, "live snippet", has(("snippet", web_id)));
+
+    act(cx, window, |w, cx| w.click("new-snippet", cx));
+    wait(cx, window, "snippet form", has("snippet-form"));
+    let ours = format!("{tag}-local");
+    input(cx, window, &ours);
+    act(cx, window, |w, cx| w.click("snippet-content", cx));
+    input(cx, window, "Local snippet body");
+    act(cx, window, |w, cx| w.click("save-snippet", cx));
+    wait(cx, window, "saved snippet back in list", |window, _| {
+        window.try_find("snippets-dialog").is_some()
+            && window
+                .within("snippets-list")
+                .elements()
+                .iter()
+                .any(|e| e.label().is_some_and(|l| l.contains(&ours)))
+    });
+    act(cx, window, |w, cx| w.click(("snippet", web_id), cx));
+    wait(cx, window, "snippet inserted", |_, cx| {
+        view.read(cx).text(cx) == "Hello from web!"
+    });
+    for row in core.saved_snippets(carol.id).unwrap() {
+        if row.title.starts_with(&tag) {
+            runtime
+                .block_on(core.delete_saved_snippet(carol.id, row.id))
+                .unwrap();
+        }
+    }
+
+    // `/poll` dialog sends a real poll without clearing the draft
+    let poll_q = format!("Lunch {tag}?");
+    act(cx, window, |w, cx| w.within("composer").click("poll", cx));
+    wait(cx, window, "poll dialog", has("poll-dialog"));
+    input(cx, window, &poll_q);
+    act(cx, window, |w, cx| w.click(("poll-option", 0usize), cx));
+    input(cx, window, "Pho");
+    act(cx, window, |w, cx| w.click(("poll-option", 1usize), cx));
+    input(cx, window, "Pizza");
+    act(cx, window, |w, cx| w.click("create-poll", cx));
+    assert_eq!(value(cx, &view), "Hello from web!", "draft kept");
+
+    let mut rows = vec![];
+    let mut poll_msg: Option<MessageRow> = None;
+    wait(cx, window, "poll arrives", |_, _| {
+        while let Ok(update) = timeline.updates().try_recv() {
+            vm::apply(&mut rows, update.diffs);
+        }
+        poll_msg = rows.iter().rev().find_map(|row| match row {
+            Row::Message(row) if row.poll.as_ref().is_some_and(|p| p.question == poll_q) => {
+                Some(row.clone())
+            }
+            _ => None,
+        });
+        poll_msg.is_some()
+    });
+    let poll_msg = poll_msg.unwrap();
+    let opts: Vec<_> = poll_msg
+        .poll
+        .as_ref()
+        .unwrap()
+        .options
+        .iter()
+        .map(|o| &*o.text)
+        .collect();
+    assert_eq!(opts, ["Pho", "Pizza"]);
+
+    // `/todo` dialog sends a real todo message
+    let todo_title = format!("Tasks {tag}");
+    act(cx, window, |w, cx| w.within("composer").click("todo", cx));
+    wait(cx, window, "todo dialog", has("todo-dialog"));
+    input(cx, window, &todo_title);
+    act(cx, window, |w, cx| w.click(("todo-task", 0usize), cx));
+    input(cx, window, "Milk");
+    act(cx, window, |w, cx| w.click(("todo-desc", 0usize), cx));
+    input(cx, window, "2 cartons");
+    act(cx, window, |w, cx| w.click("create-todo", cx));
+
+    let mut todo_msg: Option<MessageRow> = None;
+    wait(cx, window, "todo arrives", |_, _| {
+        while let Ok(update) = timeline.updates().try_recv() {
+            vm::apply(&mut rows, update.diffs);
+        }
+        todo_msg = rows.iter().rev().find_map(|row| match row {
+            Row::Message(row) if plain_text(&row.content).contains(&todo_title) => {
+                Some(row.clone())
+            }
+            _ => None,
+        });
+        todo_msg.is_some()
+    });
+    let todo_msg = todo_msg.unwrap();
+
+    runtime
+        .block_on(core.delete_message(carol.id, poll_msg.id))
+        .unwrap();
+    runtime
+        .block_on(core.delete_message(carol.id, todo_msg.id))
+        .unwrap();
 }

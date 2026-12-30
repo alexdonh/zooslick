@@ -1,16 +1,21 @@
 //! Where messages are written.
 
-use std::{path::PathBuf, time::Duration};
+mod snippets;
+mod widgets;
+
+use std::{cell::Cell, collections::HashSet, path::PathBuf, rc::Rc, time::Duration};
 
 use gpui_kit::{
+    base::{ResizeHandleContext, ResizeHandleState},
     component::{
-        ActiveTheme, Disableable, Icon, Sizable, WindowExt,
+        ActiveTheme, Disableable, ElementExt, Icon, InteractiveElementExt, Sizable, WindowExt,
         button::{Button, ButtonVariants},
         checkbox::Checkbox,
         h_flex,
         input::{Enter, InputEvent, Redo, Textarea, TextareaState, Undo},
         menu::DropdownMenu,
         popover::Popover,
+        resizable::{HandleEdge, resize_handle},
         v_flex,
     },
     prelude::*,
@@ -18,36 +23,55 @@ use gpui_kit::{
 };
 use zoolip_core::{
     Result,
+    content::Block,
     vm::{
         self, Attachment, AttachmentState, Completion, CompletionKind, Completions, ComposerState,
-        Format, TimelineTarget, toggle_format,
+        Format, TimelineTarget, global_time, html_to_markdown, link_over_selection, toggle_format,
     },
 };
 
+pub use crate::platform::HTML_METADATA_PREFIX;
+
 use crate::{
     accounts::Accounts,
+    content::{ContentEvent, Handler, message_content},
     core,
     emoji_picker::{EmojiPicker, PickerEvent, emoji_image},
     icons::IconName,
     image_loader::Picture,
-    key,
+    key, log_error,
     message_card::day_and_time,
+    platform::clipboard_html,
     settings::Settings,
-    when::time_menu,
+    when::{pick_time, time_menu},
 };
+use snippets::Snippets;
+use widgets::{PollDialog, TodoDialog};
 
 actions!(
     composer,
     [
-        Previous, Next, Accept, Dismiss, EditLast, Bold, Italic, Strike, Code, Upload
+        Previous,
+        Next,
+        Accept,
+        Dismiss,
+        ClosePreview,
+        EditLast,
+        Bold,
+        Italic,
+        Strike,
+        Code,
+        Upload
     ]
 );
 
 /// While completions are shown.
 const COMPLETING: &str = "Completing > Input";
-/// `false`: Enter makes a line, and only Cmd or Ctrl with Enter sends.
+const PREVIEWING: &str = "Previewing";
 /// Typing after a pause this long is a new step to undo.
 const PAUSE: Duration = Duration::from_millis(400);
+const COMPOSER_HEIGHT: &str = "composer_height";
+const MIN_HEIGHT: Pixels = px(48.);
 
 pub(crate) fn init(cx: &mut App) {
     // after those of the text field, so that ours win
@@ -57,6 +81,7 @@ pub(crate) fn init(cx: &mut App) {
         key("enter", Accept, Some(COMPLETING), cx),
         key("tab", Accept, Some(COMPLETING), cx),
         key("escape", Dismiss, Some(COMPLETING), cx),
+        key("escape", ClosePreview, Some(PREVIEWING), cx),
     ];
     cx.bind_keys(keys);
 }
@@ -66,6 +91,21 @@ pub enum ComposerEvent {
     Sent,
     /// The person wants to change what they wrote last.
     EditLast,
+}
+
+enum Preview {
+    Loading,
+    Ready(Vec<Block>),
+    Failed(String),
+}
+
+#[derive(Clone)]
+struct ResizeComposer(EntityId);
+
+impl Render for ResizeComposer {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        Empty
+    }
 }
 
 pub struct Composer {
@@ -84,6 +124,16 @@ pub struct Composer {
     /// The text and the cursor that `completions` belong to.
     completed: (SharedString, usize),
     picker: Option<(Entity<EmojiPicker>, Subscription)>,
+    /// Rendered view of what would be sent now, when toggled on.
+    preview: Option<Preview>,
+    preview_task: Task<()>,
+    open_spoilers: HashSet<SharedString>,
+    /// Dragged height of the text area, or `None` to grow with the text.
+    height: Option<Pixels>,
+    /// Last painted height of the text area, so a drag starts from where it is.
+    area_height: Rc<Cell<Pixels>>,
+    /// Pointer y and area height at the start of a drag.
+    drag_start: Option<(Pixels, Pixels)>,
     /// The server does not have the message yet that it sends later.
     is_scheduling: bool,
     /// Ends the current step to undo.
@@ -102,6 +152,7 @@ impl Composer {
     ) -> Result<Entity<Self>> {
         let core = core(cx);
         let enter_sends = cx.global::<Settings>().enter_sends;
+        let height = saved_height(cx);
         let composer = core.composer(account, target)?;
         Ok(cx.new(|cx| {
             let text = SharedString::from(composer.text());
@@ -129,6 +180,12 @@ impl Composer {
                 dismissed: None,
                 completed: (text.clone(), text.len()),
                 picker: None,
+                preview: None,
+                preview_task: Task::ready(()),
+                open_spoilers: HashSet::new(),
+                height,
+                area_height: Rc::new(Cell::new(MIN_HEIGHT)),
+                drag_start: None,
                 is_scheduling: false,
                 pause: Task::ready(()),
                 _settings: cx.observe_global::<Settings>(|this: &mut Self, cx| {
@@ -194,12 +251,14 @@ impl Composer {
             input.set_value(text, window, cx);
             input.set_selected_range(end..end, cx);
         });
+        self.close_preview(window, cx);
         self.new_undo_step(cx);
         self.complete(cx);
     }
 
     /// Puts a text back that was not sent.
     pub fn restore(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_preview(window, cx);
         self.input.update(cx, |input, cx| {
             let before = input.value();
             let text = match before.trim().is_empty() {
@@ -258,7 +317,7 @@ impl Composer {
     fn look_up(&mut self, cx: &mut Context<Self>) {
         let now = self.cursor(cx);
         let has_selection = !self.input.read(cx).selected_range().is_empty();
-        let found = match has_selection {
+        let found = match has_selection || self.preview.is_some() {
             true => None,
             false => self.composer.complete(&now.0, now.1),
         };
@@ -304,6 +363,9 @@ impl Composer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.preview.is_some() {
+            self.close_preview(window, cx);
+        }
         self.input.update(cx, |input, cx| {
             input.set_selected_range(range, cx);
             input.replace(text.to_owned(), window, cx);
@@ -334,6 +396,129 @@ impl Composer {
         });
     }
 
+    fn toggle_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.preview.is_some() {
+            self.close_preview(window, cx);
+            self.focus_handle(cx).focus(window, cx);
+            return;
+        }
+        self.completions = None;
+        self.open_spoilers.clear();
+        self.preview = Some(Preview::Loading);
+        let render = self.composer.preview();
+        self.preview_task = cx.spawn(async move |this, cx| {
+            let rendered = render.await;
+            let _ = this.update(cx, |this, cx| {
+                if this.preview.is_some() {
+                    this.preview = Some(match rendered {
+                        Ok(blocks) => Preview::Ready(blocks),
+                        Err(e) => Preview::Failed(e.message()),
+                    });
+                    cx.notify();
+                }
+            });
+        });
+        cx.notify();
+    }
+
+    fn close_preview(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
+        if self.preview.take().is_some() {
+            self.preview_task = Task::ready(());
+            self.open_spoilers.clear();
+            cx.notify();
+        }
+    }
+
+    fn open_time_picker(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let this = cx.weak_entity();
+        pick_time(
+            "Insert global time",
+            true,
+            move |at, window, cx| {
+                let tag = format!("{} ", global_time(at));
+                let _ = this.update(cx, |this, cx| this.insert(&tag, window, cx));
+            },
+            window,
+            cx,
+        );
+    }
+
+    fn open_snippets(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let input = self.input.read(cx);
+        let value = input.value();
+        let range = input.selected_range();
+        let draft = match range.is_empty() {
+            false => value[range].to_owned(),
+            true => value.to_string(),
+        };
+        let this = cx.weak_entity();
+        Snippets::show(
+            self.account,
+            draft,
+            move |content, window, cx| {
+                let _ = this.update(cx, |this, cx| this.insert(&content, window, cx));
+            },
+            window,
+            cx,
+        );
+    }
+
+    fn open_poll(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let this = cx.weak_entity();
+        PollDialog::show(
+            move |markdown, window, cx| {
+                let _ = this.update(cx, |this, cx| this.send_widget(&markdown, window, cx));
+            },
+            window,
+            cx,
+        );
+    }
+
+    fn open_todo(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let this = cx.weak_entity();
+        TodoDialog::show(
+            move |markdown, window, cx| {
+                let _ = this.update(cx, |this, cx| this.send_widget(&markdown, window, cx));
+            },
+            window,
+            cx,
+        );
+    }
+
+    fn send_widget(&mut self, markdown: &str, window: &mut Window, cx: &mut Context<Self>) {
+        match self.composer.send_text(markdown, self.also_in_channel) {
+            Ok(true) => {
+                cx.emit(ComposerEvent::Sent);
+                self.focus_handle(cx).focus(window, cx);
+            }
+            Ok(false) => {}
+            Err(e) => Accounts::notify(&e, cx),
+        }
+    }
+
+    fn begin_resize(&mut self, y: Pixels) {
+        let current = self.height.unwrap_or_else(|| self.area_height.get());
+        self.drag_start = Some((y, current.max(MIN_HEIGHT)));
+    }
+
+    fn resize_to(&mut self, y: Pixels, window: &Window, cx: &mut Context<Self>) {
+        let Some((start_y, start_height)) = self.drag_start else {
+            return;
+        };
+        let max_height = (window.viewport_size().height * 0.5).max(px(160.));
+        let height = (start_height + (start_y - y)).clamp(MIN_HEIGHT, max_height);
+        self.height = Some(height);
+        log_error(core(cx).set_setting(COMPOSER_HEIGHT, &f32::from(height).to_string()));
+        cx.notify();
+    }
+
+    fn reset_height(&mut self, cx: &mut Context<Self>) {
+        self.height = None;
+        self.drag_start = None;
+        log_error(core(cx).set_setting(COMPOSER_HEIGHT, ""));
+        cx.notify();
+    }
+
     fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.is_scheduling {
             return;
@@ -342,6 +527,7 @@ impl Composer {
             Ok(true) => {
                 cx.emit(ComposerEvent::Sent);
                 self.also_in_channel = false;
+                self.close_preview(window, cx);
                 self.input
                     .update(cx, |input, cx| input.set_value("", window, cx));
                 self.new_undo_step(cx);
@@ -411,8 +597,8 @@ impl Composer {
         }
     }
 
-    /// Whether there was something other than text.
-    fn paste(&self, item: &ClipboardItem) -> bool {
+    /// Whether the paste was handled here instead of inserting plain text.
+    fn paste(&mut self, item: &ClipboardItem, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let entries = item.entries();
         let files = entries.iter().filter_map(|entry| match entry {
             ClipboardEntry::ExternalPaths(paths) => Some(paths.paths()),
@@ -423,8 +609,20 @@ impl Composer {
             self.attach_files(&files);
             return true;
         }
-        // office programs add a picture of the text
-        if item.text().is_some_and(|text| !text.is_empty()) {
+        if let Some(html) = clipboard_html(item)
+            && let Some(markdown) = html_to_markdown(&html)
+        {
+            self.insert(&markdown, window, cx);
+            return true;
+        }
+        if let Some(plain) = item.text().filter(|text| !text.is_empty()) {
+            let input = self.input.read(cx);
+            let (text, range) = (input.value(), input.selected_range());
+            if let Some(edit) = link_over_selection(&text, range.start, range.end, &plain) {
+                self.replace(edit.start..edit.end, &edit.insert, window, cx);
+                return true;
+            }
+            // office programs add a picture of the text; keep plain text
             return false;
         }
         let mut found = false;
@@ -590,16 +788,125 @@ impl Composer {
             )
     }
 
+    fn format_bar(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let disabled = self.preview.is_some();
+        let sep = || div().w(px(1.)).h(px(14.)).mx_0p5().bg(cx.theme().border);
+        let format = |id: &'static str, icon: IconName, label: &'static str, kind: Format| {
+            Button::new(id)
+                .ghost()
+                .xsmall()
+                .icon(icon)
+                .accessibility_label(label)
+                .tooltip(label)
+                .disabled(disabled)
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.format(kind, window, cx);
+                }))
+        };
+        h_flex()
+            .flex_wrap()
+            .gap_0p5()
+            .pb_1()
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .child(format("bold", IconName::Bold, "Bold", Format::Bold))
+            .child(format("italic", IconName::Italic, "Italic", Format::Italic))
+            .child(format(
+                "strike",
+                IconName::Strikethrough,
+                "Strikethrough",
+                Format::Strike,
+            ))
+            .child(sep())
+            .child(format("link", IconName::Link, "Link", Format::Link))
+            .child(format(
+                "numbered-list",
+                IconName::ListOrdered,
+                "Numbered list",
+                Format::NumberedList,
+            ))
+            .child(format(
+                "bullet-list",
+                IconName::List,
+                "Bulleted list",
+                Format::BulletList,
+            ))
+            .child(sep())
+            .child(format("quote", IconName::TextQuote, "Quote", Format::Quote))
+            .child(format("code", IconName::Code, "Code", Format::Code))
+            .child(format(
+                "code-block",
+                IconName::SquareCode,
+                "Code block",
+                Format::CodeBlock,
+            ))
+            .child(format(
+                "spoiler",
+                IconName::EyeOff,
+                "Spoiler",
+                Format::Spoiler,
+            ))
+    }
+
+    fn preview_box(&self, preview: &Preview, cx: &Context<Self>) -> AnyElement {
+        let theme = cx.theme();
+        let this = cx.weak_entity();
+        let handler: Handler = Rc::new(move |event, _, cx| {
+            if let ContentEvent::ToggleSpoiler(key) = event {
+                let _ = this.update(cx, |this, cx| {
+                    if !this.open_spoilers.remove(&key) {
+                        this.open_spoilers.insert(key);
+                    }
+                    cx.notify();
+                });
+            }
+        });
+        let inner = match preview {
+            Preview::Loading => div()
+                .text_size(px(13.))
+                .text_color(theme.muted_foreground)
+                .child("Rendering preview…")
+                .into_any_element(),
+            Preview::Failed(reason) => div()
+                .text_size(px(13.))
+                .text_color(theme.danger)
+                .child(reason.clone())
+                .into_any_element(),
+            Preview::Ready(blocks) if blocks.is_empty() => div()
+                .text_size(px(13.))
+                .text_color(theme.muted_foreground)
+                .child("Nothing to preview.")
+                .into_any_element(),
+            Preview::Ready(blocks) => message_content(
+                "composer-preview-content",
+                blocks,
+                Some(self.account),
+                &self.open_spoilers,
+                handler,
+                cx,
+            )
+            .into_any_element(),
+        };
+        let box_el = div()
+            .id("composer-preview")
+            .test_support()
+            .role(Role::Region)
+            .aria_label("Message preview")
+            .w_full()
+            .min_h(MIN_HEIGHT)
+            .max_h(px(280.))
+            .when_some(self.height, |el, height| el.h(height).max_h(height))
+            .overflow_y_scroll()
+            .px_2()
+            .py_1()
+            .child(inner);
+        box_el.into_any_element()
+    }
+
     fn buttons(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let button = |id: &'static str, icon: IconName, label: &'static str| {
             let button = Button::new(id).ghost().small().icon(icon);
             button.accessibility_label(label).tooltip(label)
-        };
-        let format = |id, icon, label, format| {
-            let toggle = cx.listener(move |this: &mut Self, _: &ClickEvent, window, cx| {
-                this.format(format, window, cx);
-            });
-            button(id, icon, label).on_click(toggle)
         };
         let view = self.picker.as_ref().map(|(view, _)| view.clone());
         let emoji = Popover::new("composer-picker")
@@ -620,9 +927,27 @@ impl Composer {
             .when_some(view, |popover, view| {
                 popover.content(move |_, _, _| view.clone())
             });
-        let can_send = self.state.as_ref().is_some_and(|s| s.blocked.is_none());
-        let can_send = can_send && !self.is_scheduling;
+        let state = self.state.as_ref();
+        let can_send = state.is_some_and(|s| s.blocked.is_none()) && !self.is_scheduling;
+        let can_write = state.is_some_and(|s| s.can_write);
+        let is_preview = self.preview.is_some();
+        let preview_label = if is_preview {
+            "Edit message"
+        } else {
+            "Preview"
+        };
+        let preview_btn = Button::new("composer-preview-toggle")
+            .small()
+            .map(|btn| match is_preview {
+                true => btn.primary(),
+                false => btn.ghost(),
+            })
+            .icon(IconName::Eye)
+            .accessibility_label(preview_label)
+            .tooltip(preview_label)
+            .on_click(cx.listener(|this, _, window, cx| this.toggle_preview(window, cx)));
         h_flex()
+            .flex_wrap()
             .gap_1()
             .child(
                 button("attach", IconName::Plus, "Attach files")
@@ -633,16 +958,25 @@ impl Composer {
                 button("mention", IconName::AtSign, "Mention someone")
                     .on_click(cx.listener(|this, _, window, cx| this.mention(window, cx))),
             )
-            .child(div().w(px(1.)).h(px(16.)).mx_1().bg(cx.theme().border))
-            .child(format("bold", IconName::Bold, "Bold", Format::Bold))
-            .child(format("italic", IconName::Italic, "Italic", Format::Italic))
-            .child(format(
-                "strike",
-                IconName::Strikethrough,
-                "Strikethrough",
-                Format::Strike,
-            ))
-            .child(format("code", IconName::Code, "Code", Format::Code))
+            .child(
+                button("insert-time", IconName::Clock, "Insert time")
+                    .on_click(cx.listener(|this, _, window, cx| this.open_time_picker(window, cx))),
+            )
+            .child(
+                button("snippets", IconName::StickyNote, "Saved snippets")
+                    .on_click(cx.listener(|this, _, window, cx| this.open_snippets(window, cx))),
+            )
+            .child(
+                button("poll", IconName::ChartBar, "Create a poll")
+                    .disabled(!can_write)
+                    .on_click(cx.listener(|this, _, window, cx| this.open_poll(window, cx))),
+            )
+            .child(
+                button("todo", IconName::ListTodo, "Create a to-do list")
+                    .disabled(!can_write)
+                    .on_click(cx.listener(|this, _, window, cx| this.open_todo(window, cx))),
+            )
+            .child(preview_btn)
             .child(div().flex_1())
             .child(self.schedule_button(can_send, cx))
             .child(
@@ -655,6 +989,36 @@ impl Composer {
                     .on_click(cx.listener(|this, _, window, cx| this.send(window, cx))),
             )
     }
+}
+
+fn saved_height(cx: &App) -> Option<Pixels> {
+    let saved = core(cx).setting(COMPOSER_HEIGHT).ok().flatten()?;
+    let height: f32 = saved.parse().ok()?;
+    (height >= f32::from(MIN_HEIGHT)).then_some(px(height))
+}
+
+/// Leaves the composer's own border alone while idle, and shows a pill while hovered or dragged.
+fn resize_pill(handle: &ResizeHandleContext, _: &mut Window, cx: &mut App) -> Option<AnyElement> {
+    let (width, opacity) = match handle.state() {
+        ResizeHandleState::Idle => return Some(div().into_any_element()),
+        ResizeHandleState::Hovered => (px(24.), 0.45),
+        ResizeHandleState::Pressed => (px(32.), 0.7),
+        ResizeHandleState::Dragging => (px(44.), 0.9),
+    };
+    let pill = div()
+        .h(px(3.))
+        .w(width)
+        .rounded_full()
+        .bg(cx.theme().muted_foreground)
+        .opacity(opacity);
+    Some(
+        div()
+            .w_full()
+            .flex()
+            .justify_center()
+            .child(pill)
+            .into_any_element(),
+    )
 }
 
 /// Picture, name and what tells it from others.
@@ -747,17 +1111,42 @@ impl Render for Composer {
         let field = Textarea::new(&self.input)
             .appearance(false)
             .aria_label(placeholder)
-            .on_paste(move |item, _, cx| {
-                let this = this.upgrade();
-                this.is_some_and(|this| this.read(cx).paste(item))
+            .when_some(self.height, |textarea, height| textarea.h(height))
+            .on_paste(move |item, window, cx| {
+                let Some(this) = this.upgrade() else {
+                    return false;
+                };
+                this.update(cx, |this, cx| this.paste(item, window, cx))
             });
-        let context = match list {
-            Some(_) => "Composer Completing",
+        let area_height = self.area_height.clone();
+        let area = div()
+            .w_full()
+            .on_prepaint(move |bounds, _, _| area_height.set(bounds.size.height))
+            .child(match &self.preview {
+                Some(preview) => self.preview_box(preview, cx),
+                None => field.into_any_element(),
+            });
+        let for_drag = cx.weak_entity();
+        let handle = resize_handle("composer-resize", Axis::Vertical)
+            .inside(HandleEdge::Leading)
+            .with_appearance(Rc::new(resize_pill))
+            .on_drag(
+                ResizeComposer(cx.entity_id()),
+                move |drag, _, window, cx| {
+                    let y = window.mouse_position().y;
+                    let _ = for_drag.update(cx, |this, _| this.begin_resize(y));
+                    cx.new(|_| drag.clone())
+                },
+            )
+            .on_double_click(cx.listener(|this, _, _, cx| this.reset_height(cx)));
+        let context = match (&self.preview, &list) {
+            (Some(_), _) => "Composer Previewing",
+            (None, Some(_)) => "Composer Completing",
             // the picker has a text field and arrow keys of its own
-            None if self.picker.is_none() && self.input.read(cx).value().is_empty() => {
+            (None, None) if self.picker.is_none() && self.input.read(cx).value().is_empty() => {
                 "Composer Empty"
             }
-            None => "Composer",
+            (None, None) => "Composer",
         };
         v_flex()
             .id("composer")
@@ -771,6 +1160,10 @@ impl Render for Composer {
                 this.accept(this.chosen, window, cx);
             }))
             .on_action(cx.listener(|this, _: &Dismiss, _, cx| this.dismiss(cx)))
+            .on_action(cx.listener(|this, _: &ClosePreview, window, cx| {
+                this.close_preview(window, cx);
+                this.focus_handle(cx).focus(window, cx);
+            }))
             .on_action(cx.listener(|_, _: &EditLast, _, cx| cx.emit(ComposerEvent::EditLast)))
             // the text field passes on only those that do not make a line
             .on_action(cx.listener(|this, _: &Enter, window, cx| this.send(window, cx)))
@@ -796,6 +1189,13 @@ impl Render for Composer {
                 cx.defer_in(window, |this, _, cx| this.new_undo_step(cx));
                 this.pause = Task::ready(());
             }))
+            .on_drag_move::<ResizeComposer>(cx.listener(
+                |this, event: &DragMoveEvent<ResizeComposer>, window, cx| {
+                    if event.drag(cx).0 == cx.entity_id() {
+                        this.resize_to(event.event.position.y, window, cx);
+                    }
+                },
+            ))
             .relative()
             .flex_none()
             .px_5()
@@ -805,6 +1205,7 @@ impl Render for Composer {
                 v_flex()
                     .id("composer-box")
                     .test_support()
+                    .relative()
                     .p_2()
                     .gap_1()
                     .rounded(px(8.))
@@ -827,11 +1228,13 @@ impl Render for Composer {
                         this.attach_files(paths.paths());
                         this.focus_handle(cx).focus(window, cx);
                     }))
+                    .child(handle)
+                    .child(self.format_bar(cx))
                     .when(!files.is_empty(), |div| {
                         let files = files.iter().map(|file| self.attachment(file, cx));
                         div.child(h_flex().flex_wrap().gap_2().children(files))
                     })
-                    .child(field)
+                    .child(area)
                     .children(problem.map(|text| {
                         div()
                             .id("composer-problem")
