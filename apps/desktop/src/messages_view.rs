@@ -288,6 +288,7 @@ impl Render for MessagesView {
                 MessageScope::Reactions => "Reactions to your messages show up here.",
                 MessageScope::Saved => "Save a message with its bookmark button to find it here.",
                 MessageScope::Sent => "Messages you send show up here.",
+                MessageScope::Sender(_) => "No messages from this person yet.",
             };
             nothing(text, cx).into_any_element()
         } else {

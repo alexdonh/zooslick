@@ -22,7 +22,7 @@ use crate::{
     keymap::*,
     list_page::Page,
     login::Login,
-    people::{ShowGroup, ShowPerson},
+    people::{ShowGroup, ShowPerson, ShowPersonMessages},
     rail::Rail,
     settings::{SettingsView, apply_theme},
     shortcuts_window, status,
@@ -270,6 +270,11 @@ impl Render for Workspace {
                     this.with_view(cx, |view, cx| view.show_person(*id, window, cx));
                 }),
             )
+            .on_action(cx.listener(
+                |this, ShowPersonMessages(id): &ShowPersonMessages, window, cx| {
+                    this.with_view(cx, |view, cx| view.open_person_messages(*id, window, cx));
+                },
+            ))
             .on_action(cx.listener(|this, _: &NewMessage, window, cx| {
                 this.with_view(cx, |view, cx| view.new_message(window, cx));
             }))

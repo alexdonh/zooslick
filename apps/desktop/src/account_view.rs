@@ -26,7 +26,7 @@ use crate::{
     files::{FilesEvent, MyFilesView},
     list_page::{ListPage, Page, PageEvent, Source},
     log_error,
-    people::{NewMessage, People, Profile, SetStatus},
+    people::{InviteDialog, NewMessage, People, PersonMessagesView, Profile, SetStatus},
     search::{SearchEvent, SearchView},
     sidebar::{Sidebar, SidebarEvent},
     thread_pane::{ThreadEvent, ThreadPane},
@@ -67,6 +67,7 @@ enum Place {
     Feed,
     Threads,
     MyFiles,
+    PersonMessages(u64),
     Page(Page),
     /// With what it found.
     Search(Entity<SearchView>),
@@ -77,6 +78,10 @@ enum Instead {
     Feed(Entity<FeedView>, #[expect(dead_code)] Subscription),
     Threads(Entity<ThreadsView>, #[expect(dead_code)] Subscription),
     MyFiles(Entity<MyFilesView>, #[expect(dead_code)] Subscription),
+    PersonMessages(
+        Entity<PersonMessagesView>,
+        #[expect(dead_code)] Subscription,
+    ),
     Search(Entity<SearchView>, #[expect(dead_code)] Subscription),
     Page(Entity<ListPage>, #[expect(dead_code)] Subscription),
 }
@@ -134,6 +139,7 @@ impl AccountView {
                 Err(e) => Accounts::notify(&e, cx),
             },
             SidebarEvent::NewMessage => self.new_message(window, cx),
+            SidebarEvent::Invite => self.invite_people(window, cx),
             SidebarEvent::Browse => self.browse_channels(window, cx),
             SidebarEvent::Collapse(section, is_collapsed) => {
                 log_error(core(cx).collapse_section(self.id, section, *is_collapsed));
@@ -261,6 +267,28 @@ impl AccountView {
         cx.notify();
     }
 
+    pub fn open_person_messages(
+        &mut self,
+        user_id: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.remember(Place::PersonMessages(user_id));
+        self.sidebar.update(cx, |sidebar, cx| sidebar.show_none(cx));
+        match PersonMessagesView::open(self.id, user_id, cx) {
+            Ok(view) => {
+                view.focus_handle(cx).focus(window, cx);
+                let events = cx.subscribe_in(&view, window, |this, _, event, window, cx| {
+                    this.page_event(event, window, cx);
+                });
+                self.instead = Some(Instead::PersonMessages(view, events));
+                self.thread = None;
+            }
+            Err(e) => Accounts::notify(&e, cx),
+        }
+        cx.notify();
+    }
+
     pub fn open_threads(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.remember(Place::Threads);
         self.sidebar
@@ -362,6 +390,12 @@ impl AccountView {
         }
     }
 
+    pub fn invite_people(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !window.has_active_dialog(cx) {
+            InviteDialog::show(self.id, Self::opener(cx), window, cx);
+        }
+    }
+
     pub fn browse_channels(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !window.has_active_dialog(cx) {
             Browse::show(self.id, Self::opener(cx), window, cx);
@@ -408,6 +442,7 @@ impl AccountView {
                 | Instead::Feed(..)
                 | Instead::Threads(..)
                 | Instead::MyFiles(..)
+                | Instead::PersonMessages(..)
                 | Instead::Page(..),
             ) => false,
         };
@@ -524,6 +559,7 @@ impl AccountView {
             (Some(Instead::Unreads(view, _)), _) => view.focus_handle(cx),
             (Some(Instead::Feed(view, _)), _) => view.focus_handle(cx),
             (Some(Instead::MyFiles(view, _)), _) => view.focus_handle(cx),
+            (Some(Instead::PersonMessages(view, _)), _) => view.focus_handle(cx),
             (Some(Instead::Page(view, _)), _) => view.focus_handle(cx),
             (Some(Instead::Threads(view, _)), _) => view.focus_handle(cx),
             (None, Some((_, Some(focus)))) => focus,
@@ -558,6 +594,7 @@ impl AccountView {
             Place::Feed => self.open_feed(window, cx),
             Place::Threads => self.open_threads(window, cx),
             Place::MyFiles => self.open_my_files(window, cx),
+            Place::PersonMessages(user_id) => self.open_person_messages(user_id, window, cx),
             Place::Page(page) => self.open_page(page, window, cx),
             Place::Search(view) => self.show_search(view, window, cx),
         }
@@ -659,6 +696,7 @@ impl Render for AccountView {
             Instead::Feed(view, _) => view.clone().into_any_element(),
             Instead::Threads(view, _) => view.clone().into_any_element(),
             Instead::MyFiles(view, _) => view.clone().into_any_element(),
+            Instead::PersonMessages(view, _) => view.clone().into_any_element(),
             Instead::Search(view, _) => view.clone().into_any_element(),
             Instead::Page(view, _) => view.clone().into_any_element(),
         });

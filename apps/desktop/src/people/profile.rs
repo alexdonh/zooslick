@@ -13,7 +13,7 @@ use gpui_kit::{
 };
 use zoolip_core::{Error, content::Block, vm};
 
-use super::{SetStatus, ShowGroup, ShowPerson, status_image};
+use super::{SetStatus, ShowGroup, ShowPerson, ShowPersonMessages, bot_badge, status_image};
 use crate::{
     accounts::Accounts,
     content::{ContentEvent, message_content},
@@ -142,11 +142,16 @@ impl Profile {
                     .min_w_0()
                     .gap_1()
                     .child(
-                        div()
-                            .text_size(px(20.))
-                            .line_height(px(28.))
-                            .font_weight(FontWeight::BOLD)
-                            .child(person.name.clone()),
+                        h_flex()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .text_size(px(20.))
+                                    .line_height(px(28.))
+                                    .font_weight(FontWeight::BOLD)
+                                    .child(person.name.clone()),
+                            )
+                            .when(person.is_bot, |row| row.child(bot_badge(cx))),
                     )
                     .child(small(about))
                     .child(status)
@@ -161,6 +166,7 @@ impl Profile {
 
     fn buttons(&self, cx: &Context<Self>) -> Div {
         let person = &self.profile.person;
+        let user_id = person.id;
         let write = Button::new("write-to")
             .primary()
             .label(if person.is_me {
@@ -169,8 +175,18 @@ impl Profile {
                 "Message"
             })
             .on_click(cx.listener(|this, _, _, cx| this.write(cx)));
+        let messages = Button::new("view-messages")
+            .label("Messages")
+            .on_click(cx.listener(move |_, _, window, cx| {
+                cx.emit(DialogEvent::Close);
+                window.defer(cx, move |window, cx| {
+                    window.dispatch_action(Box::new(ShowPersonMessages(user_id)), cx);
+                });
+            }));
         let row = h_flex().gap_2();
-        let row = row.when(self.profile.is_active, |row| row.child(write));
+        let row = row
+            .when(self.profile.is_active, |row| row.child(write))
+            .child(messages);
         match person.is_me {
             true => row.child(Button::new("set-status").label("Set a status").on_click(
                 cx.listener(|this, _, window, cx| {

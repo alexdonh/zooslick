@@ -70,6 +70,7 @@ fn follows_updates_and_the_keyboard(cx: &mut TestAppContext) {
                 SidebarEvent::OpenMyFiles => "my-files".into(),
                 SidebarEvent::Browse => "browse".into(),
                 SidebarEvent::NewMessage => "new message".into(),
+                SidebarEvent::Invite => "invite".into(),
                 SidebarEvent::SetStatus | SidebarEvent::ShowMe => unreachable!(),
                 SidebarEvent::Collapse(section, to) => format!("{section:?} {to}"),
                 SidebarEvent::Filter(filter) => format!(

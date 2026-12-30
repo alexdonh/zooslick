@@ -21,6 +21,7 @@ fn message(id: u64) -> MessageRow {
         id,
         sender_id: 9,
         sender_name: "Bob".into(),
+        sender_is_bot: false,
         avatar_url: "https://example.com/bob.png".into(),
         sender_status: None,
         timestamp: DAY + id as i64,

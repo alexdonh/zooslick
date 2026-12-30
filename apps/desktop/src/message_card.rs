@@ -17,6 +17,7 @@ use crate::{
     content::{ContentEvent, message_content},
     icons::IconName,
     message_row::{avatar, with_name},
+    people::bot_badge,
 };
 
 pub(crate) type Handler = Rc<dyn Fn(ContentEvent, &mut Window, &mut App)>;
@@ -116,6 +117,9 @@ pub(crate) fn message_card(
     let header = h_flex()
         .gap_2()
         .child(div().font_weight(FontWeight::BOLD).truncate().child(name))
+        .when(!hit.sender_muted && hit.sender_is_bot, |line| {
+            line.child(bot_badge(cx))
+        })
         .child(
             div()
                 .flex_none()

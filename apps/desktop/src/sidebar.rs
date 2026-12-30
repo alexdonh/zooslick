@@ -29,7 +29,7 @@ use crate::{
     key,
     keymap::OpenSettings,
     list_page::{Page, request},
-    people::{describe, person_label, presence_dot, status_image},
+    people::{bot_badge, describe, person_label, presence_dot, status_image},
     rail::badge,
     theme,
 };
@@ -59,6 +59,7 @@ pub enum SidebarEvent {
     OpenMyFiles,
     Browse,
     NewMessage,
+    Invite,
     SetStatus,
     ShowMe,
     Collapse(Section, bool),
@@ -250,20 +251,35 @@ impl Sidebar {
             .w_full()
             .accessibility_label(format!("You: {}", person_label(me)))
             .child(content)
-            .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, _| {
+            .dropdown_menu_with_anchor(Anchor::BottomLeft, move |menu, _, cx| {
                 let item = |label: &'static str, event: fn() -> SidebarEvent| {
                     let this = this.clone();
                     PopupMenuItem::new(label).on_click(move |_, _, cx| {
                         let _ = this.update(cx, |_, cx| cx.emit(event()));
                     })
                 };
+                let can_invite = core(cx)
+                    .invite_capabilities(account)
+                    .is_ok_and(|c| c.can_invite_by_email || c.can_create_invite_link);
                 let menu = menu
                     .item(item("Set a status…", || SidebarEvent::SetStatus))
                     .item(item("Profile", || SidebarEvent::ShowMe))
                     .item(item("My files", || SidebarEvent::OpenMyFiles))
                     .item(PopupMenuItem::new("Settings…").on_click(|_, window, cx| {
                         window.dispatch_action(Box::new(OpenSettings), cx);
-                    }));
+                    }))
+                    .separator();
+                let menu = if can_invite {
+                    menu.item(item("Invite people…", || SidebarEvent::Invite))
+                } else {
+                    menu
+                };
+                let menu = menu.item(PopupMenuItem::new("Organization settings").on_click(
+                    move |_, _, cx| match core(cx).organization_settings_url(account) {
+                        Ok(url) => cx.open_url(&url),
+                        Err(e) => Accounts::notify(&e, cx),
+                    },
+                ));
                 let Some(is_invisible) = is_invisible else {
                     return menu;
                 };
@@ -867,6 +883,7 @@ pub(crate) fn dm_content(
                 .min_w_0()
                 .gap_1()
                 .child(div().min_w_0().truncate().child(row.name.clone()))
+                .when(row.is_bot, |line| line.child(bot_badge(cx)))
                 .children(
                     row.status_emoji
                         .as_ref()

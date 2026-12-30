@@ -33,7 +33,7 @@ use crate::{
     message_card::day_and_time,
     message_details::MessageDetails,
     message_dialogs::{Forward, Move, Report},
-    people::{ShowPerson, status_image},
+    people::{ShowPerson, bot_badge, status_image},
     settings::Density,
     theme,
     timeline::{Editing, TimelineEvent, TimelineView},
@@ -164,6 +164,7 @@ impl TimelineView {
         h_flex()
             .gap_2()
             .child(name)
+            .when(row.sender_is_bot, |line| line.child(bot_badge(cx)))
             .children(status)
             .child(time(row.timestamp, row.id, cx))
     }

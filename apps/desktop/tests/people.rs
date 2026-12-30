@@ -242,3 +242,110 @@ fn live_people(cx: &mut TestAppContext) {
         Some(Availability::Offline)
     );
 }
+
+#[gpui_kit::test]
+fn live_groups_invites_and_person_messages(cx: &mut TestAppContext) {
+    if !is_live() {
+        return;
+    }
+    let runtime = Runtime::new().unwrap();
+    let core = start(cx);
+    let alice = Client::new(&runtime, core.clone(), "alice");
+    let bob = Client::new(&runtime, device(), "bob");
+    let (window, _) = open_workspace(cx);
+    cx.simulate_window_resize(window, size(px(1280.), px(820.)));
+    let account = core.accounts().unwrap();
+    let account = account.iter().find(|a| a.id == alice.account).unwrap();
+    cx.update(|cx| Accounts::global(cx).update(cx, |all, cx| all.signed_in(account, cx)));
+    wait(cx, window, "connected", |window, _| {
+        window.try_find("me").is_some() && bob.see(alice.id).is_some()
+    });
+
+    // 1. Groups: create, edit, add member, see live on Bob, remove, deactivate
+    press(cx, window, "secondary-shift-e");
+    wait(cx, window, "people", has("people-view"));
+    click(cx, window, "tab-groups");
+    wait(cx, window, "new-group", has("new-group"));
+    click(cx, window, "new-group");
+    wait(cx, window, "group-form", has("group-form"));
+
+    let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis();
+    let group_name = format!("p620-ui-{now}");
+    act(cx, window, |window, cx| window.input(&group_name, cx));
+    click(cx, window, "save-group");
+    wait(cx, window, "group detail", has("all-groups"));
+
+    let wait_bob_group =
+        |cx: &mut TestAppContext, what: &str, pred: &dyn Fn(Option<&vm::GroupRow>) -> bool| {
+            wait(cx, window, what, |_, _| {
+                let groups = bob.core.find_groups(bob.account, "").unwrap_or_default();
+                let found = groups.iter().find(|g| g.name.starts_with(&group_name));
+                pred(found)
+            });
+        };
+    wait_bob_group(cx, "bob sees new group", &|g| g.is_some());
+    let group_id = bob
+        .core
+        .find_groups(bob.account, "")
+        .unwrap()
+        .into_iter()
+        .find(|g| g.name == group_name)
+        .unwrap()
+        .id;
+
+    // Add Bob to the group via UI
+    click(cx, window, "group-add-people-tab");
+    wait(cx, window, "add bob button", has(("add-member", bob.id)));
+    click(cx, window, ("add-member", bob.id));
+    wait_bob_group(cx, "bob added", &|g| g.is_some_and(|g| g.is_member));
+
+    // Edit group name via UI
+    click(cx, window, "edit-group");
+    wait(cx, window, "edit form", has("group-form"));
+    let renamed = format!("{group_name}-edited");
+    press(cx, window, "secondary-a");
+    act(cx, window, |window, cx| window.input(&renamed, cx));
+    click(cx, window, "save-group");
+    wait_bob_group(cx, "bob sees renamed group", &|g| {
+        g.is_some_and(|g| g.name == renamed)
+    });
+
+    // Clean up: deactivate group
+    runtime
+        .block_on(core.deactivate_group(alice.account, group_id))
+        .unwrap();
+    wait_bob_group(cx, "group gone", &|g| g.is_none());
+
+    // 2. Invite dialog: create multiuse link, verify link displayed, revoke it
+    click(cx, window, "tab-people");
+    wait(cx, window, "invite button", has("invite-people"));
+    click(cx, window, "invite-people");
+    wait(cx, window, "invite dialog", has("invite-dialog"));
+    click(cx, window, "create-invite-link");
+    wait(cx, window, "generated link", has("generated-invite-link"));
+    let created = runtime
+        .block_on(core.invites(alice.account))
+        .unwrap()
+        .into_iter()
+        .find(|i| i.is_multiuse && i.link_url.is_some())
+        .expect("multiuse invite present");
+    runtime
+        .block_on(core.revoke_invite(alice.account, created.id, true))
+        .unwrap();
+    press(cx, window, "escape");
+
+    // 3. Person's message list: open Bob's profile -> Messages
+    press(cx, window, "secondary-shift-e");
+    wait(cx, window, "people", has("people-view"));
+    click(cx, window, ("person", bob.id));
+    wait(cx, window, "profile", has("profile"));
+    click(cx, window, "view-messages");
+    wait(cx, window, "person messages", has("person-messages-view"));
+    wait(cx, window, "bob message card", |window, _| {
+        window
+            .within("person-messages-view")
+            .elements()
+            .iter()
+            .any(|e| e.label().is_some_and(|l| l.starts_with("Bob in ")))
+    });
+}
