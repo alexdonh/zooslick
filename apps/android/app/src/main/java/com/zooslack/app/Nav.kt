@@ -398,25 +398,39 @@ private fun AppTab.icon(isSelected: Boolean) = when (this) {
     AppTab.SEARCH -> R.drawable.tabler_search
 }
 
+private val AppModel.mentions: UInt
+    get() = sidebarRows.firstNotNullOfOrNull { (it as? SidebarRow.Activity)?.unread } ?: 0u
+
+private val AppModel.hasUnreadDms: Boolean
+    get() = dmRows.any { it is SidebarRow.Dm && it.v1.unread > 0u }
+
+/** Says what the badge shows: a tab item keeps the words of its icon from TalkBack. */
+@Composable
+private fun TabName(app: AppModel, tab: AppTab) {
+    val spoken = when {
+        tab == AppTab.ACTIVITY && app.mentions > 0u -> "${tab.label}, ${app.mentions} unread"
+        tab == AppTab.DMS && app.hasUnreadDms -> "${tab.label}, unread"
+        else -> tab.label
+    }
+    Text(tab.label, modifier = Modifier.semantics { contentDescription = spoken })
+}
+
 /** The numbers come from the core; a tab without one can still have a dot. */
 @Composable
 private fun TabIcon(app: AppModel, tab: AppTab) {
     val icon = tab.icon(app.selectedTab == tab)
-    val mentions = app.sidebarRows.firstNotNullOfOrNull { (it as? SidebarRow.Activity)?.unread } ?: 0u
+    val mentions = app.mentions
     when {
         tab == AppTab.ACTIVITY && mentions > 0u -> BadgedBox(
             badge = {
                 Badge(containerColor = ZooslackTheme.colors.badge, contentColor = Color.White) {
-                    Text(mentions.toString(), modifier = Modifier.semantics { contentDescription = "$mentions unread" })
+                    Text(mentions.toString())
                 }
             },
         ) { Icon(icon, contentDescription = null) }
-        tab == AppTab.DMS && app.dmRows.any { it is SidebarRow.Dm && it.v1.unread > 0u } -> BadgedBox(
+        tab == AppTab.DMS && app.hasUnreadDms -> BadgedBox(
             badge = {
-                Badge(
-                    containerColor = ZooslackTheme.colors.badge,
-                    modifier = Modifier.semantics { contentDescription = "unread" },
-                )
+                Badge(containerColor = ZooslackTheme.colors.badge)
             },
         ) { Icon(icon, contentDescription = null) }
         else -> Icon(icon, contentDescription = null)
@@ -429,7 +443,7 @@ private fun RowScope.TabItem(app: AppModel, tab: AppTab) {
         selected = app.selectedTab == tab,
         onClick = { app.selectedTab = tab },
         icon = { TabIcon(app, tab) },
-        label = { Text(tab.label) },
+        label = { TabName(app, tab) },
         modifier = Modifier.testTag("tab_${tab.name.lowercase()}"),
     )
 }
@@ -440,7 +454,7 @@ private fun RailItem(app: AppModel, tab: AppTab) {
         selected = app.selectedTab == tab,
         onClick = { app.selectedTab = tab },
         icon = { TabIcon(app, tab) },
-        label = { Text(tab.label) },
+        label = { TabName(app, tab) },
         modifier = Modifier.testTag("tab_${tab.name.lowercase()}"),
     )
 }

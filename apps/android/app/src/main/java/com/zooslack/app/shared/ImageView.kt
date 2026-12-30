@@ -149,7 +149,7 @@ fun EmojiView(
 }
 
 @Composable
-fun BadgePill(count: UInt, highlight: Boolean, modifier: Modifier = Modifier) {
+fun BadgePill(count: UInt, highlight: Boolean, modifier: Modifier = Modifier, spoken: String = "$count unread") {
     val colors = ZooslackTheme.colors
     val bg = if (highlight) colors.badge else colors.secondaryBackground
     val fg = if (highlight) Color.White else colors.textPrimary
@@ -163,6 +163,7 @@ fun BadgePill(count: UInt, highlight: Boolean, modifier: Modifier = Modifier) {
     ) {
         Text(
             text = count.toString(),
+            modifier = Modifier.semantics { contentDescription = spoken },
             color = fg,
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,

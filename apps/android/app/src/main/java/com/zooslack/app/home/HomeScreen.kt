@@ -611,7 +611,7 @@ fun ChannelSidebarRowView(channel: ChannelRow, modifier: Modifier = Modifier) {
             modifier = Modifier.weight(1f),
         )
         if (channel.mentions > 0u) {
-            BadgePill(channel.mentions, highlight = true)
+            BadgePill(channel.mentions, highlight = true, spoken = "${channel.mentions} mentions")
         } else if (channel.unread > 0u && !channel.isMuted) {
             BadgePill(channel.unread, highlight = false)
         }
