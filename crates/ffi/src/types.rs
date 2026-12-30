@@ -546,6 +546,12 @@ pub enum FfiOpening {
     },
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct FfiAppLink {
+    pub account_id: i64,
+    pub opening: FfiOpening,
+}
+
 impl From<Opening> for FfiOpening {
     fn from(o: Opening) -> Self {
         match o {
@@ -768,4 +774,11 @@ impl From<InviteCapabilities> for FfiInviteCapabilities {
 pub struct FfiColorOption {
     pub hex: String,
     pub name: String,
+}
+
+/// A task that is written in the dialog for a to-do list.
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct FfiTodoDraft {
+    pub task: String,
+    pub desc: String,
 }

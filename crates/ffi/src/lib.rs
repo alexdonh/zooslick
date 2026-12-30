@@ -18,17 +18,18 @@ use std::{
 };
 
 use zooslack_core::{
-    Account, Core, CreatedCall, Error, GifPage, GifProvider, SecretStore,
+    Account, CallProvider, Core, CreatedCall, Error, GifPage, GifProvider, SecretStore,
     content::{self, Block},
     gif_markdown,
     vm::{
         CHANNEL_COLORS, ChannelItem, ChannelLevel, CodePlayground, Completion, DraftId,
         EmojiSection, FileFilter, FilePage, Format, GroupRow, InviteRow, MessageScope, MoveScope,
-        MyFiles, PersonRow, Poll, PollOption, Profile, ReportOption, Section, ServerBoolSetting,
-        SidebarFilter, SnippetRow, SwitcherRow, ThreadLevel, ThreadScope, ThreadState, TimeChoice,
-        TimelineStart, TimelineTarget, Title, TodoList, UnreadOverview, VersionRow, format_bytes,
-        format_poll, format_todo, global_time, html_to_markdown, link_over_selection,
-        local_timestamp, next_morning, time_choices, timezones, toggle_format,
+        MyFiles, PersonRow, Poll, PollOption, Profile, ReportOption, STATUS_CHOICES, Section,
+        ServerBoolSetting, SidebarFilter, SnippetRow, SwitcherRow, ThreadLevel, ThreadScope,
+        ThreadState, TimeChoice, TimelineStart, TimelineTarget, Title, TodoList, UnreadOverview,
+        UploadError, VersionRow, format_bytes, format_poll, format_todo, global_time,
+        html_to_markdown, link_over_selection, local_timestamp, next_morning, time_choices,
+        timezones, toggle_format,
     },
 };
 
@@ -41,9 +42,9 @@ use crate::{
         TypingListener,
     },
     types::{
-        FfiAccountSettings, FfiChannelDetails, FfiColorOption, FfiEdit, FfiInviteCapabilities,
-        FfiInviteRole, FfiOpening, FfiReactionRow, FfiSearchPage, FfiSearchQuery,
-        FfiServerSettings,
+        FfiAccountSettings, FfiAppLink, FfiChannelDetails, FfiColorOption, FfiEdit,
+        FfiInviteCapabilities, FfiInviteRole, FfiOpening, FfiReactionRow, FfiSearchPage,
+        FfiSearchQuery, FfiServerSettings, FfiTodoDraft,
     },
 };
 
@@ -181,6 +182,21 @@ impl ZooslackCore {
         })
     }
 
+    /// For a share extension: knows the accounts of the app, but not what waits there.
+    #[uniffi::constructor]
+    pub fn for_sharing(
+        database_path: String,
+        secrets: Arc<dyn SecretStoreCallback>,
+    ) -> FfiResult<Arc<Self>> {
+        catch_sync(|| {
+            let secrets = Arc::new(SecretBridge(secrets));
+            let core = Core::for_sharing(Path::new(&database_path), secrets)?;
+            Ok(Arc::new(Self {
+                core: Arc::new(core),
+            }))
+        })
+    }
+
     // --- Auth & accounts ---
 
     pub async fn server_settings(
@@ -292,6 +308,12 @@ impl ZooslackCore {
             self.core.set_suspended(suspended);
             Ok(())
         });
+    }
+
+    /// Until nothing is on its way any more. Says why the last message was not sent.
+    pub async fn finish_sending(&self, account_id: i64) -> FfiResult<Option<String>> {
+        let core = self.core.clone();
+        catch_async(async move { Ok(core.finish_sending(account_id).await?) }).await
     }
 
     pub fn person_is_here(&self) {
@@ -745,6 +767,19 @@ impl ZooslackCore {
     pub async fn open_link(&self, account_id: i64, url: String) -> FfiResult<FfiOpening> {
         let core = self.core.clone();
         catch_async(async move { Ok(core.open_link(account_id, url).await?.into()) }).await
+    }
+
+    /// For a link that the system gave to the app. `None` if it leads nowhere.
+    pub async fn open_app_link(&self, link: String) -> FfiResult<Option<FfiAppLink>> {
+        let core = self.core.clone();
+        catch_async(async move {
+            let found = core.open_app_link(link).await?;
+            Ok(found.map(|(account_id, opening)| FfiAppLink {
+                account_id,
+                opening: opening.into(),
+            }))
+        })
+        .await
     }
 
     pub fn conversation_link(&self, account_id: i64, target: TimelineTarget) -> FfiResult<String> {
@@ -1440,6 +1475,92 @@ impl ZooslackCore {
         .await
     }
 
+    /// Markdown for the composer. `selection` is what the person selected, if not all.
+    pub async fn quote(
+        &self,
+        account_id: i64,
+        message_id: u64,
+        selection: Option<String>,
+    ) -> FfiResult<String> {
+        let core = self.core.clone();
+        catch_async(async move { Ok(core.quote(account_id, message_id, selection).await?) }).await
+    }
+
+    /// The comment can be empty.
+    pub async fn forward(
+        &self,
+        account_id: i64,
+        message_id: u64,
+        selection: Option<String>,
+        comment: String,
+        to: TimelineTarget,
+    ) -> FfiResult<()> {
+        let core = self.core.clone();
+        catch_async(async move {
+            Ok(core
+                .forward(account_id, message_id, selection, &comment, to)
+                .await?)
+        })
+        .await
+    }
+
+    /// The first message since then, or the very first one without a time.
+    pub async fn message_at(
+        &self,
+        account_id: i64,
+        target: TimelineTarget,
+        time: Option<i64>,
+    ) -> FfiResult<Option<u64>> {
+        let core = self.core.clone();
+        catch_async(async move { Ok(core.message_at(account_id, &target, time).await?) }).await
+    }
+
+    pub async fn channel_members(&self, account_id: i64, channel_id: u64) -> FfiResult<Vec<u64>> {
+        let core = self.core.clone();
+        catch_async(async move { Ok(core.channel_members(account_id, channel_id).await?) }).await
+    }
+
+    /// Fails with the reason if a channel cannot have this name.
+    pub fn check_channel_name(
+        &self,
+        account_id: i64,
+        channel_id: Option<u64>,
+        name: String,
+    ) -> FfiResult<()> {
+        catch_sync(|| {
+            Ok(self
+                .core
+                .check_channel_name(account_id, channel_id, &name)?)
+        })
+    }
+
+    /// Fails with the reason if a group cannot have this name.
+    pub fn check_group_name(
+        &self,
+        account_id: i64,
+        group_id: Option<u64>,
+        name: String,
+    ) -> FfiResult<()> {
+        catch_sync(|| Ok(self.core.check_group_name(account_id, group_id, &name)?))
+    }
+
+    /// The name as Zulip writes it.
+    pub fn check_emoji_name(&self, account_id: i64, name: String) -> FfiResult<String> {
+        catch_sync(|| Ok(self.core.check_emoji_name(account_id, &name)?))
+    }
+
+    pub fn can_remove_emoji(&self, account_id: i64, name: String) -> FfiResult<bool> {
+        catch_sync(|| Ok(self.core.can_remove_emoji(account_id, &name)?))
+    }
+
+    /// For the order of emoji in pickers. Reactions count by themselves.
+    pub fn emoji_picked(&self, account_id: i64, name: String) -> FfiResult<()> {
+        catch_sync(|| {
+            self.core.emoji_picked(account_id, &name);
+            Ok(())
+        })
+    }
+
     pub async fn create_call(&self, account_id: i64, room_name: String) -> FfiResult<CreatedCall> {
         let core = self.core.clone();
         catch_async(async move { Ok(core.create_call(account_id, room_name).await?) }).await
@@ -1617,8 +1738,8 @@ pub fn format_poll_markdown(question: String, options: Vec<String>) -> Option<St
 }
 
 #[uniffi::export]
-pub fn format_todo_markdown(title: String, tasks: Vec<String>) -> Option<String> {
-    let pairs: Vec<(String, String)> = tasks.into_iter().map(|t| (t, String::new())).collect();
+pub fn format_todo_markdown(title: String, tasks: Vec<FfiTodoDraft>) -> Option<String> {
+    let pairs: Vec<_> = tasks.into_iter().map(|t| (t.task, t.desc)).collect();
     format_todo(&title, &pairs)
 }
 
@@ -1650,6 +1771,47 @@ pub fn global_time_markdown(timestamp: i64) -> String {
 #[uniffi::export]
 pub fn gif_markdown_text(url: String) -> String {
     gif_markdown(&url)
+}
+
+/// Why an upload failed.
+#[uniffi::export]
+pub fn upload_error_text(error: UploadError) -> String {
+    error.message()
+}
+
+#[uniffi::export]
+pub fn call_provider_name(provider: CallProvider) -> String {
+    provider.name().to_owned()
+}
+
+#[uniffi::export]
+pub fn gif_provider_name(provider: GifProvider) -> String {
+    provider.name().to_owned()
+}
+
+/// A status that people often use.
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct FfiStatusChoice {
+    pub text: String,
+    /// Its name.
+    pub emoji: String,
+}
+
+#[uniffi::export]
+pub fn status_choices() -> Vec<FfiStatusChoice> {
+    let choices = STATUS_CHOICES.iter();
+    choices
+        .map(|(text, emoji)| FfiStatusChoice {
+            text: (*text).to_owned(),
+            emoji: (*emoji).to_owned(),
+        })
+        .collect()
+}
+
+/// Says where searches go.
+#[uniffi::export]
+pub fn gif_provider_notice(provider: GifProvider) -> String {
+    provider.privacy_notice().to_owned()
 }
 
 #[uniffi::export]
@@ -1707,6 +1869,12 @@ pub fn channel_colors() -> Vec<FfiColorOption> {
 #[uniffi::export]
 pub fn iana_timezones(query: String) -> Vec<String> {
     timezones(&query)
+}
+
+/// The text of a message without its formats, for screen readers and selections.
+#[uniffi::export]
+pub fn plain_text_of(blocks: Vec<Block>) -> String {
+    content::plain_text(&blocks)
 }
 
 /// What to show when an image is opened.
