@@ -23,6 +23,21 @@ extension EnvironmentValues {
     }
 }
 
+/// What opens while a sheet still closes gets no title.
+@MainActor
+private func afterSheets(_ open: @escaping () -> Void) {
+    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    let root = scenes.flatMap(\.windows).first(where: \.isKeyWindow)?.rootViewController
+    guard root?.presentedViewController != nil else { return open() }
+    Task {
+        // two seconds, in case one stays open
+        for _ in 0..<40 where root?.presentedViewController != nil {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        open()
+    }
+}
+
 /// A row that opens a place.
 struct PlaceLink<Label: View>: View {
     @Environment(\.openPlace) private var openPlace
@@ -53,7 +68,7 @@ struct PlaceStack<Root: View>: View {
         if width == .regular {
             NavigationSplitView(columnVisibility: .constant(.all)) {
                 root
-                    .environment(\.openPlace) { path = [$0] }
+                    .environment(\.openPlace) { place in afterSheets { path = [place] } }
                     .toolbar(removing: .sidebarToggle)
             } detail: {
                 NavigationStack(path: $path) {
@@ -63,14 +78,14 @@ struct PlaceStack<Root: View>: View {
                             screen($0).navigationBarBackButtonHidden(path.count == 1)
                         }
                 }
-                .environment(\.openPlace) { path.append($0) }
+                .environment(\.openPlace) { place in afterSheets { path.append(place) } }
             }
             .navigationSplitViewStyle(.balanced)
         } else {
             NavigationStack(path: $path) {
                 root.navigationDestination(for: Place.self, destination: screen)
             }
-            .environment(\.openPlace) { path.append($0) }
+            .environment(\.openPlace) { place in afterSheets { path.append(place) } }
         }
     }
 

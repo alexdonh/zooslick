@@ -177,7 +177,6 @@ struct TimelineScreen: View {
     @State private var openedImage: ContentImage?
     @State private var openedFile: URL?
     @State private var sheet: MessageSheet?
-    @State private var next: ConversationDestination?
     @State private var dialog: Dialog?
     @State private var part = Part.messages
     @State private var isRenaming = false
@@ -246,12 +245,8 @@ struct TimelineScreen: View {
                 ImageSheet(accountId: accountId, image: image)
             }
         }
-        // what opens while a sheet still closes gets no title
-        .sheet(item: $sheet, onDismiss: {
-            if let next { openConversation(next) }
-            next = nil
-        }) {
-            MessageSheetView(sheet: $0, model: model, open: { next = $0; sheet = nil }, current: $sheet)
+        .sheet(item: $sheet) {
+            MessageSheetView(sheet: $0, model: model, open: { sheet = nil; openConversation($0) }, current: $sheet)
         }
         .sheet(item: $dialog, content: dialogContent)
         .alert("Rename thread", isPresented: $isRenaming) {
