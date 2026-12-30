@@ -47,6 +47,10 @@ final class TimelineListController: NSObject, UITableViewDelegate {
     /// Follows the end when rows or the keyboard come.
     private var isPinned = false
     private var isMoving = false
+    /// Rows that came while a finger was dragging, which decides alone where the table is.
+    private var waiting: [FfiRow]?
+    /// The first message in view, how far it is below the top edge, and where the table was then.
+    private var anchor: (key: RowKey, offset: CGFloat, y: CGFloat)?
     private var wasAtEnd = true
     private var rows: [FfiRow] = []
     private var keys: [RowKey] = []
@@ -94,6 +98,11 @@ final class TimelineListController: NSObject, UITableViewDelegate {
     }
 
     func show(_ next: [FfiRow]) {
+        if table.isDragging, !table.isDecelerating {
+            waiting = next
+            return
+        }
+        waiting = nil
         guard next != rows else { return }
         let place = isPinned ? nil : firstInView()
         let nextKeys = rowKeys(next)
@@ -221,6 +230,9 @@ final class TimelineListController: NSObject, UITableViewDelegate {
             lastSize = size
             if isPinned, !table.isTracking, !isAtEnd {
                 table.contentOffset.y = max(maxOffset, 0)
+            } else if !isPinned, !table.isDragging, let anchor, table.contentOffset.y == anchor.y {
+                // VoiceOver makes the table measure rows out of view, which moves all others
+                go(to: anchor.key, offset: anchor.offset)
             }
         }
         if table.bounds.width != lastWidth {
@@ -231,6 +243,9 @@ final class TimelineListController: NSObject, UITableViewDelegate {
 
     /// Marks what is in view as read, and loads more at the ends.
     @objc private func report() {
+        if let first = firstInView() {
+            anchor = (first.key, first.offset, table.contentOffset.y)
+        }
         guard start == nil, table.window != nil, UIApplication.shared.applicationState == .active else { return }
         let view = table.bounds
         var seen: [UInt64] = []
@@ -242,8 +257,9 @@ final class TimelineListController: NSObject, UITableViewDelegate {
                 if row.intersects(view), row.maxY <= view.maxY + 0.5 || row.minY <= view.minY {
                     seen.append(message.id)
                 }
-            case .loadOlder(failed: false, paused: false): onLoadOlder()
-            case .loadNewer(failed: false, paused: false): onLoadNewer()
+            // what waits can already have more
+            case .loadOlder(failed: false, paused: false) where waiting == nil: onLoadOlder()
+            case .loadNewer(failed: false, paused: false) where waiting == nil: onLoadNewer()
             default: break
             }
         }
@@ -264,6 +280,14 @@ final class TimelineListController: NSObject, UITableViewDelegate {
             isPinned = isAtEnd && hasNewest
         }
         report()
+    }
+
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate: Bool) {
+        // the table still says that it is dragged
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let waiting = self.waiting else { return }
+            self.show(waiting)
+        }
     }
 
     func tableView(_ table: UITableView, willDisplay cell: UITableViewCell, forRowAt path: IndexPath) {
@@ -299,13 +323,15 @@ final class TimelineTable: UITableView {
     }
 }
 
+/// SwiftUI can keep the last value of this for good, so it must not own the model of the screen, or
+/// a timeline that was closed would stay open in the core. The same goes for what `content` uses.
 struct TimelineList: UIViewRepresentable {
-    let controller: TimelineListController
+    weak var controller: TimelineListController?
     let content: (FfiRow) -> AnyView
 
     func makeUIView(context: Context) -> TimelineTable {
-        controller.content = content
-        return controller.table
+        controller?.content = content
+        return controller?.table ?? TimelineTable()
     }
 
     func updateUIView(_ table: TimelineTable, context: Context) {}

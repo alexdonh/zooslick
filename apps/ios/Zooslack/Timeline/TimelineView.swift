@@ -86,18 +86,21 @@ struct TimelineScreen: View {
 
     @StateObject private var model: TimelineModel
     @State private var openedImage: ContentImage?
-    /// Sound or video that was downloaded for the player of the system.
     @State private var openedFile: URL?
     @Environment(\.openConversation) private var openConversation
 
     init(core: ZooslackCore, destination: ConversationDestination) {
-        self.destination = destination
-        _model = StateObject(wrappedValue: TimelineModel(
+        self.init(destination: destination, model: TimelineModel(
             core: core,
             accountId: destination.accountId,
             target: destination.target,
             start: destination.nearMessageId.map { .message($0) } ?? .firstUnread
         ))
+    }
+
+    init(destination: ConversationDestination, model: @autoclosure @escaping () -> TimelineModel) {
+        self.destination = destination
+        _model = StateObject(wrappedValue: model())
     }
 
     var body: some View {
@@ -132,7 +135,7 @@ struct TimelineScreen: View {
                     description: Text(err)
                 )
             } else {
-                TimelineList(controller: model.list) { AnyView(rowView($0).environmentObject(app)) }
+                TimelineList(controller: model.list, content: content)
                     .overlay {
                         if model.isEmpty {
                             Text("No messages yet.").foregroundStyle(ZooslackTheme.textMuted(scheme))
@@ -193,8 +196,32 @@ struct TimelineScreen: View {
         return title.isDirect ? title.name : "#\(title.name)"
     }
 
-    @ViewBuilder
-    private func rowView(_ row: FfiRow) -> some View {
+    /// Must not own the model, see `TimelineList`.
+    private var content: (FfiRow) -> AnyView {
+        { [weak model, app, destination, openConversation, $openedImage, $openedFile] row in
+            AnyView(
+                TimelineRow(
+                    model: model, destination: destination, row: row, openConversation: openConversation,
+                    openedImage: $openedImage, openedFile: $openedFile
+                )
+                .environmentObject(app)
+            )
+        }
+    }
+}
+
+private struct TimelineRow: View {
+    @EnvironmentObject private var app: AppModel
+    @Environment(\.colorScheme) private var scheme
+    weak var model: TimelineModel?
+    let destination: ConversationDestination
+    let row: FfiRow
+    let openConversation: (ConversationDestination) -> Void
+    @Binding var openedImage: ContentImage?
+    /// Sound or video that was downloaded for the player of the system.
+    @Binding var openedFile: URL?
+
+    var body: some View {
         switch row {
         case .loading:
             HStack {
@@ -208,12 +235,12 @@ struct TimelineScreen: View {
                 Spacer()
                 if failed {
                     Button("Could not load older messages · Retry") {
-                        model.loadOlder()
+                        model?.loadOlder()
                     }
                     .font(.footnote)
                 } else if paused {
                     Button("Load older") {
-                        model.loadOlder()
+                        model?.loadOlder()
                     }
                     .font(.footnote.weight(.medium))
                 } else {
@@ -228,7 +255,7 @@ struct TimelineScreen: View {
                 Spacer()
                 if failed || paused {
                     Button(failed ? "Retry loading newer" : "Load newer") {
-                        model.loadNewer()
+                        model?.loadNewer()
                     }
                     .font(.footnote)
                 } else {
@@ -269,7 +296,7 @@ struct TimelineScreen: View {
                 onOpenLink: { handleLink($0) },
                 onOpenImage: { openedImage = $0 },
                 onOpenThread: {
-                    if let target = model.threadTarget(msg.id) {
+                    if let target = model?.threadTarget(msg.id) {
                         openConversation(ConversationDestination(
                             accountId: destination.accountId,
                             target: target

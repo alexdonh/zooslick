@@ -83,25 +83,67 @@ final class LiveTests: XCTestCase {
         let news = "news \(UUID().uuidString.prefix(8))"
         try send(news, topic: "")
         XCTAssertTrue(app.staticTexts[news].waitForExistence(timeout: 10))
-        let before = try XCTUnwrap(oldestInView())
+        let before = try XCTUnwrap(inView().tops.keys.min())
         for _ in 0..<5 {
             app.tables["timeline"].swipeDown(velocity: .fast)
         }
-        XCTAssertLessThan(try XCTUnwrap(oldestInView()), before)
+        XCTAssertLessThan(try XCTUnwrap(inView().tops.keys.min()), before)
         shot("older")
     }
 
-    private func oldestInView() throws -> UInt64? {
+    /// What a finger holds stays under it, also when older messages arrive above.
+    func testOlderMessagesArriveUnderTheFinger() throws {
+        open("general")
+        let newest = app.buttons["jump_to_latest"]
+        if newest.waitForExistence(timeout: 1) {
+            newest.tap()
+        }
+        let table = app.tables["timeline"]
+        let height = table.frame.height
+        let distance: CGFloat = 200
+        var hasLoaded = false
+        for _ in 0..<25 where !hasLoaded {
+            let before = try inView()
+            if before.above > height * 2 {
+                table.swipeDown(velocity: .fast)
+                continue
+            }
+            let (id, y) = try XCTUnwrap(before.tops.filter { $0.value > table.frame.minY }.min { $0.value < $1.value })
+            let from = table.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.2))
+            from.press(
+                forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: distance)),
+                withVelocity: 300, thenHoldForDuration: 0.5
+            )
+            let after = try inView()
+            let moved = try XCTUnwrap(after.tops[id], "message \(id) is gone") - y
+            // it goes on a little when released; a new page is many screens high
+            XCTAssertGreaterThan(moved, distance - 30)
+            XCTAssertLessThan(moved, height)
+            hasLoaded = after.above > before.above + height * 2
+        }
+        XCTAssertTrue(hasLoaded, "nothing was loaded")
+    }
+
+    /// Where the messages are, and about how much there is above them.
+    private func inView() throws -> (tops: [UInt64: CGFloat], above: CGFloat) {
         let table = try app.tables["timeline"].snapshot()
-        var ids: [UInt64] = []
+        var tops: [UInt64: CGFloat] = [:]
+        var above: CGFloat = 0
         func visit(_ element: XCUIElementSnapshot) {
-            if element.identifier.hasPrefix("message-"), element.frame.intersects(table.frame) {
-                ids.append(contentsOf: [UInt64(element.identifier.dropFirst(8))].compactMap { $0 })
+            if element.identifier.hasPrefix("message-"), element.frame.intersects(table.frame),
+               let id = UInt64(element.identifier.dropFirst(8)) {
+                tops[id] = element.frame.minY
+            }
+            // "Vertical scroll bar, 12 pages" at "40%"
+            if element.label.hasPrefix("Vertical scroll bar") {
+                let number = { (text: String) in CGFloat(Int(text.filter(\.isNumber)) ?? 0) }
+                let pages = number(element.label)
+                above = number(element.value as? String ?? "") / 100 * max(pages - 1, 0) * table.frame.height
             }
             element.children.forEach(visit)
         }
         visit(table)
-        return ids.min()
+        return (tops, above)
     }
 
     private func send(_ text: String, topic: String) throws {

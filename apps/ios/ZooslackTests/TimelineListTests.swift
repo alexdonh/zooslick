@@ -109,6 +109,38 @@ final class TimelineListTests: XCTestCase {
         XCTAssertFalse(list.goToNewest())
     }
 
+    /// Otherwise the core would go on with the timeline.
+    func testAClosedScreenIsFreed() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let app = AppModel(
+            databasePath: folder.appendingPathComponent("db").path, imageCacheDir: folder.path,
+            secrets: KeychainStore(service: "com.zooslack.app.test.\(UUID().uuidString)")
+        )
+        let host = UIHostingController(rootView: AnyView(EmptyView()))
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first!
+        window = UIWindow(windowScene: scene)
+        window.rootViewController = host
+        window.isHidden = false
+        weak var model: TimelineModel?
+        autoreleasepool {
+            let destination = ConversationDestination(accountId: 1, target: .dm(userIds: []))
+            let made = TimelineModel(core: app.core, accountId: 1, target: destination.target, start: .newest)
+            made.errorMessage = nil // there is no such account
+            model = made
+            host.rootView = AnyView(TimelineScreen(destination: destination, model: made).environmentObject(app))
+            window.layoutIfNeeded()
+            made.list.show([.dateSeparator(timestamp: 1_798_000_000), message(1)])
+            window.layoutIfNeeded()
+            XCTAssertEqual(made.list.table.visibleCells.count, 2)
+        }
+        host.rootView = AnyView(EmptyView())
+        window.layoutIfNeeded()
+        let isFreed = expectation(for: NSPredicate { _, _ in model == nil }, evaluatedWith: nil)
+        wait(for: [isFreed], timeout: 3)
+    }
+
     func testKeysAreUniqueWhenADayComesTwice() {
         let keys = rowKeys([
             .loading, .dateSeparator(timestamp: 1_798_000_000), message(1), .dateSeparator(timestamp: 1_798_000_001),
