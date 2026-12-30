@@ -158,6 +158,44 @@ impl Client {
     }
 }
 
+/// Anonymous GET to an external service (such as a GIF provider). Never sends Zulip credentials.
+pub async fn get_public(url: &Url, query: &[(&str, &str)]) -> Result<Vec<u8>> {
+    let allow_http = cfg!(any(test, debug_assertions))
+        && matches!(url.host_str(), Some("127.0.0.1" | "localhost"));
+    if url.scheme() != "https" && !allow_http {
+        return Err(Error::InsecureRealm(url.clone()));
+    }
+    let http = reqwest::Client::builder()
+        .user_agent(user_agent())
+        .connect_timeout(Duration::from_secs(10))
+        .https_only(!allow_http)
+        .build()?;
+    let response = http
+        .get(url.clone())
+        .query(query)
+        .timeout(TIMEOUT)
+        .send()
+        .await?;
+    let status = response.status();
+    let retry_header = response
+        .headers()
+        .get(header::RETRY_AFTER)
+        .and_then(|v| v.to_str().ok()?.parse().ok());
+    let body = Vec::from(response.bytes().await?);
+    if status.is_success() {
+        return Ok(body);
+    }
+    if status == StatusCode::TOO_MANY_REQUESTS {
+        return Err(Error::RateLimited {
+            retry_after: retry_header.and_then(|s| Duration::try_from_secs_f64(s).ok()),
+        });
+    }
+    Err(Error::Malformed {
+        status: status.as_u16(),
+        detail: format!("HTTP {}", status.as_u16()),
+    })
+}
+
 fn user_agent() -> String {
     format!(
         "Zoolip/{} ({})",

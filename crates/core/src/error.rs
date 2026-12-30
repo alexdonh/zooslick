@@ -44,6 +44,8 @@ pub enum Error {
     MaybeDone,
     #[error("no such emoji")]
     UnknownEmoji,
+    #[error("GIF search is not available in this organization")]
+    GifsUnavailable,
     #[error("not a name for an emoji")]
     BadEmojiName,
     #[error("another custom emoji has this name")]
@@ -103,6 +105,7 @@ impl Error {
             Self::NoAccount => "This account was removed.",
             Self::NotConnected => "Not connected.",
             Self::UnknownEmoji => "This emoji is not available here.",
+            Self::GifsUnavailable => "GIF search is not available in this organization.",
             Self::BadEmojiName => {
                 "Use letters from a to z, digits, - and _. A letter or a digit comes last."
             }

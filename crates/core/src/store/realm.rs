@@ -7,6 +7,13 @@ use zoolip_api::{
 
 use super::{Applied, one, patch};
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct GifKeys {
+    pub giphy: String,
+    pub tenor: String,
+    pub klipy: String,
+}
+
 #[derive(Debug, PartialEq)]
 pub(crate) struct RealmStore {
     pub settings: Realm,
@@ -18,6 +25,7 @@ pub(crate) struct RealmStore {
     /// By the names that profile fields use.
     pub external_accounts: HashMap<String, ExternalAccount>,
     pub presence_ping_seconds: u64,
+    pub gif_keys: GifKeys,
 }
 
 /// Named as in the API.

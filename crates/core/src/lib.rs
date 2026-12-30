@@ -3,6 +3,7 @@
 pub mod content;
 mod db;
 mod error;
+pub mod gif;
 mod images;
 mod notify;
 mod presence;
@@ -18,6 +19,7 @@ use std::{path::Path, sync::Arc};
 use tokio::{runtime::Runtime, task::JoinHandle};
 
 pub use error::{Error, Result};
+pub use gif::{GifItem, GifPage, GifProvider, gif_markdown};
 pub use notify::Notice;
 pub use secret::SecretStore;
 pub use session::Account;

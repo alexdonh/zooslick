@@ -27,7 +27,7 @@ pub(crate) use emoji::EmojiNames;
 pub(crate) use groups::Groups;
 pub use presence::Availability;
 pub(crate) use presence::Presences;
-pub(crate) use realm::{Limits, RealmStore};
+pub(crate) use realm::{GifKeys, Limits, RealmStore};
 pub(crate) use thread_roots::ThreadRoots;
 pub(crate) use unreads::{Conversation, Count, Counts, Unreads, has_mention, is_mention};
 pub(crate) use users::Users;
@@ -86,6 +86,11 @@ impl Store {
                 profile_fields: s.custom_profile_fields,
                 external_accounts: s.realm_default_external_accounts,
                 presence_ping_seconds: s.server_presence_ping_interval_seconds,
+                gif_keys: GifKeys {
+                    giphy: s.giphy_api_key,
+                    tenor: s.tenor_api_key,
+                    klipy: s.klipy_api_key,
+                },
             },
             presences: Presences::new(
                 PresenceUpdate {

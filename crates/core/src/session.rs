@@ -93,6 +93,8 @@ pub(crate) struct Session {
     pub drafts_changed: watch::Sender<()>,
     secrets: Arc<dyn SecretStore>,
     pending: Mutex<Option<PendingLogin>>,
+    /// Debug-only local mock base URL for GIF providers.
+    gif_override: Mutex<Option<String>>,
 }
 
 struct PendingLogin {
@@ -107,12 +109,43 @@ struct Server {
 
 impl Session {
     pub fn new(db: Db, secrets: Arc<dyn SecretStore>) -> Self {
+        let initial_gif = {
+            #[cfg(debug_assertions)]
+            {
+                std::env::var("ZOOLIP_DEV_GIF_URL")
+                    .ok()
+                    .filter(|s| !s.is_empty())
+            }
+            #[cfg(not(debug_assertions))]
+            {
+                None
+            }
+        };
         Self {
             db,
             drafts_changed: watch::Sender::new(()),
             secrets,
             pending: Mutex::new(None),
+            gif_override: Mutex::new(initial_gif),
         }
+    }
+
+    pub(crate) fn gif_override(&self) -> Option<String> {
+        self.gif_override
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    #[cfg(debug_assertions)]
+    pub(crate) fn set_gif_override(&self, url: Option<String>) {
+        let url = url
+            .map(|u| u.trim_end_matches('/').to_owned())
+            .filter(|u| !u.is_empty());
+        *self
+            .gif_override
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = url;
     }
 
     async fn login_password(

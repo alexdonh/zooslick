@@ -34,3 +34,4 @@ futures-executor.workspace = true
 insta.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 tracing-subscriber.workspace = true
+wiremock.workspace = true

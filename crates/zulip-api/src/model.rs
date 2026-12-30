@@ -45,6 +45,16 @@ int_enum!(ProfileFieldType {
     ExternalAccount = 7,
     Pronouns = 8,
 });
+int_enum!(
+    /// Maximum rating of GIFs retrieved from GIPHY, Tenor and KLIPY.
+    GifRatingPolicy {
+        Disabled = 0,
+        G = 1,
+        Pg = 2,
+        Pg13 = 3,
+        R = 4,
+    }
+);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -434,6 +444,7 @@ pub struct Realm {
     /// What to call the empty topic, for example "general chat".
     pub realm_empty_topic_display_name: String,
     pub realm_default_code_block_language: String,
+    pub realm_gif_rating_policy: GifRatingPolicy,
     pub realm_allow_message_editing: bool,
     pub realm_message_edit_history_visibility_policy: String,
     pub realm_enable_read_receipts: bool,

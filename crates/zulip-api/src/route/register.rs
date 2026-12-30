@@ -73,6 +73,13 @@ pub struct Snapshot {
     pub reminders: Vec<Reminder>,
     pub saved_snippets: Vec<SavedSnippet>,
     pub devices: HashMap<u64, Device>,
+    /// Public client keys configured on the server; empty when the provider is not set up.
+    #[serde(default)]
+    pub giphy_api_key: String,
+    #[serde(default)]
+    pub tenor_api_key: String,
+    #[serde(default)]
+    pub klipy_api_key: String,
 }
 
 impl Client {

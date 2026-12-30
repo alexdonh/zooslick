@@ -37,6 +37,7 @@ use super::{TimelineTarget, planned::maybe_done, renames};
 use crate::{
     AbortOnDrop, Core, Result,
     content::{Block, parse},
+    gif::{GifProvider, providers_in},
     session::Session,
     store::{
         Conversation, Store,
@@ -69,6 +70,8 @@ pub struct ComposerState {
     pub can_schedule: bool,
     /// Whether the person can send a message here at all (even while the text field is empty).
     pub can_write: bool,
+    /// GIF providers enabled by this organization; empty hides the GIF button.
+    pub gif_providers: Vec<GifProvider>,
     /// Why the message cannot be sent now.
     pub blocked: Option<Blocked>,
 }
@@ -932,6 +935,13 @@ impl Open {
             }
             (None, sent) => sent.as_ref().map_or(0, |sent| sent.names),
         };
+        let has_gif_override = live.is_some_and(|live| live.session().gif_override().is_some());
+        let gif_providers = match (store, &self.sent) {
+            (Some(store), _) => providers_in(store, has_gif_override),
+            (None, sent) => sent
+                .as_ref()
+                .map_or_else(Vec::new, |sent| sent.gif_providers.clone()),
+        };
         let files = self.files.iter().map(|file| file.attachment.clone());
         let state = ComposerState {
             target: self.target.clone(),
@@ -941,6 +951,7 @@ impl Open {
             revision: self.revision,
             can_schedule: !matches!(self.target, TimelineTarget::NewThread { .. }),
             can_write: self.can_write(live),
+            gif_providers,
             blocked,
         };
         if self.sent.as_ref() != Some(&state) {
