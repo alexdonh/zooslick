@@ -29,7 +29,9 @@ class LiveTestCase: XCTestCase {
             // it stays in the tree until it has faded
             Thread.sleep(forTimeInterval: 0.8)
         }
-        let home = app.tabBars.buttons["Home"]
+        // on an iPad they are no tab bar
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        let home = isPad ? app.buttons["Home"].firstMatch : app.tabBars.buttons["Home"]
         if !home.isHittable {
             // a sheet or a search that an earlier test left open
             app.terminate()

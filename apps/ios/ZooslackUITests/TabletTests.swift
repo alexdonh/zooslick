@@ -13,11 +13,11 @@ final class TabletTests: LiveTestCase {
         shot("ipad home")
         app.staticTexts["general"].firstMatch.tap()
         XCTAssertTrue(messages.firstMatch.waitForExistence(timeout: 20))
-        XCTAssertTrue(app.staticTexts["sandbox"].firstMatch.isHittable, "the list is gone")
+        XCTAssertTrue(app.staticTexts["chat-only"].firstMatch.isHittable, "the list is gone")
         shot("ipad channel")
         // another one takes its place instead of lying on top
-        app.staticTexts["sandbox"].firstMatch.tap()
-        XCTAssertTrue(app.navigationBars["#sandbox"].waitForExistence(timeout: 10))
+        app.staticTexts["chat-only"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["#chat-only"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.navigationBars.buttons["BackButton"].exists)
         shot("ipad other")
         XCUIDevice.shared.orientation = .portrait

@@ -66,7 +66,12 @@ final class ScreenTests: LiveTestCase {
         app.buttons["New message"].firstMatch.tap()
         XCTAssertTrue(text("Alice").waitForExistence(timeout: 10))
         shot("new message")
-        app.buttons["Cancel"].firstMatch.tap()
+        // three people, us included
+        text("Alice").tap()
+        text("Carol").tap()
+        app.navigationBars["New message"].buttons["Go"].tap()
+        XCTAssertTrue(app.navigationBars["Alice, Carol"].waitForExistence(timeout: 10), "did not open")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "not ready to write")
     }
 
     func testSettings() throws {
@@ -102,5 +107,61 @@ final class ScreenTests: LiveTestCase {
         }
         try call("bob", "POST", "users/me/status", ["status_text": ""])
         app.buttons["Done"].tap()
+    }
+
+    func testGroupAndInvite() throws {
+        moreMenu("People and groups")
+        XCTAssertTrue(app.navigationBars["People"].waitForExistence(timeout: 5))
+        app.buttons["Groups"].firstMatch.tap()
+        let new = app.buttons["New group"].firstMatch
+        XCTAssertTrue(new.waitForExistence(timeout: 5))
+        shot("groups")
+        new.tap()
+        let name = "phone\(UUID().uuidString.prefix(6).lowercased())"
+        let field = app.textFields["Group name"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText(name)
+        app.buttons["Create"].firstMatch.tap()
+        try eventually("the group") {
+            let groups = try call("bob", "GET", "user_groups")["user_groups"] as? [[String: Any]]
+            return groups?.contains { $0["name"] as? String == name } == true
+        }
+        XCTAssertTrue(text(name).waitForExistence(timeout: 10), "not in the list")
+        app.buttons["People"].firstMatch.tap()
+        app.buttons["Invite"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Invite people"].waitForExistence(timeout: 5))
+        shot("invite")
+    }
+
+    func testChannelLevelFilesAndCall() throws {
+        openAtEnd("general")
+        app.buttons["conversation_menu"].tap()
+        app.buttons["Channel details"].tap()
+        XCTAssertTrue(app.buttons["Edit"].waitForExistence(timeout: 10))
+        func level() throws -> Bool? {
+            let all = try subscriptions().first { $0["name"] as? String == "general" }
+            return all?["push_notifications"] as? Bool
+        }
+        app.buttons["All new messages"].firstMatch.tap()
+        try eventually("all new messages") { try level() == true }
+        app.buttons["Mentions"].firstMatch.tap()
+        try eventually("only mentions") { try level() != true }
+        app.buttons["Close"].firstMatch.tap()
+
+        app.buttons["Files"].firstMatch.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["files"].firstMatch.waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 2)
+        shot("files")
+        app.buttons["Messages"].firstMatch.tap()
+
+        clearField()
+        app.buttons["composer_add"].tap()
+        let start = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Jitsi'")).firstMatch
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        start.tap()
+        try eventually("a link to the call") { (self.field.value as? String ?? "").contains("https://meet.jit.si/") }
+        app.activate()
+        clearField()
     }
 }
