@@ -402,16 +402,34 @@ struct InlineTextView: View {
     /// Custom emoji that have been loaded, by address.
     @State private var emoji: [String: UIImage] = [:]
     @ScaledMetric private var emojiSize: CGFloat = 20
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private enum Piece {
         case text(AttributedString)
         case emoji(url: String, name: String)
+
+        var spoken: String {
+            switch self {
+            case .text(let text): String(text.characters)
+            case .emoji(_, let name): name
+            }
+        }
     }
 
     var body: some View {
         let pieces = pieces()
         let urls = pieces.compactMap { if case .emoji(let url, _) = $0 { url } else { nil } }
-        pieces.reduce(Text("")) { $0 + text($1) }
+        let moves = !reduceMotion && urls.contains { image($0)?.images != nil }
+        // an image in a text does not move by itself
+        TimelineView(.animation(minimumInterval: 0.1, paused: !moves)) { now in
+            let text = pieces.reduce(Text("")) { $0 + text($1, at: now.date) }
+            if urls.isEmpty {
+                text
+            } else {
+                // VoiceOver leaves out images in a text, whatever their label
+                text.accessibilityLabel(pieces.map(\.spoken).joined())
+            }
+        }
             .foregroundStyle(ZooslackTheme.textPrimary(scheme))
             .environment(\.openURL, OpenURLAction { url in
                 onOpenLink?(url.absoluteString)
@@ -426,19 +444,26 @@ struct InlineTextView: View {
             }
     }
 
-    private func text(_ piece: Piece) -> Text {
+    private func image(_ url: String) -> UIImage? {
+        emoji[url] ?? accountId.flatMap { app.cachedImage(accountId: $0, url: url) }
+    }
+
+    private func text(_ piece: Piece, at now: Date) -> Text {
         switch piece {
         case .text(let text):
             return Text(text)
         case .emoji(let url, let name):
-            let image = emoji[url] ?? accountId.flatMap { app.cachedImage(accountId: $0, url: url) }
-            guard let image, image.size.height > 0 else {
+            guard var image = image(url), image.size.height > 0 else {
                 return Text(name).foregroundColor(ZooslackTheme.textMuted(scheme))
+            }
+            if let frames = image.images, image.duration > 0, !reduceMotion {
+                let part = now.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: image.duration) / image.duration
+                image = frames[min(Int(part * Double(frames.count)), frames.count - 1)]
             }
             // an image in a text cannot be resized
             let size = CGSize(width: emojiSize * image.size.width / image.size.height, height: emojiSize)
             let small = UIGraphicsImageRenderer(size: size).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
-            return Text(Image(uiImage: small)).baselineOffset(-emojiSize / 5).accessibilityLabel(name)
+            return Text(Image(uiImage: small)).baselineOffset(-emojiSize / 5)
         }
     }
 
