@@ -1,6 +1,7 @@
 package com.zooslack.app
 
 import android.graphics.Bitmap
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -71,10 +72,20 @@ abstract class LiveTest {
     }
 
     fun back() {
+        val isBeside = compose.activity.resources.configuration.screenWidthDp >= 600
+        // on a wide screen the first one is beside the list, and has nowhere to go back to
+        if (isBeside && !exists(hasContentDescription("Back"))) return
         compose.onAllNodes(hasContentDescription("Back")).onFirst().performClick()
     }
 
     fun act(action: String, on: String) {
+        // the keyboard coming or going moves the message away from under the finger
+        var place: Rect? = null
+        eventually("the message stands still") {
+            val before = place
+            place = waitFor(on).fetchSemanticsNode().boundsInRoot
+            place == before
+        }
         waitFor(on).performTouchInput { longClick() }
         compose.waitUntilAtLeastOneExists(hasTestTag("message_actions"), 5_000)
         compose.onNode(hasText(action)).performScrollTo().performClick()
@@ -105,6 +116,8 @@ abstract class LiveTest {
     /** Lands in the app's own files, for `adb pull /sdcard/Android/data/com.zooslack.app/files/shots`. */
     fun shot(name: String) {
         compose.waitForIdle()
+        // pictures of the web and the slide to a new screen
+        Thread.sleep(500)
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         val dir = File(ctx.getExternalFilesDir(null), "shots").apply { mkdirs() }
         val bitmap = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot() ?: return

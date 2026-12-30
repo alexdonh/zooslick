@@ -5,10 +5,12 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
@@ -16,6 +18,7 @@ import androidx.core.content.FileProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
+import org.junit.After
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -29,8 +32,17 @@ class SystemTest : LiveTest() {
         InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command).close()
     }
 
+    private var first: Intent? = null
+
+    /** The rule knows the activity by the intent that opened it, and waits for ever if it has another. */
+    @After
+    fun putIntentBack() {
+        first?.let { compose.activity.intent = it }
+    }
+
     private fun deliver(intent: Intent) {
-        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        first = first ?: compose.activity.intent
+        context.startActivity(intent.setPackage(context.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
     }
 
     @Test
@@ -80,8 +92,10 @@ class SystemTest : LiveTest() {
         compose.waitUntilAtLeastOneExists(hasText("Share to"), 10_000)
         compose.onAllNodes(hasSetTextAction()).onFirst().performTextInput("general")
         shot("share where")
-        compose.waitUntil(10_000) { exists(hasText("general")) }
-        compose.onAllNodes(hasText("general")).onFirst().performClick()
+        // neither the text that was just typed nor the row of Home behind the sheet
+        val row = hasText("general") and hasClickAction() and !hasSetTextAction()
+        compose.waitUntil(10_000) { exists(row, merged = true) }
+        compose.onAllNodes(row).onLast().performClick()
         compose.waitUntil(30_000) { exists(hasTestTag("composer_text") and hasText(word, substring = true), merged = true) }
         compose.waitUntil(30_000) { exists(hasText("red.png", substring = true)) }
         shot("share message")

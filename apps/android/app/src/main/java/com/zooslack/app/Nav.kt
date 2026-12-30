@@ -2,16 +2,31 @@ package com.zooslack.app
 
 import android.app.Activity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.SeekableTransitionState
+import androidx.compose.animation.core.rememberTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
@@ -28,16 +43,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
 import com.zooslack.app.actions.MessageActionsSheet
@@ -64,12 +85,15 @@ import com.zooslack.app.shared.Icon
 import com.zooslack.app.threads.ThreadsScreen
 import com.zooslack.app.timeline.TimelineModel
 import com.zooslack.app.timeline.TimelineScreen
+import com.zooslack.core.SidebarRow
 import com.zooslack.core.ThreadScope
 import com.zooslack.core.TimelineStart
 import com.zooslack.core.TimelineTarget
 import com.zooslack.ffi.FfiMessageRow
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 
 /** Something opened from a list, on top of it on a phone or beside it on a tablet. */
 sealed class Place {
@@ -132,7 +156,8 @@ fun ZooslackRoot(app: AppModel) {
                     app = app,
                     onClose = { app.showContentGallery = false },
                 )
-                app.accounts.isEmpty() -> LoginScreen(app = app, isModal = false, onDismiss = {})
+                // the rows of saved accounts come a moment later
+                app.accounts.isEmpty() && app.activeAccountId == null -> LoginScreen(app = app, isModal = false, onDismiss = {})
                 else -> MainTabScaffold(app = app)
             }
 
@@ -186,11 +211,9 @@ fun MainTabScaffold(app: AppModel) {
     }
 
     val currentStack = stacks[app.selectedTab].orEmpty()
-    val canPop = currentStack.isNotEmpty()
     val pop: () -> Unit = {
         show(app.selectedTab, stacks[app.selectedTab].orEmpty().dropLast(1))
     }
-    BackHandler(enabled = canPop, onBack = pop)
 
     val navigator: ((Place) -> Unit) -> Navigator = { open ->
         Navigator(
@@ -210,46 +233,56 @@ fun MainTabScaffold(app: AppModel) {
     val top = currentStack.lastOrNull()
     val split = rememberListWidth()
 
+    StatusBarIcons(light = split != null || top == null || ZooslackTheme.colors.isDark)
     if (split != null) {
-        Row(modifier = Modifier.fillMaxSize().background(ZooslackTheme.colors.contentBackground)) {
-            NavigationRail(
-                containerColor = ZooslackTheme.colors.secondaryBackground,
-                modifier = Modifier.fillMaxHeight().safeDrawingPadding(),
-            ) {
-                AppTab.entries.forEach { RailItem(app, it) }
-            }
-            Box(modifier = Modifier.width(split).fillMaxHeight().testTag("main_tabs")) {
-                if (accountId != null) saved.SaveableStateProvider("$accountId/$tab") { TabRoot(app, accountId, tab, listNav) }
-            }
-            VerticalDivider(color = ZooslackTheme.colors.border)
-            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                when {
-                    accountId == null -> {}
-                    top != null -> saved.SaveableStateProvider(top.key) {
-                        PlaceScreen(app, accountId, top, nav, currentStack.size > 1, pop)
-                    }
-                    else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("Choose a conversation", color = ZooslackTheme.colors.textMuted)
+        BackHandler(enabled = top != null, onBack = pop)
+        // the bar of the system is dark here from edge to edge, as the list and the rail are
+        Column(modifier = Modifier.fillMaxSize().background(ZooslackTheme.colors.sidebarBackground).statusBarsPadding()) {
+            Row(modifier = Modifier.fillMaxSize().background(ZooslackTheme.colors.contentBackground)) {
+                NavigationRail(
+                    containerColor = ZooslackTheme.colors.secondaryBackground,
+                    modifier = Modifier.fillMaxHeight(),
+                ) {
+                    AppTab.entries.forEach { RailItem(app, it) }
+                }
+                Box(modifier = Modifier.width(split).fillMaxHeight().testTag("main_tabs")) {
+                    if (accountId != null) saved.SaveableStateProvider("$accountId/$tab") { TabRoot(app, accountId, tab, listNav) }
+                }
+                VerticalDivider(color = ZooslackTheme.colors.border)
+                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    when {
+                        accountId == null -> {}
+                        top != null -> saved.SaveableStateProvider(top.key) {
+                            PlaceScreen(app, accountId, top, nav, currentStack.size > 1, pop)
+                        }
+                        else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text("Choose a conversation", color = ZooslackTheme.colors.textMuted)
+                        }
                     }
                 }
             }
         }
-    } else {
-        Scaffold(
-            containerColor = ZooslackTheme.colors.contentBackground,
-            bottomBar = {
-                if (top == null) {
-                    NavigationBar(containerColor = ZooslackTheme.colors.secondaryBackground) {
-                        AppTab.entries.forEach { TabItem(app, it) }
-                    }
-                }
-            },
-        ) { innerPadding ->
-            Box(modifier = Modifier.fillMaxSize().padding(innerPadding).testTag("main_tabs")) {
-                if (accountId != null) {
-                    if (top != null) {
-                        saved.SaveableStateProvider(top.key) { PlaceScreen(app, accountId, top, nav, true, pop) }
-                    } else {
+    } else if (accountId != null) {
+        PlaceStack(currentStack, pop) { place ->
+            if (place != null) {
+                saved.SaveableStateProvider(place.key) { PlaceScreen(app, accountId, place, nav, true, pop) }
+            } else {
+                Scaffold(
+                    containerColor = ZooslackTheme.colors.contentBackground,
+                    contentWindowInsets = WindowInsets(0),
+                    bottomBar = {
+                        NavigationBar(containerColor = ZooslackTheme.colors.secondaryBackground) {
+                            AppTab.entries.forEach { TabItem(app, it) }
+                        }
+                    },
+                ) { innerPadding ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding)
+                            .consumeWindowInsets(innerPadding)
+                            .testTag("main_tabs"),
+                    ) {
                         saved.SaveableStateProvider("$accountId/$tab") { TabRoot(app, accountId, tab, nav) }
                     }
                 }
@@ -300,31 +333,117 @@ fun MainTabScaffold(app: AppModel) {
     }
 }
 
+/**
+ * The place on top, or the tabs when nothing is open. Places slide in over each other, and the
+ * back gesture drags the top one away. Android makes this instant when animations are off.
+ */
+@Composable
+private fun PlaceStack(stack: List<OpenPlace>, onPop: () -> Unit, content: @Composable (OpenPlace?) -> Unit) {
+    data class Shown(val place: OpenPlace?, val depth: Int)
+
+    val shown = Shown(stack.lastOrNull(), stack.size)
+    val state = remember { SeekableTransitionState(shown) }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(shown) { state.animateTo(shown, tween(SLIDE_MILLIS)) }
+    PredictiveBackHandler(enabled = stack.isNotEmpty()) { progress ->
+        val behind = Shown(stack.getOrNull(stack.size - 2), stack.size - 1)
+        try {
+            progress.collect { state.seekTo(it.progress, behind) }
+            onPop()
+        } catch (e: CancellationException) {
+            scope.launch { state.animateTo(state.currentState) }
+            throw e
+        }
+    }
+    rememberTransition(state, label = "places").AnimatedContent(
+        transitionSpec = {
+            val isOpening = targetState.depth >= initialState.depth
+            if (isOpening) {
+                slideInHorizontally { it } togetherWith slideOutHorizontally { -it / 4 } + fadeOut()
+            } else {
+                (slideInHorizontally { -it / 4 } + fadeIn() togetherWith slideOutHorizontally { it })
+                    .apply { targetContentZIndex = -1f }
+            }
+        },
+        contentKey = { it.place?.key },
+    ) { content(it.place) }
+}
+
+private const val SLIDE_MILLIS = 280
+
+/** The bars of the tabs are dark in both appearances, those of conversations follow it. */
+@Composable
+private fun StatusBarIcons(light: Boolean) {
+    val view = LocalView.current
+    val window = (LocalContext.current as? Activity)?.window ?: return
+    DisposableEffect(window, light) {
+        WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !light
+        onDispose {}
+    }
+}
+
 private val AppTab.label
     get() = when (this) {
         AppTab.HOME -> "Home"
         AppTab.DMS -> "DMs"
         AppTab.ACTIVITY -> "Activity"
-        AppTab.LATER -> "Later"
         AppTab.SEARCH -> "Search"
     }
 
-private val AppTab.icon
-    get() = when (this) {
-        AppTab.HOME -> R.drawable.tabler_home
-        AppTab.DMS -> R.drawable.tabler_message_circle
-        AppTab.ACTIVITY -> R.drawable.tabler_bell
-        AppTab.LATER -> R.drawable.tabler_bookmark
-        AppTab.SEARCH -> R.drawable.tabler_search
+private fun AppTab.icon(isSelected: Boolean) = when (this) {
+    AppTab.HOME -> if (isSelected) R.drawable.tabler_home_filled else R.drawable.tabler_home
+    AppTab.DMS -> if (isSelected) R.drawable.tabler_message_circle_filled else R.drawable.tabler_message_circle
+    AppTab.ACTIVITY -> if (isSelected) R.drawable.tabler_bell_filled else R.drawable.tabler_bell
+    AppTab.SEARCH -> R.drawable.tabler_search
+}
+
+private val AppModel.mentions: UInt
+    get() = sidebarRows.firstNotNullOfOrNull { (it as? SidebarRow.Activity)?.unread } ?: 0u
+
+private val AppModel.hasUnreadDms: Boolean
+    get() = dmRows.any { it is SidebarRow.Dm && it.v1.unread > 0u }
+
+/** Says what the badge shows: a tab item keeps the words of its icon from TalkBack. */
+@Composable
+private fun TabName(app: AppModel, tab: AppTab) {
+    val spoken = when {
+        tab == AppTab.ACTIVITY && app.mentions > 0u -> "${tab.label}, ${app.mentions} unread"
+        tab == AppTab.DMS && app.hasUnreadDms -> "${tab.label}, unread"
+        else -> tab.label
     }
+    Text(tab.label, modifier = Modifier.semantics { contentDescription = spoken })
+}
+
+/** The numbers come from the core; a tab without one can still have a dot. */
+@Composable
+private fun TabIcon(app: AppModel, tab: AppTab) {
+    val icon = tab.icon(app.selectedTab == tab)
+    val mentions = app.mentions
+    when {
+        tab == AppTab.ACTIVITY && mentions > 0u -> BadgedBox(
+            badge = {
+                Badge(containerColor = ZooslackTheme.colors.badge, contentColor = Color.White) {
+                    Text(mentions.toString())
+                }
+            },
+        ) { Icon(icon, contentDescription = null) }
+        tab == AppTab.DMS && app.hasUnreadDms -> BadgedBox(
+            badge = {
+                Badge(containerColor = ZooslackTheme.colors.badge)
+            },
+        ) { Icon(icon, contentDescription = null) }
+        else -> Icon(icon, contentDescription = null)
+    }
+}
 
 @Composable
 private fun RowScope.TabItem(app: AppModel, tab: AppTab) {
     NavigationBarItem(
         selected = app.selectedTab == tab,
         onClick = { app.selectedTab = tab },
-        icon = { Icon(tab.icon, contentDescription = null) },
-        label = { Text(tab.label) },
+        icon = { TabIcon(app, tab) },
+        label = { TabName(app, tab) },
         modifier = Modifier.testTag("tab_${tab.name.lowercase()}"),
     )
 }
@@ -334,8 +453,8 @@ private fun RailItem(app: AppModel, tab: AppTab) {
     NavigationRailItem(
         selected = app.selectedTab == tab,
         onClick = { app.selectedTab = tab },
-        icon = { Icon(tab.icon, contentDescription = null) },
-        label = { Text(tab.label) },
+        icon = { TabIcon(app, tab) },
+        label = { TabName(app, tab) },
         modifier = Modifier.testTag("tab_${tab.name.lowercase()}"),
     )
 }
@@ -356,7 +475,7 @@ private fun rememberListWidth(): Dp? {
     val fold = layout?.displayFeatures?.filterIsInstance<FoldingFeature>()
         ?.firstOrNull { it.orientation == FoldingFeature.Orientation.VERTICAL && it.isSeparating }
     val rail = 80.dp
-    return fold?.let { with(density) { it.bounds.left.toDp() } - rail } ?: 360.dp
+    return fold?.let { with(density) { it.bounds.left.toDp() } - rail } ?: minOf(360.dp, (windowWidth - rail) * 0.45f)
 }
 
 @Composable
@@ -373,7 +492,6 @@ fun TabRoot(app: AppModel, accountId: Long, tab: AppTab, nav: Navigator) {
         )
         AppTab.DMS -> DmsScreen(app, accountId, nav.openPlace, nav.openNewMessage)
         AppTab.ACTIVITY -> ActivityScreen(app = app, accountId = accountId, onOpenConversation = nav.openConversation)
-        AppTab.LATER -> LaterScreen(app = app, accountId = accountId, onOpenConversation = nav.openConversation)
         AppTab.SEARCH -> SearchScreen(app = app, accountId = accountId, onOpenConversation = nav.openConversation)
     }
 }
@@ -404,6 +522,7 @@ fun PlaceScreen(app: AppModel, accountId: Long, open: OpenPlace, nav: Navigator,
             )
             SpecialDestination.UNREADS -> UnreadsScreen(app, accountId, nav.openConversation, onBack)
             SpecialDestination.FEED -> FeedScreen(app, accountId, nav.openConversation, onBack)
+            SpecialDestination.LATER -> LaterScreen(app, accountId, nav.openConversation, onBack)
             SpecialDestination.OUTGOING -> OutgoingScreen(app, accountId, nav.openConversation, onBack)
         }
         is Place.Search -> SearchScreen(

@@ -32,13 +32,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zooslack.app.AppModel
@@ -46,6 +50,7 @@ import com.zooslack.app.ConversationDestination
 import com.zooslack.app.R
 import com.zooslack.app.ZooslackTheme
 import com.zooslack.app.home.QuickSwitcherSheet
+import com.zooslack.app.shared.ActionLine
 import com.zooslack.app.shared.ChooseTimeDialog
 import com.zooslack.app.shared.EmojiPickerSheet
 import com.zooslack.app.shared.EmojiView
@@ -107,6 +112,9 @@ fun MessageActionsSheet(
         }
     }
 
+    val haptics = LocalHapticFeedback.current
+    LaunchedEffect(row.id) { haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
+
     if (subDialog == null) {
         ModalBottomSheet(onDismissRequest = onDismiss) {
             Column(
@@ -150,20 +158,20 @@ fun MessageActionsSheet(
                 HorizontalDivider(color = colors.border, modifier = Modifier.padding(vertical = 4.dp))
 
                 model.threadTarget(row.id)?.let { target ->
-                    ActionItem("Reply in thread") {
+                    ActionLine(R.drawable.tabler_message_2_plus, "Reply in thread") {
                         onDismiss()
                         onOpenConversation(ConversationDestination(accountId, target, startsWriting = true))
                     }
                 }
-                if (allowed.edit) ActionItem("Edit message") { subDialog = MessageSubDialog.Edit }
-                ActionItem("Quote") { onDismiss(); model.quote(row.id, null) }
-                ActionItem("Forward…") { subDialog = MessageSubDialog.Forward(null) }
-                ActionItem(if (row.starred) "Remove from saved" else "Save") {
+                if (allowed.edit) ActionLine(R.drawable.tabler_pencil, "Edit message") { subDialog = MessageSubDialog.Edit }
+                ActionLine(R.drawable.tabler_quote, "Quote") { onDismiss(); model.quote(row.id, null) }
+                ActionLine(R.drawable.tabler_message_forward, "Forward…") { subDialog = MessageSubDialog.Forward(null) }
+                ActionLine(R.drawable.tabler_bookmark, if (row.starred) "Remove from saved" else "Save") {
                     onDismiss()
                     perform(scope, app) { app.core.starMessage(accountId, row.id, !row.starred) }
                 }
                 Box {
-                    ActionItem("Remind me about this") { showRemindMenu = true }
+                    ActionLine(R.drawable.tabler_alarm, "Remind me about this") { showRemindMenu = true }
                     DropdownMenu(expanded = showRemindMenu, onDismissRequest = { showRemindMenu = false }) {
                         TimeChoicesMenuItems(
                             onPick = { showRemindMenu = false; onDismiss(); remindAt(it) },
@@ -173,43 +181,43 @@ fun MessageActionsSheet(
                 }
                 if (allowed.relocate) {
                     model.moveOptions(row.id)?.let { opts ->
-                        ActionItem("Move to…") { subDialog = MessageSubDialog.Move(opts) }
+                        ActionLine(R.drawable.tabler_corner_up_right, "Move to…") { subDialog = MessageSubDialog.Move(opts) }
                     }
                 }
 
                 HorizontalDivider(color = colors.border, modifier = Modifier.padding(vertical = 4.dp))
-                ActionItem("Copy text") {
+                ActionLine(R.drawable.tabler_copy, "Copy text") {
                     onDismiss()
                     perform(scope, app) { copyToClipboard(context, "message", app.core.messageSource(accountId, row.id)) }
                 }
-                ActionItem("Select text…") { subDialog = MessageSubDialog.SelectText }
-                ActionItem("Copy link") {
+                ActionLine(R.drawable.tabler_typography, "Select text…") { subDialog = MessageSubDialog.SelectText }
+                ActionLine(R.drawable.tabler_link, "Copy link") {
                     onDismiss()
                     runCatching { copyToClipboard(context, "link", app.core.messageLink(accountId, model.target, row.id)) }
                 }
-                ActionItem("View source…") { subDialog = MessageSubDialog.Details(MessageDetailsKind.Source) }
+                ActionLine(R.drawable.tabler_source_code, "View source…") { subDialog = MessageSubDialog.Details(MessageDetailsKind.Source) }
 
                 HorizontalDivider(color = colors.border, modifier = Modifier.padding(vertical = 4.dp))
                 if (allowed.markUnread) {
-                    ActionItem("Mark unread from here") { onDismiss(); model.markUnreadFrom(row.id) }
+                    ActionLine(R.drawable.tabler_message_circle, "Mark unread from here") { onDismiss(); model.markUnreadFrom(row.id) }
                 }
                 if (allowed.collapse) {
-                    ActionItem(if (row.collapsed) "Show in full" else "Collapse") {
+                    ActionLine(R.drawable.tabler_chevron_up, if (row.collapsed) "Show in full" else "Collapse") {
                         onDismiss()
                         perform(scope, app) { app.core.collapseMessage(accountId, row.id, !row.collapsed) }
                     }
                 }
                 if (allowed.previews) {
-                    ActionItem(if (row.hidesPreviews) "Show link previews" else "Hide link previews") {
+                    ActionLine(R.drawable.tabler_photo_off, if (row.hidesPreviews) "Show link previews" else "Hide link previews") {
                         onDismiss()
                         perform(scope, app) { app.core.hidePreviews(accountId, row.id, !row.hidesPreviews) }
                     }
                 }
-                if (allowed.readers) ActionItem("Read by…") { subDialog = MessageSubDialog.Details(MessageDetailsKind.Readers) }
-                if (allowed.versions) ActionItem("Edit history…") { subDialog = MessageSubDialog.Details(MessageDetailsKind.Versions) }
-                if (allowed.report) ActionItem("Report…") { subDialog = MessageSubDialog.Report }
+                if (allowed.readers) ActionLine(R.drawable.tabler_eye, "Read by…") { subDialog = MessageSubDialog.Details(MessageDetailsKind.Readers) }
+                if (allowed.versions) ActionLine(R.drawable.tabler_history, "Edit history…") { subDialog = MessageSubDialog.Details(MessageDetailsKind.Versions) }
+                if (allowed.report) ActionLine(R.drawable.tabler_flag, "Report…") { subDialog = MessageSubDialog.Report }
                 if (allowed.delete) {
-                    ActionItem("Delete message…", isDestructive = true) { confirmDelete = true }
+                    ActionLine(R.drawable.tabler_trash, "Delete message…", isDestructive = true) { confirmDelete = true }
                 }
             }
         }
@@ -227,7 +235,7 @@ fun MessageActionsSheet(
                         onDismiss()
                         perform(scope, app) { app.core.deleteMessage(accountId, row.id) }
                     },
-                ) { Text("Delete", color = colors.badge) }
+                ) { Text("Delete", color = colors.danger) }
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
         )
@@ -271,24 +279,14 @@ fun MessageActionsSheet(
 }
 
 @Composable
-private fun ActionItem(label: String, isDestructive: Boolean = false, onClick: () -> Unit) {
-    Text(
-        text = label,
-        color = if (isDestructive) ZooslackTheme.colors.badge else ZooslackTheme.colors.textPrimary,
-        style = MaterialTheme.typography.bodyLarge,
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 14.dp),
-    )
-}
-
-@Composable
 private fun EditMessageDialog(app: AppModel, accountId: Long, messageId: ULong, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
-    var text by remember { mutableStateOf<String?>(null) }
+    var text by remember { mutableStateOf<TextFieldValue?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(messageId) {
         try {
-            text = app.core.messageSource(accountId, messageId)
+            text = app.core.messageSource(accountId, messageId).let { TextFieldValue(it, TextRange(it.length)) }
         } catch (e: Throwable) {
             problem = describeError(e)
         }
@@ -305,15 +303,15 @@ private fun EditMessageDialog(app: AppModel, accountId: Long, messageId: ULong, 
                     label = { Text("Message") },
                     modifier = Modifier.fillMaxWidth().testTag("edit_text"),
                 )
-                problem != null -> Text(problem!!, color = ZooslackTheme.colors.badge)
+                problem != null -> Text(problem!!, color = ZooslackTheme.colors.danger)
                 else -> Text("Loading…")
             }
         },
         confirmButton = {
             TextButton(
-                enabled = !text.isNullOrBlank(),
+                enabled = !text?.text.isNullOrBlank(),
                 onClick = {
-                    val value = text ?: return@TextButton
+                    val value = text?.text ?: return@TextButton
                     onDismiss()
                     perform(scope, app) { app.core.editMessage(accountId, messageId, value) }
                 },
@@ -512,7 +510,7 @@ private fun ReportDialog(app: AppModel, accountId: Long, messageId: ULong, onDis
                     onDismiss()
                     perform(scope, app) { app.core.reportMessage(accountId, messageId, key, text) }
                 },
-            ) { Text("Report", color = ZooslackTheme.colors.badge) }
+            ) { Text("Report", color = ZooslackTheme.colors.danger) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )

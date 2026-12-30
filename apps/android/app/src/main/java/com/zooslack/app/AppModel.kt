@@ -184,9 +184,9 @@ object DiffApplier {
     }
 }
 
-enum class AppTab { HOME, DMS, ACTIVITY, LATER, SEARCH }
+enum class AppTab { HOME, DMS, ACTIVITY, SEARCH }
 
-enum class SpecialDestination { UNREADS, FEED, THREADS, OUTGOING }
+enum class SpecialDestination { UNREADS, FEED, THREADS, LATER, OUTGOING }
 
 sealed class WrittenSource {
     data class Draft(val id: DraftId) : WrittenSource()

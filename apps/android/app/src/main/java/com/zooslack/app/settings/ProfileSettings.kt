@@ -99,7 +99,7 @@ internal fun ProfileSettings(app: AppModel, accountId: Long, push: (SettingsPage
             ActionRow("Choose a picture", color = colors.accent, enabled = !isUploading) {
                 picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             }
-            ActionRow("Remove", color = colors.badge) {
+            ActionRow("Remove", color = colors.danger) {
                 perform(scope, app) { app.core.deleteAvatar(accountId) }
             }
         } else {
@@ -168,7 +168,7 @@ private fun SavedField(
     var text by remember { mutableStateOf<String?>(null) }
     var isBusy by remember { mutableStateOf(false) }
     Row(
-        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

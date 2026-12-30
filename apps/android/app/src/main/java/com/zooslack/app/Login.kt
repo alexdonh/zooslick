@@ -315,7 +315,7 @@ fun LoginScreen(
                 ) {
                     Text(
                         text = displayedError,
-                        color = colors.badge,
+                        color = colors.danger,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(12.dp).testTag("login_error_label"),
                     )
@@ -332,12 +332,14 @@ fun LoginScreen(
                 }
             }
 
-            HorizontalDivider(color = colors.border)
-            TextButton(
-                onClick = { app.showContentGallery = true },
-                modifier = Modifier.testTag("open_content_gallery_button"),
-            ) {
-                Text("Preview Content Gallery")
+            if (BuildConfig.DEBUG) {
+                HorizontalDivider(color = colors.border)
+                TextButton(
+                    onClick = { app.showContentGallery = true },
+                    modifier = Modifier.testTag("open_content_gallery_button"),
+                ) {
+                    Text("Preview Content Gallery")
+                }
             }
         }
     }

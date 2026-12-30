@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -79,6 +80,7 @@ import com.zooslack.app.shared.BotBadge
 import com.zooslack.app.shared.ChooseDayDialog
 import com.zooslack.app.shared.EmojiView
 import com.zooslack.app.shared.Icon
+import com.zooslack.app.shared.TabLabel
 import com.zooslack.app.shared.ZooslackAsyncImage
 import com.zooslack.app.shared.copyToClipboard
 import com.zooslack.app.shared.openLink
@@ -216,7 +218,25 @@ fun TimelineScreen(
                         }
                     }
                 },
-                title = { Text(headerTitle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                title = {
+                    val about: (() -> Unit)? = channelId?.let { { onOpenChannelDetails(it) } }
+                        ?: model.title?.person?.let { { onOpenProfile(it) } }
+                    Text(
+                        headerTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = if (about != null) {
+                            Modifier
+                                .clip(RoundedCornerShape(ZooslackTheme.cornerRadius))
+                                .clickable(onClickLabel = "Details", onClick = about)
+                                .padding(vertical = 12.dp)
+                        } else {
+                            Modifier
+                        },
+                    )
+                },
                 actions = {
                     if (model.title?.isDirect == true && model.composer.state?.callProvider != null) {
                         IconButton(onClick = { model.composer.startCall(context) }) {
@@ -296,14 +316,14 @@ fun TimelineScreen(
                 )
                 TabRow(selectedTabIndex = tabs.indexOfFirst { it.second == part }.coerceAtLeast(0)) {
                     tabs.forEach { (label, value) ->
-                        Tab(selected = part == value, onClick = { part = value }, text = { Text(label) })
+                        Tab(selected = part == value, onClick = { part = value }, text = { TabLabel(label) })
                     }
                 }
             } else if (threadInfo != null) {
                 val tabs = listOf("Messages" to TimelinePart.MESSAGES, "Files" to TimelinePart.FILES)
                 TabRow(selectedTabIndex = tabs.indexOfFirst { it.second == part }.coerceAtLeast(0)) {
                     tabs.forEach { (label, value) ->
-                        Tab(selected = part == value, onClick = { part = value }, text = { Text(label) })
+                        Tab(selected = part == value, onClick = { part = value }, text = { TabLabel(label) })
                     }
                 }
             } else if (model.target is TimelineTarget.NewThread) {
@@ -366,7 +386,7 @@ fun TimelineScreen(
                         val err = model.errorMessage
                         if (err != null) {
                             Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-                                Text(err, color = colors.badge)
+                                Text(err, color = colors.danger)
                             }
                         } else {
                             LazyColumn(
@@ -448,7 +468,6 @@ fun TimelineScreen(
                         )
                     }
 
-                    HorizontalDivider(color = colors.border)
                     ComposerView(model = model.composer, onOpenEmojiPicker = onOpenEmojiPicker)
                 }
             }
@@ -538,7 +557,7 @@ private fun TimelineRowView(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             HorizontalDivider(color = colors.badge, modifier = Modifier.weight(1f))
-            Text("New", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = colors.badge)
+            Text("New", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = colors.danger)
             HorizontalDivider(color = colors.badge, modifier = Modifier.weight(1f))
         }
         is FfiRow.Message -> MessageRowView(
@@ -589,8 +608,15 @@ private fun MessageRowView(
         modifier = Modifier
             .fillMaxWidth()
             .background(bg)
-            .combinedClickable(onClick = {}, onLongClick = onLongPress)
-            .padding(horizontal = 12.dp, vertical = if (message.showHeader) (if (app.compactDensity) 4.dp else 6.dp) else 2.dp)
+            // a tap does nothing, so it must not look as if it did
+            .combinedClickable(
+                interactionSource = null,
+                indication = null,
+                onClick = {},
+                onLongClickLabel = "Message actions",
+                onLongClick = onLongPress,
+            )
+            .padding(horizontal = 16.dp, vertical = if (message.showHeader) (if (app.compactDensity) 4.dp else 6.dp) else 2.dp)
             .semantics {
                 customActions = listOf(CustomAccessibilityAction("Actions") { onLongPress(); true })
             }
@@ -694,7 +720,7 @@ private fun ReactionsBar(app: AppModel, accountId: Long, messageId: ULong, react
                     .semantics { contentDescription = "${rx.name}, ${rx.names.joinToString(", ")}" },
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    modifier = Modifier.heightIn(min = 32.dp).padding(horizontal = 10.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
@@ -710,9 +736,8 @@ private fun ReactionsBar(app: AppModel, accountId: Long, messageId: ULong, react
 private fun ThreadFooterView(app: AppModel, accountId: Long, thread: ThreadRow, onClick: () -> Unit) {
     val colors = ZooslackTheme.colors
     Surface(
-        color = colors.secondaryBackground,
+        color = Color.Transparent,
         shape = RoundedCornerShape(ZooslackTheme.cornerRadius),
-        border = BorderStroke(1.dp, colors.border),
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(ZooslackTheme.cornerRadius))
@@ -720,7 +745,7 @@ private fun ThreadFooterView(app: AppModel, accountId: Long, thread: ThreadRow, 
             .testTag("thread_footer"),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            modifier = Modifier.heightIn(min = 40.dp).padding(vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -776,11 +801,11 @@ private fun OutboxRowView(
             when (val st = outbox.state) {
                 is OutboxState.Sending -> Text("Sending…", style = MaterialTheme.typography.labelSmall, color = colors.textMuted)
                 is OutboxState.Unclear -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("May not have been sent.", style = MaterialTheme.typography.labelSmall, color = colors.badge)
+                    Text("May not have been sent.", style = MaterialTheme.typography.labelSmall, color = colors.danger)
                     TextButton(onClick = { runCatching { app.core.resendMessage(accountId, outbox.localId) } }) { Text("Retry") }
                 }
                 is OutboxState.Failed -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(st.v1, style = MaterialTheme.typography.labelSmall, color = colors.badge)
+                    Text(st.v1, style = MaterialTheme.typography.labelSmall, color = colors.danger)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = { runCatching { app.core.resendMessage(accountId, outbox.localId) } }) { Text("Retry") }
                         if (outbox.canGoToChannel) {

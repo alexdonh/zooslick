@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -26,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,11 +38,13 @@ import com.zooslack.app.AppModel
 import com.zooslack.app.ConversationDestination
 import com.zooslack.app.R
 import com.zooslack.app.ZooslackTheme
+import com.zooslack.app.shared.BackButton
 import com.zooslack.app.shared.EmptyOrErrorState
 import com.zooslack.app.shared.Icon
 import com.zooslack.app.shared.LoadMoreRow
 import com.zooslack.app.shared.LoadingRow
 import com.zooslack.app.shared.MessageCard
+import com.zooslack.app.shared.RootBar
 import com.zooslack.app.shared.describeError
 import com.zooslack.app.shared.placeName
 import com.zooslack.core.TimelineTarget
@@ -69,7 +73,7 @@ fun SearchScreen(
 ) {
     val scope = rememberCoroutineScope()
     var searchScope by remember { mutableStateOf(initialScope) }
-    var text by remember { mutableStateOf("") }
+    var text by rememberSaveable { mutableStateOf("") }
     var asked by remember { mutableStateOf<FfiSearchQuery?>(null) }
     var hits by remember { mutableStateOf<List<FfiSearchHit>>(emptyList()) }
     var next by remember { mutableStateOf<ULong?>(null) }
@@ -104,35 +108,39 @@ fun SearchScreen(
         load(q, null)
     }
 
+    fun change(next: String) {
+        text = next
+        if (next.isNotEmpty()) return
+        job?.cancel()
+        asked = null
+        hits = emptyList()
+        isLoading = false
+    }
+
     Scaffold(
         containerColor = ZooslackTheme.colors.contentBackground,
         topBar = {
-            TopAppBar(
-                title = { Text("Search") },
-                actions = { if (onClose != null) TextButton(onClick = onClose) { Text("Close") } },
-            )
+            if (onClose != null) {
+                TopAppBar(title = { Text("Search") }, navigationIcon = { BackButton(onClose) })
+            } else {
+                RootBar("Search")
+            }
         },
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding).testTag("search_screen")) {
             OutlinedTextField(
                 value = text,
-                onValueChange = {
-                    text = it
-                    if (it.isEmpty()) {
-                        job?.cancel()
-                        asked = null
-                        hits = emptyList()
-                        isLoading = false
-                    }
-                },
+                onValueChange = ::change,
                 placeholder = { Text("Search messages") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { submit() }),
-                trailingIcon = {
-                    IconButton(onClick = { submit() }) {
-                        Icon(R.drawable.tabler_search, contentDescription = "Search")
-                    }
+                shape = CircleShape,
+                leadingIcon = { Icon(R.drawable.tabler_search, contentDescription = null) },
+                trailingIcon = if (text.isEmpty()) {
+                    null
+                } else {
+                    { IconButton(onClick = { change("") }) { Icon(R.drawable.tabler_x, contentDescription = "Clear") } }
                 },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
             )

@@ -2,9 +2,11 @@ package com.zooslack.app.shared
 
 import android.content.Context
 import android.graphics.drawable.AnimatedImageDrawable
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.provider.Settings
 import android.widget.ImageView
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -25,6 +27,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -61,14 +65,27 @@ fun ZooslackAsyncImage(
         mutableStateOf(accountId?.let { app.cachedImage(it, url) })
     }
 
+    var isBroken by remember(accountId, url) { mutableStateOf(false) }
     LaunchedEffect(accountId, url) {
         if (accountId != null && url.isNotBlank() && loaded == null) {
             loaded = app.loadImage(accountId, url)
+            isBroken = loaded == null
         }
     }
 
     val drawable = loaded
-    if (drawable != null) {
+    if (drawable is BitmapDrawable) {
+        Image(
+            bitmap = remember(drawable) { drawable.bitmap.asImageBitmap() },
+            contentDescription = contentDescription,
+            contentScale = when (scaleType) {
+                ImageView.ScaleType.CENTER_CROP -> ContentScale.Crop
+                ImageView.ScaleType.CENTER_INSIDE -> ContentScale.Inside
+                else -> ContentScale.Fit
+            },
+            modifier = modifier,
+        )
+    } else if (drawable != null) {
         val descModifier = if (contentDescription != null) {
             modifier.semantics { this.contentDescription = contentDescription }
         } else {
@@ -97,7 +114,7 @@ fun ZooslackAsyncImage(
             modifier = modifier.background(Color.Gray.copy(alpha = 0.16f)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
+            if (isBroken || url.isBlank()) Icon(
                 icon = placeholder,
                 contentDescription = contentDescription,
                 tint = ZooslackTheme.colors.textMuted,
@@ -132,7 +149,7 @@ fun EmojiView(
 }
 
 @Composable
-fun BadgePill(count: UInt, highlight: Boolean, modifier: Modifier = Modifier) {
+fun BadgePill(count: UInt, highlight: Boolean, modifier: Modifier = Modifier, spoken: String = "$count unread") {
     val colors = ZooslackTheme.colors
     val bg = if (highlight) colors.badge else colors.secondaryBackground
     val fg = if (highlight) Color.White else colors.textPrimary
@@ -146,6 +163,7 @@ fun BadgePill(count: UInt, highlight: Boolean, modifier: Modifier = Modifier) {
     ) {
         Text(
             text = count.toString(),
+            modifier = Modifier.semantics { contentDescription = spoken },
             color = fg,
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,

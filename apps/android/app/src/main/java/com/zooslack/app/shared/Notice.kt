@@ -8,6 +8,7 @@ import com.zooslack.app.AppModel
 import com.zooslack.ffi.FfiException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 fun describeError(error: Throwable): String = when (error) {
@@ -28,10 +29,10 @@ fun perform(
     onDone: (() -> Unit)? = null,
     work: suspend () -> Unit,
 ) {
-    scope.launch {
+    app.scope.launch {
         try {
             work()
-            onDone?.invoke()
+            if (scope.isActive) onDone?.invoke()
         } catch (e: Throwable) {
             report(app, e)
         }

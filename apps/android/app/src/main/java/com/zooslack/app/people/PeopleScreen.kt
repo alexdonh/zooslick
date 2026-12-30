@@ -56,6 +56,7 @@ import com.zooslack.app.shared.EmptyOrErrorState
 import com.zooslack.app.shared.Icon
 import com.zooslack.app.shared.LoadingRow
 import com.zooslack.app.shared.OnServerChange
+import com.zooslack.app.shared.TabLabel
 import com.zooslack.app.shared.copyToClipboard
 import com.zooslack.app.shared.describeError
 import com.zooslack.app.shared.perform
@@ -134,8 +135,8 @@ fun PeopleScreen(
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
             TabRow(selectedTabIndex = if (showGroups) 1 else 0) {
-                Tab(selected = !showGroups, onClick = { showGroups = false }, text = { Text("People") })
-                Tab(selected = showGroups, onClick = { showGroups = true }, text = { Text("Groups") })
+                Tab(selected = !showGroups, onClick = { showGroups = false }, text = { TabLabel("People") })
+                Tab(selected = showGroups, onClick = { showGroups = true }, text = { TabLabel("Groups") })
             }
             SearchField(query, { query = it }, Modifier.testTag("people_search"))
             Box(modifier = Modifier.fillMaxSize()) {
@@ -206,7 +207,7 @@ private fun PersonLink(app: AppModel, accountId: Long, person: PersonRow, onRemo
         }
         DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
             DropdownMenuItem(
-                text = { Text("Remove", color = ZooslackTheme.colors.badge) },
+                text = { Text("Remove", color = ZooslackTheme.colors.danger) },
                 onClick = {
                     showMenu = false
                     onRemove?.invoke()
@@ -296,7 +297,7 @@ internal fun GroupScreen(
                         isDeactivating = false
                         perform(scope, app, onDone = onBack) { app.core.deactivateGroup(accountId, groupId) }
                     },
-                ) { Text("Deactivate", color = colors.badge) }
+                ) { Text("Deactivate", color = colors.danger) }
             },
             dismissButton = { TextButton(onClick = { isDeactivating = false }) { Text("Cancel") } },
         )
@@ -342,7 +343,7 @@ private fun GroupActions(
     if (group.canAddMembers) ActionRow("Add people", onClick = onAdd, modifier = Modifier.testTag("group_add"))
     if (group.canManage) {
         ActionRow("Edit", onClick = onEdit, modifier = Modifier.testTag("group_edit"))
-        ActionRow("Deactivate", onClick = onDeactivate, color = colors.badge, modifier = Modifier.testTag("group_deactivate"))
+        ActionRow("Deactivate", onClick = onDeactivate, color = colors.danger, modifier = Modifier.testTag("group_deactivate"))
     }
     HorizontalDivider(color = colors.border)
 }
@@ -384,7 +385,7 @@ private fun GroupForm(app: AppModel, accountId: Long, group: GroupRow?, onDismis
                 singleLine = true,
                 isError = name.isNotEmpty() && problem != null,
                 supportingText = if (name.isNotEmpty() && problem != null) {
-                    { Text(problem, color = ZooslackTheme.colors.badge) }
+                    { Text(problem, color = ZooslackTheme.colors.danger) }
                 } else {
                     null
                 },
@@ -590,7 +591,7 @@ private fun InviteLine(invite: InviteRow, onCopy: (() -> Unit)?, onRevoke: () ->
                     )
                 }
                 DropdownMenuItem(
-                    text = { Text("Revoke", color = colors.badge) },
+                    text = { Text("Revoke", color = colors.danger) },
                     onClick = {
                         showMenu = false
                         onRevoke()

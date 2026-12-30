@@ -2,6 +2,7 @@ package com.zooslack.app
 
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -9,6 +10,8 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -49,10 +52,13 @@ class ActionTest : LiveTest() {
         compose.onNode(hasTestTag("edit_text")).performTextInput(" changed")
         shot("edit")
         compose.onNode(hasText("Save")).performClick()
+        compose.waitUntil(5_000) { !exists(hasTestTag("edit_text")) }
+        // Zulip can go on answering with the old text when it is asked at the moment of the change
+        waitFor("$mine changed")
         eventually("edited") { serverMessage(id).getString("content").contains("changed") }
 
         act("Quote", mine)
-        compose.waitUntil(5_000) { exists(hasTestTag("composer_text") and hasText("```quote", substring = true), merged = true) }
+        compose.waitUntil(15_000) { exists(hasTestTag("composer_text") and hasText("```quote", substring = true), merged = true) }
         field().performTextClearance()
 
         act("Delete message…", mine)
@@ -82,12 +88,20 @@ class ActionTest : LiveTest() {
         compose.onNode(hasText("Cancel")).performClick()
         back()
 
-        compose.onNode(hasTestTag("tab_later")).performClick()
+        compose.onNode(hasText("Later")).performScrollTo().performClick()
         waitFor(news)
         shot("later")
         compose.onNode(hasText("Reminders")).performClick()
-        waitFor(news)
+        waitFor("Delete")
+        // those of earlier runs are above it
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(news, substring = true))
         shot("reminders")
+        val reminders = call("bob", "GET", "reminders").getJSONArray("reminders")
+        (0 until reminders.length()).map { reminders.getJSONObject(it) }
+            .filter { news in it.getString("content") }
+            .forEach { call("bob", "DELETE", "reminders/${it.getLong("reminder_id")}") }
+        eventually("reminder gone") { !exists(hasText(news, substring = true)) }
+        back()
 
         compose.onNode(hasTestTag("tab_activity")).performClick()
         waitFor(news)

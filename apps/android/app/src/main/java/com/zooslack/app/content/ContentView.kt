@@ -724,7 +724,7 @@ fun PollCardView(app: AppModel, accountId: Long, messageId: ULong, poll: Poll) {
                     },
                 ) { Text("Add") }
             }
-            if (error != null) Text(error!!, style = MaterialTheme.typography.labelSmall, color = colors.badge)
+            if (error != null) Text(error!!, style = MaterialTheme.typography.labelSmall, color = colors.danger)
         }
     }
 }
@@ -801,7 +801,7 @@ fun TodoCardView(app: AppModel, accountId: Long, messageId: ULong, todo: TodoLis
                     },
                 ) { Text("Add") }
             }
-            if (error != null) Text(error!!, style = MaterialTheme.typography.labelSmall, color = colors.badge)
+            if (error != null) Text(error!!, style = MaterialTheme.typography.labelSmall, color = colors.danger)
         }
     }
 }

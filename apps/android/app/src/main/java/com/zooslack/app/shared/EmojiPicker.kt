@@ -204,7 +204,7 @@ fun EmojiPickerSheet(
             dismissButton = {
                 if (canRemove) {
                     TextButton(onClick = { previewEmoji = null; removing = e.name }) {
-                        Text("Remove", color = colors.badge)
+                        Text("Remove", color = colors.danger)
                     }
                 } else {
                     TextButton(onClick = { previewEmoji = null }) { Text("Close") }
@@ -224,7 +224,7 @@ fun EmojiPickerSheet(
                         removing = null
                         perform(scope, app) { app.core.removeEmoji(accountId, name) }
                     },
-                ) { Text("Remove", color = colors.badge) }
+                ) { Text("Remove", color = colors.danger) }
             },
             dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } },
         )
@@ -277,7 +277,7 @@ private fun AddEmojiDialog(app: AppModel, accountId: Long, onDismiss: () -> Unit
                     singleLine = true,
                 )
                 if (problem != null) {
-                    Text(problem!!, style = MaterialTheme.typography.bodySmall, color = ZooslackTheme.colors.badge)
+                    Text(problem!!, style = MaterialTheme.typography.bodySmall, color = ZooslackTheme.colors.danger)
                 }
                 Text("Everyone in your organization can use it.", style = MaterialTheme.typography.bodySmall, color = ZooslackTheme.colors.textMuted)
             }

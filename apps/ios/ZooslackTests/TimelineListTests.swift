@@ -7,14 +7,14 @@ final class TimelineListTests: XCTestCase {
     private var window: UIWindow!
     private var seen: Set<UInt64> = []
 
-    private func message(_ id: UInt64, unread: Bool = false) -> FfiRow {
+    private func message(_ id: UInt64, unread: Bool = false, starred: Bool = false) -> FfiRow {
         // heights differ, and the table does not know them before it draws a row
         let text = String(repeating: "word ", count: Int(id * 37 % 90) + 1)
         return .message(row: FfiMessageRow(
             id: id, senderId: 1, senderName: "Alice", senderIsBot: false, avatarUrl: "", senderStatus: nil,
             timestamp: 1_798_000_000 + Int64(id), showHeader: true,
             content: [.paragraph([.text(text: text, mark: nil)])], poll: nil, todo: nil, isMeMessage: false,
-            reactions: [], edited: false, collapsed: false, hidesPreviews: false, starred: false, unread: unread,
+            reactions: [], edited: false, collapsed: false, hidesPreviews: false, starred: starred, unread: unread,
             mentionsUs: false, senderMuted: false, thread: nil
         ))
     }
@@ -25,7 +25,10 @@ final class TimelineListTests: XCTestCase {
             guard case .message(let message) = row, case .paragraph(let inlines) = message.content[0],
                   case .text(let text, _) = inlines[0]
             else { return AnyView(Color.gray.frame(height: 40)) }
-            return AnyView(Text(text).frame(maxWidth: .infinity, alignment: .leading).padding(8))
+            return AnyView(
+                Text(text).frame(maxWidth: .infinity, alignment: .leading).padding(8)
+                    .padding(.bottom, message.starred ? 30 : 0)
+            )
         }
         list.onSeen = { [weak self] in self?.seen.formUnion($0) }
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first!
@@ -161,6 +164,61 @@ final class TimelineListTests: XCTestCase {
             if abs(scrolled - 6) > 1 || abs(settled - 6) > 1 { jumps.append("\(step): \(scrolled), then \(settled)") }
         }
         XCTAssertEqual(jumps, [])
+    }
+
+    /// The table measures what it shows a little later, and stays at the end from then on.
+    private func getsToEnd(_ list: TimelineListController) -> Bool {
+        let end = Date().addingTimeInterval(1)
+        repeat {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        } while !isAtEnd(list) && Date() < end
+        return isAtEnd(list)
+    }
+
+    /// Such as with the first reaction.
+    func testFollowsTheLastMessageWhenItGrows() {
+        let list = list(.newest)
+        var rows = (1...80).map { message($0) }
+        list.show(rows)
+        list.table.frame.size.height = 300
+        list.table.layoutIfNeeded()
+        for id in UInt64(81)...100 {
+            rows.append(message(id))
+            list.show(rows)
+            XCTAssertTrue(getsToEnd(list), "\(id) came")
+            rows[rows.count - 1] = message(id, starred: true)
+            list.show(rows)
+            XCTAssertTrue(getsToEnd(list), "\(id) grew")
+        }
+    }
+
+    /// The first unread message is so near to the end that the end is shown.
+    func testOpensAtTheEndWithAFewUnreadAndFollowsIt() {
+        var problems: [String] = []
+        for first in stride(from: UInt64(1), to: 60, by: 4) {
+            for unread in 1...4 {
+                let list = list(.firstUnread)
+                let ids = first..<first + 40
+                let new = ids.suffix(unread)
+                func rows(grown: Bool) -> [FfiRow] {
+                    ids.dropLast(unread).map { message($0) } + [.unreadMarker]
+                        + new.map { message($0, unread: true, starred: grown && $0 == new.last) }
+                }
+                list.show([.loading])
+                list.show(rows(grown: false))
+                RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+                list.table.layoutIfNeeded()
+                let marker = top(list, 40 - unread)
+                // else it is on top, as it should be
+                guard marker > 25 else { continue }
+                if !isAtEnd(list) { problems.append("\(first)/\(unread) opened off the end") }
+                list.show(rows(grown: true))
+                RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+                list.table.layoutIfNeeded()
+                if !isAtEnd(list) { problems.append("\(first)/\(unread) did not follow") }
+            }
+        }
+        XCTAssertEqual(problems, [])
     }
 
     func testKeysAreUniqueWhenADayComesTwice() {

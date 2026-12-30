@@ -2,6 +2,7 @@ package com.zooslack.app
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -11,6 +12,7 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 data class SidebarColorOption(val id: String, val name: String, val hex: String)
 
@@ -25,6 +27,8 @@ data class ZooslackColors(
     val border: Color,
     val accent: Color,
     val badge: Color,
+    /** The badge colour as text: the badge itself is too dark to read on a dark background. */
+    val danger: Color,
     val mentionHighlight: Color,
 )
 
@@ -35,6 +39,7 @@ private val LightMuted = Color(0xFF616061)
 private val LightBorder = Color(0xFFDDDDDD)
 private val LightAccent = Color(0xFF1264A3)
 private val LightMention = Color(0xFFFCF4DA)
+private val LightContainer = Color(0xFFE3EEF7)
 private val LightSidebar = Color(0xFF3F0E40)
 
 private val DarkContent = Color(0xFF1A1D21)
@@ -44,6 +49,8 @@ private val DarkMuted = Color(0xFFABABAD)
 private val DarkBorder = Color(0xFF35373B)
 private val DarkAccent = Color(0xFF1D9BD1)
 private val DarkMention = Color(0xFF4A3F1A)
+private val DarkContainer = Color(0xFF17394A)
+private val DarkDanger = Color(0xFFF2738F)
 private val DarkSidebar = Color(0xFF19171D)
 
 val BadgeColor = Color(0xFFE01E5A)
@@ -59,6 +66,7 @@ val LocalZooslackColors = staticCompositionLocalOf {
         border = LightBorder,
         accent = LightAccent,
         badge = BadgeColor,
+        danger = BadgeColor,
         mentionHighlight = LightMention,
     )
 }
@@ -107,6 +115,16 @@ fun parseHexColor(hex: String, fallback: Color = Color(0xFF616061)): Color {
     }
 }
 
+/** Messages at 15 sp as on the desktop, and nothing smaller than 12. */
+private val PhoneTypography = Typography().run {
+    copy(
+        bodyMedium = bodyMedium.copy(fontSize = 15.sp, lineHeight = 22.sp, letterSpacing = 0.sp),
+        bodySmall = bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0.sp),
+        labelSmall = labelSmall.copy(fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.sp),
+        titleLarge = titleLarge.copy(fontSize = 20.sp, lineHeight = 26.sp),
+    )
+}
+
 @Composable
 fun ZooslackTheme(
     appearanceMode: String = "system",
@@ -132,6 +150,7 @@ fun ZooslackTheme(
             border = DarkBorder,
             accent = DarkAccent,
             badge = BadgeColor,
+            danger = DarkDanger,
             mentionHighlight = DarkMention,
         )
     } else {
@@ -145,6 +164,7 @@ fun ZooslackTheme(
             border = LightBorder,
             accent = LightAccent,
             badge = BadgeColor,
+            danger = BadgeColor,
             mentionHighlight = LightMention,
         )
     }
@@ -152,30 +172,57 @@ fun ZooslackTheme(
     val colorScheme = if (isDark) {
         darkColorScheme(
             primary = DarkAccent,
-            onPrimary = Color.White,
+            // white is not readable on this accent
+            onPrimary = DarkContent,
+            primaryContainer = DarkContainer,
+            onPrimaryContainer = DarkText,
             secondary = DarkAccent,
+            onSecondary = DarkContent,
+            secondaryContainer = DarkContainer,
+            onSecondaryContainer = DarkText,
+            tertiary = DarkAccent,
+            surfaceContainerLowest = DarkContent,
+            surfaceContainerLow = DarkSecondary,
+            surfaceContainer = DarkSecondary,
+            surfaceContainerHigh = Color(0xFF2A2D32),
+            surfaceContainerHighest = DarkBorder,
+            surfaceTint = Color.Transparent,
+            outlineVariant = DarkBorder,
             background = DarkContent,
             onBackground = DarkText,
             surface = DarkContent,
             onSurface = DarkText,
             surfaceVariant = DarkSecondary,
             onSurfaceVariant = DarkMuted,
-            outline = DarkBorder,
-            error = BadgeColor,
-            onError = Color.White,
+            outline = Color(0xFF7A7D82),
+            error = DarkDanger,
+            onError = DarkContent,
         )
     } else {
         lightColorScheme(
             primary = LightAccent,
             onPrimary = Color.White,
+            primaryContainer = LightContainer,
+            onPrimaryContainer = LightText,
             secondary = LightAccent,
+            onSecondary = Color.White,
+            secondaryContainer = LightContainer,
+            onSecondaryContainer = LightText,
+            tertiary = LightAccent,
+            surfaceContainerLowest = LightContent,
+            surfaceContainerLow = LightContent,
+            surfaceContainer = LightSecondary,
+            surfaceContainerHigh = LightSecondary,
+            surfaceContainerHighest = Color(0xFFEDEDED),
+            surfaceTint = Color.Transparent,
+            outlineVariant = LightBorder,
             background = LightContent,
             onBackground = LightText,
             surface = LightContent,
             onSurface = LightText,
             surfaceVariant = LightSecondary,
             onSurfaceVariant = LightMuted,
-            outline = LightBorder,
+            outline = Color(0xFF868686),
             error = BadgeColor,
             onError = Color.White,
         )
@@ -184,6 +231,7 @@ fun ZooslackTheme(
     CompositionLocalProvider(LocalZooslackColors provides tokens) {
         MaterialTheme(
             colorScheme = colorScheme,
+            typography = PhoneTypography,
             content = content,
         )
     }
