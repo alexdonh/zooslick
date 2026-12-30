@@ -58,7 +58,10 @@ struct PlaceStack<Root: View>: View {
             } detail: {
                 NavigationStack(path: $path) {
                     ContentUnavailableView("Choose a conversation", systemImage: "bubble.left.and.bubble.right")
-                        .navigationDestination(for: Place.self, destination: screen)
+                        .navigationDestination(for: Place.self) {
+                            // nothing is behind the first one
+                            screen($0).navigationBarBackButtonHidden(path.count == 1)
+                        }
                 }
                 .environment(\.openPlace) { path.append($0) }
             }
