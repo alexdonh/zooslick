@@ -141,6 +141,28 @@ final class TimelineListTests: XCTestCase {
         wait(for: [isFreed], timeout: 3)
     }
 
+    /// Rows that come into view turn out higher or lower than the table guessed.
+    func testScrollingUpNeverJumps() {
+        let list = list(.newest)
+        list.show((1...100).map { message($0) })
+        let table = list.table
+        var jumps: [String] = []
+        for step in 1...400 where table.contentOffset.y > 20 {
+            let row = table.indexPathsForVisibleRows!.last!.row - 1
+            let before = top(list, row)
+            table.contentOffset.y -= 6
+            table.layoutIfNeeded()
+            let scrolled = top(list, row) - before
+            // as when something asks for rows out of view
+            table.setNeedsLayout()
+            table.contentSize.height += 1
+            table.layoutIfNeeded()
+            let settled = top(list, row) - before
+            if abs(scrolled - 6) > 1 || abs(settled - 6) > 1 { jumps.append("\(step): \(scrolled), then \(settled)") }
+        }
+        XCTAssertEqual(jumps, [])
+    }
+
     func testKeysAreUniqueWhenADayComesTwice() {
         let keys = rowKeys([
             .loading, .dateSeparator(timestamp: 1_798_000_000), message(1), .dateSeparator(timestamp: 1_798_000_001),

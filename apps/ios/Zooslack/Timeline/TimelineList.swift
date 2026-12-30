@@ -52,7 +52,9 @@ final class TimelineListController: NSObject, UITableViewDelegate {
     private var isMoving = false
     /// Rows that came while a finger was dragging, which decides alone where the table is.
     private var waiting: [FfiRow]?
-    /// The first message in view, how far it is below the top edge, and where the table was then.
+    /// The message that stays where it is when heights change: how far it is below the top edge, and
+    /// where the table was then. Chosen only after a layout, as rows that just came into view have
+    /// guessed heights until then.
     private var anchor: (key: RowKey, offset: CGFloat, y: CGFloat)?
     private var wasAtEnd = true
     private var rows: [FfiRow] = []
@@ -221,6 +223,7 @@ final class TimelineListController: NSObject, UITableViewDelegate {
         isMoving = false
         lastSize = size
         isPinned = hasNewest
+        chooseAnchor()
     }
 
     /// Puts a row `offset` below the top edge.
@@ -239,6 +242,11 @@ final class TimelineListController: NSObject, UITableViewDelegate {
         isMoving = false
         lastSize = size
         isPinned = isAtEnd && hasNewest
+        chooseAnchor()
+    }
+
+    private func chooseAnchor() {
+        anchor = firstInView().map { ($0.key, $0.offset, table.contentOffset.y) }
     }
 
     /// Of the view and of what is in it.
@@ -279,13 +287,11 @@ final class TimelineListController: NSObject, UITableViewDelegate {
             lastWidth = table.bounds.width
             heights = [:]
         }
+        chooseAnchor()
     }
 
     /// Marks what is in view as read, and loads more at the ends.
     @objc private func report() {
-        if let first = firstInView() {
-            anchor = (first.key, first.offset, table.contentOffset.y)
-        }
         guard start == nil, table.window != nil, UIApplication.shared.applicationState == .active else { return }
         let view = table.bounds
         var seen: [UInt64] = []
@@ -318,6 +324,10 @@ final class TimelineListController: NSObject, UITableViewDelegate {
         // without a finger, the offset can also change because the sizes did
         if scrollView.isTracking || scrollView.isDecelerating || size == lastSize {
             isPinned = isAtEnd && hasNewest
+        }
+        if let key = anchor?.key, let path = dataSource.indexPath(for: key) {
+            let y = table.contentOffset.y
+            anchor = (key, table.rectForRow(at: path).minY - y, y)
         }
         report()
     }
