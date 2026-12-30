@@ -15,13 +15,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -45,11 +41,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.zooslack.app.AppModel
 import com.zooslack.app.ConversationDestination
+import com.zooslack.app.R
 import com.zooslack.app.ZooslackTheme
 import com.zooslack.app.shared.BackButton
 import com.zooslack.app.shared.BadgePill
 import com.zooslack.app.shared.DiffLiveList
 import com.zooslack.app.shared.EmptyOrErrorState
+import com.zooslack.app.shared.Icon
 import com.zooslack.app.shared.LoadMoreRow
 import com.zooslack.app.shared.LoadingRow
 import com.zooslack.app.shared.ZooslackAsyncImage
@@ -114,7 +112,7 @@ fun ThreadsScreen(
                     } else {
                         "No threads yet. Reply to a message in a thread to start one."
                     },
-                    icon = Icons.Outlined.Forum,
+                    icon = R.drawable.tabler_messages,
                     onRetry = { list.start() },
                 )
             }
@@ -167,7 +165,7 @@ private fun ThreadRowItem(
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (thread.isResolved) {
-                        Icon(Icons.Outlined.Check, contentDescription = "resolved", tint = colors.textMuted, modifier = Modifier.size(16.dp))
+                        Icon(R.drawable.tabler_check, contentDescription = "resolved", tint = colors.textMuted, modifier = Modifier.size(16.dp))
                     }
                     Text(
                         thread.name,

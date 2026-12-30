@@ -13,9 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.BrokenImage
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,7 +25,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -40,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.zooslack.app.AppModel
+import com.zooslack.app.R
 import com.zooslack.app.ZooslackTheme
 
 fun isReducedMotion(context: Context): Boolean = try {
@@ -55,7 +52,7 @@ fun ZooslackAsyncImage(
     url: String,
     modifier: Modifier = Modifier,
     contentDescription: String? = null,
-    placeholder: ImageVector = Icons.Outlined.BrokenImage,
+    placeholder: Int = R.drawable.tabler_photo_off,
     scaleType: ImageView.ScaleType = ImageView.ScaleType.CENTER_CROP,
 ) {
     val context = LocalContext.current
@@ -101,7 +98,7 @@ fun ZooslackAsyncImage(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = placeholder,
+                icon = placeholder,
                 contentDescription = contentDescription,
                 tint = ZooslackTheme.colors.textMuted,
                 modifier = Modifier.size(18.dp),

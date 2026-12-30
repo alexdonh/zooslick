@@ -23,32 +23,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
-import androidx.compose.material.icons.automirrored.outlined.Send
-import androidx.compose.material.icons.outlined.AddCircleOutline
-import androidx.compose.material.icons.outlined.AlternateEmail
-import androidx.compose.material.icons.outlined.Campaign
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Code
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.FormatBold
-import androidx.compose.material.icons.outlined.FormatItalic
-import androidx.compose.material.icons.outlined.FormatListNumbered
-import androidx.compose.material.icons.outlined.FormatQuote
-import androidx.compose.material.icons.outlined.FormatStrikethrough
-import androidx.compose.material.icons.outlined.Group
-import androidx.compose.material.icons.outlined.Link
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Mood
-import androidx.compose.material.icons.outlined.RemoveRedEye
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.Tag
-import androidx.compose.material.icons.outlined.TextFormat
-import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -79,10 +55,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import com.zooslack.app.R
 import com.zooslack.app.ZooslackTheme
 import com.zooslack.app.content.MessageContentView
 import com.zooslack.app.shared.ChooseTimeDialog
 import com.zooslack.app.shared.EmojiView
+import com.zooslack.app.shared.Icon
 import com.zooslack.app.shared.TimeChoicesMenuItems
 import com.zooslack.app.shared.ZooslackAsyncImage
 import com.zooslack.core.Attachment
@@ -237,7 +215,7 @@ fun ComposerView(
                     onClick = { showAddMenu = true },
                     modifier = Modifier.testTag("composer_add"),
                 ) {
-                    Icon(Icons.Outlined.AddCircleOutline, contentDescription = "Add", tint = colors.textMuted)
+                    Icon(R.drawable.tabler_circle_plus, contentDescription = "Add", tint = colors.textMuted)
                 }
                 DropdownMenu(expanded = showAddMenu, onDismissRequest = { showAddMenu = false }) {
                     DropdownMenuItem(
@@ -298,20 +276,20 @@ fun ComposerView(
 
             IconButton(onClick = { showFormats = !showFormats }) {
                 Icon(
-                    Icons.Outlined.TextFormat,
+                    R.drawable.tabler_typography,
                     contentDescription = "Formatting",
                     tint = if (showFormats) colors.accent else colors.textMuted,
                 )
             }
             IconButton(onClick = { onOpenEmojiPicker { model.insertEmoji(it) } }) {
-                Icon(Icons.Outlined.Mood, contentDescription = "Emoji", tint = colors.textMuted)
+                Icon(R.drawable.tabler_mood_smile, contentDescription = "Emoji", tint = colors.textMuted)
             }
             IconButton(onClick = { model.mention() }) {
-                Icon(Icons.Outlined.AlternateEmail, contentDescription = "Mention someone", tint = colors.textMuted)
+                Icon(R.drawable.tabler_at, contentDescription = "Mention someone", tint = colors.textMuted)
             }
             IconButton(onClick = { model.togglePreview() }) {
                 Icon(
-                    Icons.Outlined.RemoveRedEye,
+                    R.drawable.tabler_eye,
                     contentDescription = if (model.preview == null) "Preview" else "Edit message",
                     tint = if (model.preview != null) colors.accent else colors.textMuted,
                 )
@@ -323,7 +301,7 @@ fun ComposerView(
                     onClick = { showScheduleMenu = true },
                 ) {
                     Icon(
-                        Icons.Outlined.Schedule,
+                        R.drawable.tabler_clock,
                         contentDescription = "Send later",
                         tint = if (model.canSend && model.scheduleProblem == null) colors.textMuted else colors.textMuted.copy(alpha = 0.4f),
                     )
@@ -352,7 +330,7 @@ fun ComposerView(
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        Icons.AutoMirrored.Outlined.Send,
+                        R.drawable.tabler_send_2,
                         contentDescription = "Send",
                         tint = if (model.canSend) Color.White else colors.textMuted,
                         modifier = Modifier.size(18.dp),
@@ -428,15 +406,15 @@ private fun FormatBar(enabled: Boolean, onFormat: (Format) -> Unit) {
             .padding(horizontal = 4.dp),
     ) {
         val buttons = listOf(
-            Triple("Bold", Icons.Outlined.FormatBold, Format.BOLD),
-            Triple("Italic", Icons.Outlined.FormatItalic, Format.ITALIC),
-            Triple("Strikethrough", Icons.Outlined.FormatStrikethrough, Format.STRIKE),
-            Triple("Link", Icons.Outlined.Link, Format.LINK),
-            Triple("Numbered list", Icons.Outlined.FormatListNumbered, Format.NUMBERED_LIST),
-            Triple("Bulleted list", Icons.AutoMirrored.Outlined.FormatListBulleted, Format.BULLET_LIST),
-            Triple("Quote", Icons.Outlined.FormatQuote, Format.QUOTE),
-            Triple("Code", Icons.Outlined.Code, Format.CODE),
-            Triple("Spoiler", Icons.Outlined.VisibilityOff, Format.SPOILER),
+            Triple("Bold", R.drawable.tabler_bold, Format.BOLD),
+            Triple("Italic", R.drawable.tabler_italic, Format.ITALIC),
+            Triple("Strikethrough", R.drawable.tabler_strikethrough, Format.STRIKE),
+            Triple("Link", R.drawable.tabler_link, Format.LINK),
+            Triple("Numbered list", R.drawable.tabler_list_numbers, Format.NUMBERED_LIST),
+            Triple("Bulleted list", R.drawable.tabler_list, Format.BULLET_LIST),
+            Triple("Quote", R.drawable.tabler_quote, Format.QUOTE),
+            Triple("Code", R.drawable.tabler_code, Format.CODE),
+            Triple("Spoiler", R.drawable.tabler_eye_off, Format.SPOILER),
         )
         buttons.forEach { (label, icon, fmt) ->
             IconButton(enabled = enabled, onClick = { onFormat(fmt) }) {
@@ -464,7 +442,7 @@ private fun AttachmentChip(file: Attachment, onRemove: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Icon(Icons.Outlined.Description, contentDescription = null, modifier = Modifier.size(16.dp), tint = colors.textMuted)
+            Icon(R.drawable.tabler_file_text, contentDescription = null, modifier = Modifier.size(16.dp), tint = colors.textMuted)
             Column(modifier = Modifier.heightIn(min = 36.dp), verticalArrangement = Arrangement.Center) {
                 Text(file.name, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (detail != null) {
@@ -476,7 +454,7 @@ private fun AttachmentChip(file: Attachment, onRemove: () -> Unit) {
                 }
             }
             IconButton(onClick = onRemove) {
-                Icon(Icons.Outlined.Close, contentDescription = "Remove ${file.name}", modifier = Modifier.size(16.dp))
+                Icon(R.drawable.tabler_x, contentDescription = "Remove ${file.name}", modifier = Modifier.size(16.dp))
             }
         }
     }
@@ -523,23 +501,23 @@ fun CompletionList(model: ComposerModel, modifier: Modifier = Modifier) {
                             if (k.isBot) Text("Bot", style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
                         }
                         is CompletionKind.Group -> {
-                            Icon(Icons.Outlined.Group, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Icon(R.drawable.tabler_users, contentDescription = null, modifier = Modifier.size(20.dp))
                             Text(k.name, fontWeight = FontWeight.SemiBold)
                             Text(k.description, style = MaterialTheme.typography.bodySmall, color = colors.textMuted, maxLines = 1)
                         }
                         is CompletionKind.Channelwide -> {
-                            Icon(Icons.Outlined.Campaign, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Icon(R.drawable.tabler_speakerphone, contentDescription = null, modifier = Modifier.size(20.dp))
                             Text("channel", fontWeight = FontWeight.SemiBold)
                             Text("Everyone who can read this", style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
                         }
                         is CompletionKind.Topicwide -> {
-                            Icon(Icons.Outlined.Campaign, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Icon(R.drawable.tabler_speakerphone, contentDescription = null, modifier = Modifier.size(20.dp))
                             Text("here", fontWeight = FontWeight.SemiBold)
                             Text("Everyone in this topic", style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
                         }
                         is CompletionKind.Channel -> {
                             Icon(
-                                if (k.isPrivate) Icons.Outlined.Lock else Icons.Outlined.Tag,
+                                if (k.isPrivate) R.drawable.tabler_lock else R.drawable.tabler_hash,
                                 contentDescription = null,
                                 modifier = Modifier.size(20.dp),
                             )

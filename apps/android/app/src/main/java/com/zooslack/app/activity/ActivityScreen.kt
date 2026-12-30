@@ -6,8 +6,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Scaffold
@@ -25,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import com.zooslack.app.AppModel
 import com.zooslack.app.ConversationDestination
+import com.zooslack.app.R
 import com.zooslack.app.ZooslackTheme
 import com.zooslack.app.shared.DiffLiveList
 import com.zooslack.app.shared.EmptyOrErrorState
@@ -77,7 +76,7 @@ fun MessagesListView(
             }
         }
         if (rows == null || rows.isEmpty()) {
-            EmptyOrErrorState(rows?.isEmpty(), list.problem, nothing, Icons.Outlined.Notifications, { list.start() })
+            EmptyOrErrorState(rows?.isEmpty(), list.problem, nothing, R.drawable.tabler_bell, { list.start() })
         }
     }
 }

@@ -12,8 +12,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.zooslack.app.AppModel
 import com.zooslack.app.ConversationDestination
+import com.zooslack.app.R
 import com.zooslack.app.ZooslackTheme
 import com.zooslack.app.shared.BackButton
 import com.zooslack.app.shared.BadgePill
@@ -145,7 +144,7 @@ private fun RecentListView(
             }
         }
         if (rows == null || rows.isEmpty()) {
-            EmptyOrErrorState(rows?.isEmpty(), list.problem, "No recent conversations yet.", Icons.Outlined.Schedule, { list.start() })
+            EmptyOrErrorState(rows?.isEmpty(), list.problem, "No recent conversations yet.", R.drawable.tabler_clock, { list.start() })
         }
     }
 }

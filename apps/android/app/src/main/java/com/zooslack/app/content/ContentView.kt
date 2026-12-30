@@ -23,19 +23,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CheckBox
-import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.PlayCircle
-import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -74,9 +64,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.zooslack.app.AppModel
+import com.zooslack.app.R
 import com.zooslack.app.ZooslackColors
 import com.zooslack.app.ZooslackTheme
 import com.zooslack.app.shared.EmojiView
+import com.zooslack.app.shared.Icon
 import com.zooslack.app.shared.ZooslackAsyncImage
 import com.zooslack.app.shared.copyToClipboard
 import com.zooslack.app.shared.describeError
@@ -272,7 +264,7 @@ private fun BlockView(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
-                            imageVector = if (expanded) Icons.Outlined.ExpandMore else Icons.Outlined.ChevronRight,
+                            icon = if (expanded) R.drawable.tabler_chevron_down else R.drawable.tabler_chevron_right,
                             contentDescription = if (expanded) "Collapse spoiler" else "Expand spoiler",
                             tint = colors.textPrimary,
                             modifier = Modifier.size(18.dp),
@@ -346,7 +338,7 @@ private fun BlockView(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Icon(Icons.Outlined.PlayCircle, contentDescription = null, tint = colors.accent, modifier = Modifier.size(28.dp))
+                    Icon(R.drawable.tabler_player_play_filled, contentDescription = null, tint = colors.accent, modifier = Modifier.size(28.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Video attachment", fontWeight = FontWeight.Medium, color = colors.textPrimary)
                         Text(
@@ -370,7 +362,7 @@ private fun BlockView(
                 contentAlignment = Alignment.Center,
             ) {
                 ZooslackAsyncImage(app, accountId, block.preview, Modifier.fillMaxSize(), "Video link")
-                Icon(Icons.Outlined.PlayCircle, contentDescription = null, tint = Color.White, modifier = Modifier.size(44.dp))
+                Icon(R.drawable.tabler_player_play_filled, contentDescription = null, tint = Color.White, modifier = Modifier.size(44.dp))
             }
         }
         is Block.LinkPreview -> {
@@ -656,7 +648,7 @@ fun ImageLightboxDialog(
                 onClick = onDismiss,
                 modifier = Modifier.align(Alignment.TopEnd).padding(16.dp),
             ) {
-                Icon(Icons.Outlined.Close, contentDescription = "Close", tint = Color.White)
+                Icon(R.drawable.tabler_x, contentDescription = "Close", tint = Color.White)
             }
         }
     }
@@ -698,7 +690,7 @@ fun PollCardView(app: AppModel, accountId: Long, messageId: ULong, poll: Poll) {
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Icon(
-                            if (opt.mine) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank,
+                            if (opt.mine) R.drawable.tabler_square_check else R.drawable.tabler_square,
                             contentDescription = null,
                             tint = if (opt.mine) colors.accent else colors.textMuted,
                             modifier = Modifier.size(20.dp),
@@ -768,7 +760,7 @@ fun TodoCardView(app: AppModel, accountId: Long, messageId: ULong, todo: TodoLis
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Icon(
-                        if (task.completed) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
+                        if (task.completed) R.drawable.tabler_circle_check else R.drawable.tabler_circle,
                         contentDescription = null,
                         tint = if (task.completed) Color(0xFF2E7D32) else colors.textMuted,
                         modifier = Modifier.size(20.dp),

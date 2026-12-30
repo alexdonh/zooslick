@@ -10,10 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Alarm
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -37,6 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.zooslack.app.AppModel
 import com.zooslack.app.ConversationDestination
+import com.zooslack.app.R
 import com.zooslack.app.Written
 import com.zooslack.app.WrittenSource
 import com.zooslack.app.ZooslackTheme
@@ -122,7 +119,7 @@ private fun RemindersListView(app: AppModel, accountId: Long, onOpenConversation
                 }
             }
         } else {
-            EmptyOrErrorState(rows?.isEmpty(), list.problem, "Long-press a message to set a reminder.", Icons.Outlined.Alarm, { list.start() })
+            EmptyOrErrorState(rows?.isEmpty(), list.problem, "Long-press a message to set a reminder.", R.drawable.tabler_alarm, { list.start() })
         }
     }
 }
@@ -193,7 +190,7 @@ private fun DraftsListView(app: AppModel, accountId: Long, onOpenConversation: (
                 }
             }
         } else {
-            EmptyOrErrorState(rows?.isEmpty(), list.problem, "What you write and do not send stays here.", Icons.Outlined.Edit, { list.start() })
+            EmptyOrErrorState(rows?.isEmpty(), list.problem, "What you write and do not send stays here.", R.drawable.tabler_edit, { list.start() })
         }
     }
     deleting?.let { id ->
@@ -257,7 +254,7 @@ private fun ScheduledListView(app: AppModel, accountId: Long, onOpenConversation
                 }
             }
         } else {
-            EmptyOrErrorState(rows?.isEmpty(), list.problem, "Schedule a message from the composer.", Icons.Outlined.Schedule, { list.start() })
+            EmptyOrErrorState(rows?.isEmpty(), list.problem, "Schedule a message from the composer.", R.drawable.tabler_clock, { list.start() })
         }
     }
     rescheduling?.let { id ->

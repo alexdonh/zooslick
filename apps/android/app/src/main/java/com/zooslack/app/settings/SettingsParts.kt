@@ -8,15 +8,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -39,7 +34,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.zooslack.app.R
 import com.zooslack.app.ZooslackTheme
+import com.zooslack.app.shared.Icon
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -52,7 +49,7 @@ internal fun SettingsTopBar(title: String, onBack: () -> Unit, actions: @Composa
         ),
         title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         navigationIcon = {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back") }
+            IconButton(onClick = onBack) { Icon(R.drawable.tabler_arrow_left, contentDescription = "Back") }
         },
         actions = { actions() },
     )
@@ -117,7 +114,7 @@ internal fun ActionRow(
         if (value != null) {
             Text(value, color = colors.textMuted, textAlign = TextAlign.End, modifier = Modifier.weight(1f, fill = false))
         }
-        if (showsChevron) Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = colors.textMuted)
+        if (showsChevron) Icon(R.drawable.tabler_chevron_right, contentDescription = null, tint = colors.textMuted)
     }
 }
 
@@ -166,7 +163,7 @@ internal fun <T> ChoiceRow(
                 DropdownMenuItem(
                     text = { Text(label) },
                     trailingIcon = if (isSelected) {
-                        { Icon(Icons.Outlined.Check, contentDescription = null) }
+                        { Icon(R.drawable.tabler_check, contentDescription = null) }
                     } else {
                         null
                     },

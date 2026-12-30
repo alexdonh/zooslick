@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -20,15 +19,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.zooslack.app.DiffApplier
 import com.zooslack.app.ZooslackTheme
 import com.zooslack.core.DraftRow
+import com.zooslack.core.MessageScope
 import com.zooslack.core.ThreadScope
 import com.zooslack.core.ThreadsRow
-import com.zooslack.core.MessageScope
 import com.zooslack.ffi.DraftDiff
 import com.zooslack.ffi.DraftsListener
 import com.zooslack.ffi.FfiMessageListRow
@@ -206,7 +204,7 @@ fun EmptyOrErrorState(
     isEmpty: Boolean?,
     problem: String?,
     nothing: String,
-    icon: ImageVector,
+    icon: Int,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {

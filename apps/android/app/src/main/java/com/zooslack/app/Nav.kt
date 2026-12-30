@@ -11,14 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
@@ -67,6 +60,7 @@ import com.zooslack.app.people.ProfileScreen
 import com.zooslack.app.search.SearchScreen
 import com.zooslack.app.settings.SettingsScreen
 import com.zooslack.app.shared.EmojiPickerSheet
+import com.zooslack.app.shared.Icon
 import com.zooslack.app.threads.ThreadsScreen
 import com.zooslack.app.timeline.TimelineModel
 import com.zooslack.app.timeline.TimelineScreen
@@ -317,11 +311,11 @@ private val AppTab.label
 
 private val AppTab.icon
     get() = when (this) {
-        AppTab.HOME -> Icons.Outlined.Home
-        AppTab.DMS -> Icons.Outlined.ChatBubbleOutline
-        AppTab.ACTIVITY -> Icons.Outlined.Notifications
-        AppTab.LATER -> Icons.Outlined.BookmarkBorder
-        AppTab.SEARCH -> Icons.Outlined.Search
+        AppTab.HOME -> R.drawable.tabler_home
+        AppTab.DMS -> R.drawable.tabler_message_circle
+        AppTab.ACTIVITY -> R.drawable.tabler_bell
+        AppTab.LATER -> R.drawable.tabler_bookmark
+        AppTab.SEARCH -> R.drawable.tabler_search
     }
 
 @Composable

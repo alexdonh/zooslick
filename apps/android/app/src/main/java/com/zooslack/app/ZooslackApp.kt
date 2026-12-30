@@ -20,7 +20,7 @@ class ZooslackApp : Application() {
             CallbackThreadInitializer(true, false, "zooslack-rust"),
         )
         initTlsVerifier(this)
-        if (BuildConfig.DEBUG) {
+        if (BuildConfig.TRUSTS_DEV_SERVER) {
             installDebugDevCa()
         }
         File(cacheDir, "attachments").deleteRecursively()

@@ -11,14 +11,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AddReaction
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -46,11 +43,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zooslack.app.AppModel
 import com.zooslack.app.ConversationDestination
+import com.zooslack.app.R
 import com.zooslack.app.ZooslackTheme
 import com.zooslack.app.home.QuickSwitcherSheet
 import com.zooslack.app.shared.ChooseTimeDialog
 import com.zooslack.app.shared.EmojiPickerSheet
 import com.zooslack.app.shared.EmojiView
+import com.zooslack.app.shared.Icon
 import com.zooslack.app.shared.TimeChoicesMenuItems
 import com.zooslack.app.shared.copyToClipboard
 import com.zooslack.app.shared.describeError
@@ -135,7 +134,7 @@ fun MessageActionsSheet(
                         }
                     }
                     IconButton(onClick = { subDialog = MessageSubDialog.React }) {
-                        Icon(Icons.Outlined.AddReaction, contentDescription = "Add reaction")
+                        Icon(R.drawable.tabler_mood_plus, contentDescription = "Add reaction")
                     }
                 }
                 row.reactions.forEach { rx ->

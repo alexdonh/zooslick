@@ -25,16 +25,28 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+        buildConfigField("boolean", "TRUSTS_DEV_SERVER", "false")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
+        debug {
+            buildConfigField("boolean", "TRUSTS_DEV_SERVER", "true")
+        }
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
+        }
+        // The release build, but signed for this Mac and allowed to talk to dev/zulip. Needs
+        // ANDROID_PROFILE=release ANDROID_DEV_RELEASE=1 scripts/build-android.sh
+        create("releaseCheck") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            buildConfigField("boolean", "TRUSTS_DEV_SERVER", "true")
         }
     }
 
@@ -63,6 +75,7 @@ android {
 
     sourceSets {
         getByName("debug").assets.srcDir(layout.buildDirectory.dir("generated/debugAssets"))
+        getByName("releaseCheck").assets.srcDir(layout.buildDirectory.dir("generated/debugAssets"))
     }
 }
 
@@ -71,6 +84,7 @@ tasks.named("preBuild") {
 }
 
 afterEvaluate {
+    tasks.findByName("mergeReleaseCheckAssets")?.dependsOn(copyDebugDevCa)
     tasks.findByName("mergeDebugAssets")?.dependsOn(copyDebugDevCa)
     tasks.findByName("generateDebugAssets")?.dependsOn(copyDebugDevCa)
     tasks.findByName("mergeDebugAndroidTestAssets")?.dependsOn(copyDebugDevCa)
@@ -99,8 +113,6 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview:1.7.3")
     implementation("androidx.compose.foundation:foundation:1.7.3")
     implementation("androidx.compose.material3:material3:1.3.0")
-    implementation("androidx.compose.material:material-icons-core:1.7.3")
-    implementation("androidx.compose.material:material-icons-extended:1.7.3")
 
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")

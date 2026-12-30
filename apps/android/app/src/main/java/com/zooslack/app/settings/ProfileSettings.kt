@@ -21,13 +21,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -51,7 +46,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.zooslack.app.AppModel
+import com.zooslack.app.R
 import com.zooslack.app.ZooslackTheme
+import com.zooslack.app.shared.Icon
 import com.zooslack.app.shared.ZooslackAsyncImage
 import com.zooslack.app.shared.perform
 import com.zooslack.app.shared.report
@@ -93,7 +90,7 @@ internal fun ProfileSettings(app: AppModel, accountId: Long, push: (SettingsPage
                 app = app,
                 accountId = accountId,
                 url = data.avatarUrl,
-                placeholder = Icons.Outlined.Person,
+                placeholder = R.drawable.tabler_user,
                 modifier = Modifier.size(64.dp).clip(RoundedCornerShape(10.dp)).clearAndSetSemantics {},
             )
             if (isUploading) CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
@@ -245,7 +242,7 @@ internal fun TimezoneList(app: AppModel, accountId: Long, current: String, onBac
                 value = query,
                 onValueChange = { query = it },
                 placeholder = { Text("Search time zones…") },
-                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                leadingIcon = { Icon(R.drawable.tabler_search, contentDescription = null) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("timezone_search"),
@@ -265,7 +262,7 @@ internal fun TimezoneList(app: AppModel, accountId: Long, current: String, onBac
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(zone, color = colors.textPrimary, modifier = Modifier.weight(1f))
-                        if (isCurrent) Icon(Icons.Outlined.Check, contentDescription = null, tint = colors.accent)
+                        if (isCurrent) Icon(R.drawable.tabler_check, contentDescription = null, tint = colors.accent)
                     }
                     HorizontalDivider(color = colors.border)
                 }

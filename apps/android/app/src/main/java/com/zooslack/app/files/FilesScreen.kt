@@ -14,18 +14,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.ArrowDropDown
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -57,9 +50,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.zooslack.app.AppModel
 import com.zooslack.app.ConversationDestination
+import com.zooslack.app.R
 import com.zooslack.app.ZooslackTheme
 import com.zooslack.app.content.ImageLightboxDialog
 import com.zooslack.app.shared.EmptyOrErrorState
+import com.zooslack.app.shared.Icon
 import com.zooslack.app.shared.LoadMoreRow
 import com.zooslack.app.shared.LoadingRow
 import com.zooslack.app.shared.ZooslackAsyncImage
@@ -163,7 +158,7 @@ fun ConversationFiles(
                     isEmpty = true,
                     problem = problem,
                     nothing = if (filter == FileFilter.IMAGES) "No images shared here yet." else "No files shared here yet.",
-                    icon = Icons.Outlined.Description,
+                    icon = R.drawable.tabler_file_text,
                     onRetry = { scope.launch { load(null) } },
                 )
             }
@@ -184,7 +179,7 @@ private fun KindPicker(filter: FileFilter, onChange: (FileFilter) -> Unit) {
             modifier = Modifier.testTag("files_kind").semantics { stateDescription = current },
         ) {
             Text("Kind: $current")
-            Icon(Icons.Outlined.ArrowDropDown, contentDescription = null)
+            Icon(R.drawable.tabler_chevron_down, contentDescription = null)
         }
         DropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }) {
             options.forEach { (value, label) ->
@@ -192,7 +187,7 @@ private fun KindPicker(filter: FileFilter, onChange: (FileFilter) -> Unit) {
                 DropdownMenuItem(
                     text = { Text(label) },
                     trailingIcon = if (isSelected) {
-                        { Icon(Icons.Outlined.Check, contentDescription = null) }
+                        { Icon(R.drawable.tabler_check, contentDescription = null) }
                     } else {
                         null
                     },
@@ -238,7 +233,7 @@ private fun SharedFileRow(
             } else {
                 Box(modifier = thumb, contentAlignment = Alignment.Center) {
                     Icon(
-                        if (file.isImage) Icons.Outlined.Image else Icons.Outlined.Description,
+                        if (file.isImage) R.drawable.tabler_photo else R.drawable.tabler_file_text,
                         contentDescription = null,
                         tint = colors.textMuted,
                     )
@@ -315,7 +310,7 @@ fun MyFilesScreen(
                 title = { Text("My files", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+                        Icon(R.drawable.tabler_arrow_left, contentDescription = "Back")
                     }
                 },
             )
@@ -359,7 +354,7 @@ fun MyFilesScreen(
                 isEmpty = current?.files?.isEmpty(),
                 problem = if (current == null) problem else null,
                 nothing = "You have not uploaded any files yet.",
-                icon = Icons.Outlined.Description,
+                icon = R.drawable.tabler_file_text,
                 onRetry = { scope.launch { load() } },
             )
         }

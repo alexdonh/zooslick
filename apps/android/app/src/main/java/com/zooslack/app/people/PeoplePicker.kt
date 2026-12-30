@@ -11,13 +11,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.Group
-import androidx.compose.material.icons.outlined.RadioButtonUnchecked
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -34,8 +28,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.zooslack.app.AppModel
 import com.zooslack.app.ConversationDestination
+import com.zooslack.app.R
 import com.zooslack.app.ZooslackTheme
 import com.zooslack.app.shared.EmptyOrErrorState
+import com.zooslack.app.shared.Icon
 import com.zooslack.app.shared.OnServerChange
 import com.zooslack.app.shared.describeError
 import com.zooslack.core.PersonRow
@@ -107,7 +103,7 @@ fun PeoplePicker(
                         }
                     }
                 } else {
-                    EmptyOrErrorState(rows?.isEmpty(), problem, "Nobody found.", Icons.Outlined.Group, { load() })
+                    EmptyOrErrorState(rows?.isEmpty(), problem, "Nobody found.", R.drawable.tabler_users, { load() })
                 }
             }
         }
@@ -148,7 +144,7 @@ private fun PickerRow(app: AppModel, accountId: Long, person: PersonRow, isChose
     ) {
         PersonLine(app, accountId, person, Modifier.weight(1f))
         Icon(
-            if (isChosen) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
+            if (isChosen) R.drawable.tabler_circle_check else R.drawable.tabler_circle,
             contentDescription = null,
             tint = ZooslackTheme.colors.accent,
         )
@@ -161,7 +157,7 @@ internal fun SearchField(query: String, onChange: (String) -> Unit, modifier: Mo
         value = query,
         onValueChange = onChange,
         placeholder = { Text("Find by name") },
-        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+        leadingIcon = { Icon(R.drawable.tabler_search, contentDescription = null) },
         singleLine = true,
         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
         modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),

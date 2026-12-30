@@ -20,12 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.Mood
-import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -54,12 +49,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zooslack.app.AppModel
 import com.zooslack.app.ConversationDestination
+import com.zooslack.app.R
 import com.zooslack.app.ZooslackTheme
 import com.zooslack.app.activity.MessagesListView
 import com.zooslack.app.shared.BotBadge
 import com.zooslack.app.shared.EmojiPickerSheet
 import com.zooslack.app.shared.EmojiView
 import com.zooslack.app.shared.EmptyOrErrorState
+import com.zooslack.app.shared.Icon
 import com.zooslack.app.shared.LinkedContent
 import com.zooslack.app.shared.OnServerChange
 import com.zooslack.app.shared.ZooslackAsyncImage
@@ -102,7 +99,7 @@ fun PersonLine(app: AppModel, accountId: Long, person: PersonRow, modifier: Modi
                 app = app,
                 accountId = accountId,
                 url = person.avatarUrl,
-                placeholder = Icons.Outlined.Person,
+                placeholder = R.drawable.tabler_user,
                 modifier = Modifier.size(32.dp).clip(RoundedCornerShape(6.dp)),
             )
             person.availability?.let { availability ->
@@ -237,7 +234,7 @@ private fun ProfileContent(
             if (shown != null) {
                 ProfileList(app, accountId, userId, shown, onOpenConversation, onOpenPerson, onOpen) { isSettingStatus = true }
             } else {
-                EmptyOrErrorState(null, problem, "", Icons.Outlined.Person, { load() })
+                EmptyOrErrorState(null, problem, "", R.drawable.tabler_user, { load() })
             }
         }
     }
@@ -268,7 +265,7 @@ private fun ProfileList(
                     app = app,
                     accountId = accountId,
                     url = profile.pictureUrl,
-                    placeholder = Icons.Outlined.Person,
+                    placeholder = R.drawable.tabler_user,
                     modifier = Modifier.size(88.dp).clip(RoundedCornerShape(12.dp)).clearAndSetSemantics {},
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -360,7 +357,7 @@ private fun ProfileList(
 
 @Composable
 internal fun Chevron() {
-    Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = ZooslackTheme.colors.textMuted)
+    Icon(R.drawable.tabler_chevron_right, contentDescription = null, tint = ZooslackTheme.colors.textMuted)
 }
 
 private fun about(profile: Profile): String =
@@ -456,6 +453,6 @@ private fun StatusEmojiImage(app: AppModel, accountId: Long, name: String?) {
     if (exact != null) {
         EmojiView(app, accountId, exact.emoji, exact.imageUrl, exact.name, sizeSp = 22.sp)
     } else {
-        Icon(Icons.Outlined.Mood, contentDescription = null)
+        Icon(R.drawable.tabler_mood_smile, contentDescription = null)
     }
 }

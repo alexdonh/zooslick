@@ -10,13 +10,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -37,10 +32,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.zooslack.app.AppModel
 import com.zooslack.app.ConversationDestination
+import com.zooslack.app.R
 import com.zooslack.app.ZooslackTheme
 import com.zooslack.app.shared.BackButton
 import com.zooslack.app.shared.BadgePill
 import com.zooslack.app.shared.EmptyOrErrorState
+import com.zooslack.app.shared.Icon
 import com.zooslack.app.shared.OnServerChange
 import com.zooslack.app.shared.perform
 import com.zooslack.core.TimelineTarget
@@ -132,7 +129,7 @@ fun UnreadsScreen(
                     }
                 }
             } else {
-                EmptyOrErrorState(current?.let { it.total == 0u }, null, "All caught up", Icons.Outlined.CheckCircle, {})
+                EmptyOrErrorState(current?.let { it.total == 0u }, null, "All caught up", R.drawable.tabler_circle_check, {})
             }
         }
     }
@@ -165,11 +162,11 @@ private fun UnreadGroupHeader(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Icon(if (collapsed) Icons.Outlined.ChevronRight else Icons.Outlined.ExpandMore, contentDescription = null, modifier = Modifier.size(18.dp))
+        Icon(if (collapsed) R.drawable.tabler_chevron_right else R.drawable.tabler_chevron_down, contentDescription = null, modifier = Modifier.size(18.dp))
         Text(title, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
         BadgePill(unread, highlight = false)
         IconButton(onClick = onMarkRead) {
-            Icon(Icons.Outlined.CheckCircle, contentDescription = "Mark $title as read")
+            Icon(R.drawable.tabler_circle_check, contentDescription = "Mark $title as read")
         }
     }
 }
@@ -191,7 +188,7 @@ private fun UnreadLine(
         Text(name, fontStyle = if (isItalic) FontStyle.Italic else FontStyle.Normal, modifier = Modifier.weight(1f))
         BadgePill(unread, highlight = mentions > 0u)
         IconButton(onClick = onMarkRead) {
-            Icon(Icons.Outlined.CheckCircle, contentDescription = "Mark $name as read", modifier = Modifier.size(18.dp))
+            Icon(R.drawable.tabler_circle_check, contentDescription = "Mark $name as read", modifier = Modifier.size(18.dp))
         }
     }
 }

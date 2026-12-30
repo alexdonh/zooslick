@@ -17,15 +17,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.Group
-import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -55,8 +50,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.zooslack.app.AppModel
 import com.zooslack.app.ConversationDestination
+import com.zooslack.app.R
 import com.zooslack.app.ZooslackTheme
 import com.zooslack.app.shared.EmptyOrErrorState
+import com.zooslack.app.shared.Icon
 import com.zooslack.app.shared.LoadingRow
 import com.zooslack.app.shared.OnServerChange
 import com.zooslack.app.shared.copyToClipboard
@@ -156,7 +153,7 @@ fun PeopleScreen(
                         }
                     }
                 } else {
-                    EmptyOrErrorState(rows?.isEmpty(), problem, "Nothing found.", Icons.Outlined.Group, { load() })
+                    EmptyOrErrorState(rows?.isEmpty(), problem, "Nothing found.", R.drawable.tabler_users, { load() })
                 }
             }
         }
@@ -270,7 +267,7 @@ internal fun GroupScreen(
                     }
                 }
             } else {
-                EmptyOrErrorState(if (problem == null && members != null) true else null, problem, "Nothing found.", Icons.Outlined.Group, { load() })
+                EmptyOrErrorState(if (problem == null && members != null) true else null, problem, "Nothing found.", R.drawable.tabler_users, { load() })
             }
         }
     }
@@ -538,7 +535,7 @@ private fun InviteScreen(app: AppModel, accountId: Long, onBack: () -> Unit) {
             val shown = pending
             when {
                 shown == null && pendingProblem != null -> item {
-                    EmptyOrErrorState(null, pendingProblem, "", Icons.Outlined.Group, { scope.launch { load() } }, Modifier.heightIn(min = 200.dp))
+                    EmptyOrErrorState(null, pendingProblem, "", R.drawable.tabler_users, { scope.launch { load() } }, Modifier.heightIn(min = 200.dp))
                 }
                 shown == null -> item { LoadingRow() }
                 shown.isEmpty() -> item { Note("No pending invitations.") }
@@ -581,7 +578,7 @@ private fun InviteLine(invite: InviteRow, onCopy: (() -> Unit)?, onRevoke: () ->
             )
         }
         Box {
-            IconButton(onClick = { showMenu = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = "More") }
+            IconButton(onClick = { showMenu = true }) { Icon(R.drawable.tabler_dots_vertical, contentDescription = "More") }
             DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
                 onCopy?.let { copy ->
                     DropdownMenuItem(
@@ -615,7 +612,7 @@ private fun <T> ChoiceRow(title: String, current: String, choices: List<Pair<Str
             trailing = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(current, color = ZooslackTheme.colors.textMuted)
-                    Icon(Icons.Outlined.ExpandMore, contentDescription = null, tint = ZooslackTheme.colors.textMuted)
+                    Icon(R.drawable.tabler_chevron_down, contentDescription = null, tint = ZooslackTheme.colors.textMuted)
                 }
             },
         )

@@ -22,20 +22,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.ArrowDownward
-import androidx.compose.material.icons.outlined.Bookmark
-import androidx.compose.material.icons.outlined.Forum
-import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -73,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zooslack.app.AppModel
 import com.zooslack.app.ConversationDestination
+import com.zooslack.app.R
 import com.zooslack.app.ZooslackTheme
 import com.zooslack.app.composer.CompletionList
 import com.zooslack.app.composer.ComposerView
@@ -81,9 +74,11 @@ import com.zooslack.app.content.MessageContentView
 import com.zooslack.app.content.PERSON_LINK_PREFIX
 import com.zooslack.app.content.PollCardView
 import com.zooslack.app.content.TodoCardView
+import com.zooslack.app.files.ConversationFiles
 import com.zooslack.app.shared.BotBadge
 import com.zooslack.app.shared.ChooseDayDialog
 import com.zooslack.app.shared.EmojiView
+import com.zooslack.app.shared.Icon
 import com.zooslack.app.shared.ZooslackAsyncImage
 import com.zooslack.app.shared.copyToClipboard
 import com.zooslack.app.shared.openLink
@@ -91,7 +86,6 @@ import com.zooslack.app.shared.perform
 import com.zooslack.app.shared.shortTime
 import com.zooslack.app.threads.NewThreadNameBar
 import com.zooslack.app.threads.ThreadMenuItems
-import com.zooslack.app.files.ConversationFiles
 import com.zooslack.app.threads.ThreadsScreen
 import com.zooslack.core.Block
 import com.zooslack.core.ContentImage
@@ -218,7 +212,7 @@ fun TimelineScreen(
                 navigationIcon = {
                     if (showBack) {
                         IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+                            Icon(R.drawable.tabler_arrow_left, contentDescription = "Back")
                         }
                     }
                 },
@@ -226,7 +220,7 @@ fun TimelineScreen(
                 actions = {
                     if (model.title?.isDirect == true && model.composer.state?.callProvider != null) {
                         IconButton(onClick = { model.composer.startCall(context) }) {
-                            Icon(Icons.Outlined.Videocam, contentDescription = "Start call")
+                            Icon(R.drawable.tabler_video, contentDescription = "Start call")
                         }
                     }
                     Box {
@@ -235,7 +229,7 @@ fun TimelineScreen(
                             onClick = { showMenu = true },
                             modifier = Modifier.testTag("conversation_menu"),
                         ) {
-                            Icon(Icons.Outlined.MoreVert, contentDescription = if (threadInfo != null) "Thread options" else "Options")
+                            Icon(R.drawable.tabler_dots_vertical, contentDescription = if (threadInfo != null) "Thread options" else "Options")
                         }
                         DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
                             if (threadInfo != null) {
@@ -358,7 +352,7 @@ fun TimelineScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Icon(Icons.Outlined.Forum, contentDescription = null, tint = colors.accent, modifier = Modifier.size(16.dp))
+                            Icon(R.drawable.tabler_messages, contentDescription = null, tint = colors.accent, modifier = Modifier.size(16.dp))
                             Text(
                                 if (model.newReplies == 1u) "1 thread with new replies" else "${model.newReplies} threads with new replies",
                                 style = MaterialTheme.typography.bodySmall,
@@ -433,7 +427,7 @@ fun TimelineScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    Icon(Icons.Outlined.ArrowDownward, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Icon(R.drawable.tabler_arrow_down, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Text("Jump to latest", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
                                 }
                             }
@@ -640,7 +634,7 @@ private fun MessageRowView(
                         color = colors.textMuted,
                     )
                     if (message.starred) {
-                        Icon(Icons.Outlined.Bookmark, contentDescription = "Saved", tint = colors.accent, modifier = Modifier.size(14.dp))
+                        Icon(R.drawable.tabler_bookmark_filled, contentDescription = "Saved", tint = colors.accent, modifier = Modifier.size(14.dp))
                     }
                 }
             }

@@ -12,11 +12,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -37,8 +34,10 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.zooslack.app.AppModel
 import com.zooslack.app.ConversationDestination
+import com.zooslack.app.R
 import com.zooslack.app.ZooslackTheme
 import com.zooslack.app.shared.EmptyOrErrorState
+import com.zooslack.app.shared.Icon
 import com.zooslack.app.shared.LoadMoreRow
 import com.zooslack.app.shared.LoadingRow
 import com.zooslack.app.shared.MessageCard
@@ -132,7 +131,7 @@ fun SearchScreen(
                 keyboardActions = KeyboardActions(onSearch = { submit() }),
                 trailingIcon = {
                     IconButton(onClick = { submit() }) {
-                        Icon(Icons.Outlined.Search, contentDescription = "Search")
+                        Icon(R.drawable.tabler_search, contentDescription = "Search")
                     }
                 },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
@@ -178,7 +177,7 @@ fun SearchScreen(
                     }
                 }
                 if (asked != null && hits.isEmpty() && !isLoading) {
-                    EmptyOrErrorState(true, problem, "Nothing found.", Icons.Outlined.Search, { submit() })
+                    EmptyOrErrorState(true, problem, "Nothing found.", R.drawable.tabler_search, { submit() })
                 }
             }
         }

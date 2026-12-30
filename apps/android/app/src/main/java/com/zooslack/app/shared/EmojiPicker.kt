@@ -22,23 +22,10 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Business
-import androidx.compose.material.icons.outlined.DirectionsCar
-import androidx.compose.material.icons.outlined.EmojiNature
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.Flag
-import androidx.compose.material.icons.outlined.Lightbulb
-import androidx.compose.material.icons.outlined.Mood
-import androidx.compose.material.icons.outlined.PanTool
-import androidx.compose.material.icons.outlined.Restaurant
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.SportsSoccer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -53,7 +40,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -61,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zooslack.app.AppModel
+import com.zooslack.app.R
 import com.zooslack.app.ZooslackTheme
 import com.zooslack.app.composer.copyUriToCache
 import com.zooslack.core.Completion
@@ -332,16 +319,16 @@ fun EmojiCategory.title(): String = when (this) {
     EmojiCategory.CUSTOM -> "Custom"
 }
 
-private fun EmojiCategory.icon(): ImageVector = when (this) {
-    EmojiCategory.FREQUENT -> Icons.Outlined.Schedule
-    EmojiCategory.SMILEYS -> Icons.Outlined.Mood
-    EmojiCategory.PEOPLE -> Icons.Outlined.PanTool
-    EmojiCategory.NATURE -> Icons.Outlined.EmojiNature
-    EmojiCategory.FOOD -> Icons.Outlined.Restaurant
-    EmojiCategory.ACTIVITIES -> Icons.Outlined.SportsSoccer
-    EmojiCategory.TRAVEL -> Icons.Outlined.DirectionsCar
-    EmojiCategory.OBJECTS -> Icons.Outlined.Lightbulb
-    EmojiCategory.SYMBOLS -> Icons.Outlined.FavoriteBorder
-    EmojiCategory.FLAGS -> Icons.Outlined.Flag
-    EmojiCategory.CUSTOM -> Icons.Outlined.Business
+private fun EmojiCategory.icon(): Int = when (this) {
+    EmojiCategory.FREQUENT -> R.drawable.tabler_clock
+    EmojiCategory.SMILEYS -> R.drawable.tabler_mood_smile
+    EmojiCategory.PEOPLE -> R.drawable.tabler_hand_stop
+    EmojiCategory.NATURE -> R.drawable.tabler_plant_2
+    EmojiCategory.FOOD -> R.drawable.tabler_tools_kitchen_2
+    EmojiCategory.ACTIVITIES -> R.drawable.tabler_ball_football
+    EmojiCategory.TRAVEL -> R.drawable.tabler_car
+    EmojiCategory.OBJECTS -> R.drawable.tabler_bulb
+    EmojiCategory.SYMBOLS -> R.drawable.tabler_heart
+    EmojiCategory.FLAGS -> R.drawable.tabler_flag
+    EmojiCategory.CUSTOM -> R.drawable.tabler_building
 }

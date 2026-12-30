@@ -3,8 +3,8 @@ package com.zooslack.app.home
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,32 +19,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.Business
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.FilterList
-import androidx.compose.material.icons.outlined.Forum
-import androidx.compose.material.icons.outlined.Group
-import androidx.compose.material.icons.outlined.Inbox
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Send
-import androidx.compose.material.icons.outlined.Tag
-import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -66,7 +45,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
@@ -78,12 +56,14 @@ import com.zooslack.app.AppModel
 import com.zooslack.app.AppTab
 import com.zooslack.app.ConversationDestination
 import com.zooslack.app.Place
+import com.zooslack.app.R
 import com.zooslack.app.SpecialDestination
 import com.zooslack.app.ZooslackTheme
 import com.zooslack.app.parseHexColor
 import com.zooslack.app.shared.BadgePill
 import com.zooslack.app.shared.BotBadge
 import com.zooslack.app.shared.EmojiView
+import com.zooslack.app.shared.Icon
 import com.zooslack.app.shared.ZooslackAsyncImage
 import com.zooslack.app.shared.copyToClipboard
 import com.zooslack.app.shared.perform
@@ -146,14 +126,14 @@ fun HomeScreen(
                 navigationIcon = {
                     Box {
                         IconButton(onClick = { showOrgMenu = true }) {
-                            Icon(Icons.Outlined.Business, contentDescription = "Switch organization")
+                            Icon(R.drawable.tabler_building, contentDescription = "Switch organization")
                         }
                         DropdownMenu(expanded = showOrgMenu, onDismissRequest = { showOrgMenu = false }) {
                             app.accounts.forEach { account ->
                                 DropdownMenuItem(
                                     text = { Text(account.name.ifBlank { account.realmUrl }) },
                                     trailingIcon = if (account.id == accountId) {
-                                        { Icon(Icons.Outlined.Check, contentDescription = null) }
+                                        { Icon(R.drawable.tabler_check, contentDescription = null) }
                                     } else {
                                         null
                                     },
@@ -183,17 +163,17 @@ fun HomeScreen(
                 actions = {
                     IconButton(onClick = { unreadOnly = !unreadOnly }) {
                         Icon(
-                            Icons.Outlined.FilterList,
+                            R.drawable.tabler_filter,
                             contentDescription = "Unread only",
                             tint = if (unreadOnly) colors.accent else colors.textPrimary,
                         )
                     }
                     IconButton(onClick = { showSwitcher = true }) {
-                        Icon(Icons.Outlined.Search, contentDescription = "Quick switcher")
+                        Icon(R.drawable.tabler_search, contentDescription = "Quick switcher")
                     }
                     Box {
                         IconButton(onClick = { showMoreMenu = true }) {
-                            Icon(Icons.Outlined.MoreVert, contentDescription = "More")
+                            Icon(R.drawable.tabler_dots_vertical, contentDescription = "More")
                         }
                         DropdownMenu(expanded = showMoreMenu, onDismissRequest = { showMoreMenu = false }) {
                             DropdownMenuItem(
@@ -242,7 +222,7 @@ fun HomeScreen(
                     trailingIcon = if (query.isNotEmpty()) {
                         {
                             IconButton(onClick = { query = "" }) {
-                                Icon(Icons.Outlined.Close, contentDescription = "Clear filter")
+                                Icon(R.drawable.tabler_x, contentDescription = "Clear filter")
                             }
                         }
                     } else {
@@ -383,19 +363,19 @@ private fun SidebarItemView(
     val context = LocalContext.current
 
     when (row) {
-        is SidebarRow.Unreads -> ShortcutRow(Icons.Outlined.Inbox, "Unreads", row.unread, false) {
+        is SidebarRow.Unreads -> ShortcutRow(R.drawable.tabler_inbox, "Unreads", row.unread, false) {
             onOpenPlace(Place.Special(SpecialDestination.UNREADS))
         }
-        is SidebarRow.Feed -> ShortcutRow(Icons.Outlined.Forum, "All Messages & Recent", 0u, false) {
+        is SidebarRow.Feed -> ShortcutRow(R.drawable.tabler_messages, "All Messages & Recent", 0u, false) {
             onOpenPlace(Place.Special(SpecialDestination.FEED))
         }
-        is SidebarRow.Threads -> ShortcutRow(Icons.Outlined.ChatBubbleOutline, "Threads", row.unread, false) {
+        is SidebarRow.Threads -> ShortcutRow(R.drawable.tabler_message_circle, "Threads", row.unread, false) {
             onOpenPlace(Place.Special(SpecialDestination.THREADS))
         }
-        is SidebarRow.Activity -> ShortcutRow(Icons.Outlined.Notifications, "Activity", row.unread, true) {
+        is SidebarRow.Activity -> ShortcutRow(R.drawable.tabler_bell, "Activity", row.unread, true) {
             app.selectedTab = AppTab.ACTIVITY
         }
-        is SidebarRow.Later -> ShortcutRow(Icons.Outlined.BookmarkBorder, "Later", 0u, false) {
+        is SidebarRow.Later -> ShortcutRow(R.drawable.tabler_bookmark, "Later", 0u, false) {
             app.selectedTab = AppTab.LATER
         }
         is SidebarRow.Outgoing -> {
@@ -407,10 +387,10 @@ private fun SidebarItemView(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Icon(Icons.Outlined.Send, contentDescription = null, tint = colors.textMuted, modifier = Modifier.size(20.dp))
+                Icon(R.drawable.tabler_send_2, contentDescription = null, tint = colors.textMuted, modifier = Modifier.size(20.dp))
                 Text("Drafts & Sent", modifier = Modifier.weight(1f), color = colors.textPrimary)
                 if (row.hasFailed) {
-                    Icon(Icons.Outlined.Warning, contentDescription = "Failed messages", tint = colors.badge)
+                    Icon(R.drawable.tabler_alert_triangle, contentDescription = "Failed messages", tint = colors.badge)
                 } else if (row.drafts > 0u) {
                     BadgePill(row.drafts, highlight = false)
                 }
@@ -437,7 +417,7 @@ private fun SidebarItemView(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Icon(
-                    imageVector = if (row.isCollapsed) Icons.Outlined.ChevronRight else Icons.Outlined.ExpandMore,
+                    icon = if (row.isCollapsed) R.drawable.tabler_chevron_right else R.drawable.tabler_chevron_down,
                     contentDescription = if (row.isCollapsed) "Expand" else "Collapse",
                     tint = colors.textMuted,
                     modifier = Modifier.size(16.dp),
@@ -460,7 +440,7 @@ private fun SidebarItemView(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Icon(
-                    if (row.isExpanded) Icons.Outlined.ExpandMore else Icons.Outlined.ChevronRight,
+                    if (row.isExpanded) R.drawable.tabler_chevron_down else R.drawable.tabler_chevron_right,
                     contentDescription = null,
                     tint = colors.textMuted,
                     modifier = Modifier.size(16.dp),
@@ -578,7 +558,7 @@ private fun SidebarItemView(
 }
 
 @Composable
-private fun ShortcutRow(icon: ImageVector, label: String, count: UInt, highlight: Boolean, onClick: () -> Unit) {
+private fun ShortcutRow(icon: Int, label: String, count: UInt, highlight: Boolean, onClick: () -> Unit) {
     val colors = ZooslackTheme.colors
     Row(
         modifier = Modifier
@@ -606,7 +586,7 @@ fun ChannelSidebarRowView(channel: ChannelRow, modifier: Modifier = Modifier) {
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Icon(
-            imageVector = if (channel.isPrivate) Icons.Outlined.Lock else Icons.Outlined.Tag,
+            icon = if (channel.isPrivate) R.drawable.tabler_lock else R.drawable.tabler_hash,
             contentDescription = if (channel.isPrivate) "Private channel" else "Channel",
             tint = tint,
             modifier = Modifier.size(18.dp),
@@ -655,7 +635,7 @@ fun DmSidebarRowView(app: AppModel, accountId: Long, dm: DmRow, modifier: Modifi
                         .background(colors.secondaryBackground),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Outlined.Group, contentDescription = null, tint = colors.textMuted, modifier = Modifier.size(16.dp))
+                    Icon(R.drawable.tabler_users, contentDescription = null, tint = colors.textMuted, modifier = Modifier.size(16.dp))
                 }
             }
             dm.availability?.let { avail ->
@@ -707,7 +687,7 @@ fun DmsScreen(
                 title = { Text("DMs") },
                 actions = {
                     IconButton(onClick = onOpenNewMessage) {
-                        Icon(Icons.Outlined.Edit, contentDescription = "New message")
+                        Icon(R.drawable.tabler_edit, contentDescription = "New message")
                     }
                 },
             )

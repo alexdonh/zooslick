@@ -19,15 +19,10 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ChevronRight
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Tag
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -54,11 +49,13 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.zooslack.app.AppModel
 import com.zooslack.app.ConversationDestination
+import com.zooslack.app.R
 import com.zooslack.app.ZooslackTheme
 import com.zooslack.app.parseHexColor
 import com.zooslack.app.people.PeoplePicker
 import com.zooslack.app.people.PersonLine
 import com.zooslack.app.shared.EmptyOrErrorState
+import com.zooslack.app.shared.Icon
 import com.zooslack.app.shared.LinkedContent
 import com.zooslack.app.shared.LoadingRow
 import com.zooslack.app.shared.OnServerChange
@@ -142,7 +139,7 @@ fun ChannelDetailsScreen(
     ) { padding ->
         val shown = channel
         if (shown == null) {
-            EmptyOrErrorState(null, problem, "", Icons.Outlined.Tag, { load() }, Modifier.padding(padding))
+            EmptyOrErrorState(null, problem, "", R.drawable.tabler_hash, { load() }, Modifier.padding(padding))
         } else {
             LazyColumn(modifier = Modifier.fillMaxSize().padding(padding).testTag("channel_details_list")) {
                 item(key = "search") {
@@ -153,7 +150,7 @@ fun ChannelDetailsScreen(
                             find()
                         },
                         placeholder = { Text("Find members") },
-                        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                        leadingIcon = { Icon(R.drawable.tabler_search, contentDescription = null) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
                         modifier = Modifier
@@ -180,7 +177,7 @@ fun ChannelDetailsScreen(
                                 perform(scope, app) { app.core.starChannel(accountId, channelId, !shown.isStarred) }
                             })
                             ActionRow("Color", onClick = { choosesColor = true }) {
-                                Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = ZooslackTheme.colors.textMuted)
+                                Icon(R.drawable.tabler_chevron_right, contentDescription = null, tint = ZooslackTheme.colors.textMuted)
                             }
                             ActionRow(
                                 "Leave",
@@ -407,7 +404,7 @@ private fun MemberRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             PersonLine(app, accountId, person, Modifier.weight(1f))
-            Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = ZooslackTheme.colors.textMuted)
+            Icon(R.drawable.tabler_chevron_right, contentDescription = null, tint = ZooslackTheme.colors.textMuted)
         }
         DropdownMenu(expanded = showsMenu, onDismissRequest = { showsMenu = false }) {
             DropdownMenuItem(

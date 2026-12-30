@@ -15,12 +15,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Tag
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -45,8 +40,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.zooslack.app.AppModel
 import com.zooslack.app.ConversationDestination
+import com.zooslack.app.R
 import com.zooslack.app.ZooslackTheme
 import com.zooslack.app.shared.EmptyOrErrorState
+import com.zooslack.app.shared.Icon
 import com.zooslack.app.shared.OnServerChange
 import com.zooslack.app.shared.describeError
 import com.zooslack.app.shared.perform
@@ -104,7 +101,7 @@ fun ChannelsScreen(
                     load()
                 },
                 placeholder = { Text("Find a channel") },
-                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                leadingIcon = { Icon(R.drawable.tabler_search, contentDescription = null) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
                 modifier = Modifier
@@ -149,7 +146,7 @@ fun ChannelsScreen(
                         }
                     }
                 } else {
-                    EmptyOrErrorState(rows?.isEmpty(), problem, "Nothing found.", Icons.Outlined.Tag, { load() })
+                    EmptyOrErrorState(rows?.isEmpty(), problem, "Nothing found.", R.drawable.tabler_hash, { load() })
                 }
             }
         }
@@ -183,7 +180,7 @@ private fun ChannelLine(channel: ChannelItem, modifier: Modifier) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            if (channel.isPrivate) Icons.Outlined.Lock else Icons.Outlined.Tag,
+            if (channel.isPrivate) R.drawable.tabler_lock else R.drawable.tabler_hash,
             contentDescription = if (channel.isPrivate) "Private channel" else "Channel",
             tint = colors.textMuted,
             modifier = Modifier.size(20.dp),
