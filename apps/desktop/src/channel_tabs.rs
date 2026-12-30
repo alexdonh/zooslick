@@ -6,7 +6,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use zoolip_core::vm::{ThreadScope, TimelineTarget};
+use zooslack_core::vm::{ThreadScope, TimelineTarget};
 
 use crate::{
     accounts::Accounts,

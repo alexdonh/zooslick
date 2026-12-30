@@ -17,7 +17,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use zoolip_core::{
+use zooslack_core::{
     content::{Block, Inline, local_clock, local_time, plain_text},
     vm::{CompletionKind, MessageRow, OutboxRow, OutboxState, ReactionRow, Row},
 };

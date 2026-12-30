@@ -61,7 +61,7 @@ fn rows(session: &Session) -> i64 {
 }
 
 /// The event for a message we sent on this queue.
-pub fn echo(message: &zoolip_api::Message, local_id: i64) -> EventData {
+pub fn echo(message: &zooslack_api::Message, local_id: i64) -> EventData {
     EventData::Message {
         message: message.clone(),
         flags: vec!["read".into()],
@@ -69,7 +69,7 @@ pub fn echo(message: &zoolip_api::Message, local_id: i64) -> EventData {
     }
 }
 
-fn message() -> zoolip_api::Message {
+fn message() -> zooslack_api::Message {
     serde_json::from_value(serde_json::json!({
         "id": 7, "type": "stream", "sender_id": 8, "sender_full_name": "", "avatar_url": null,
         "content": "", "timestamp": 0, "subject": "a", "stream_id": 3, "reactions": [],
@@ -257,7 +257,7 @@ fn renamed() -> EventData {
         "message_id": 5, "message_ids": [5], "flags": [], "edit_timestamp": 5, "stream_id": 3,
         "orig_subject": "A", "subject": "✔ A", "propagate_mode": "change_all",
     });
-    zoolip_api::Event::from_json(event).unwrap().data
+    zooslack_api::Event::from_json(event).unwrap().data
 }
 
 #[test]
@@ -303,8 +303,8 @@ fn live_sent_messages_show_once() {
     let core = core_with(Default::default());
     let login = core.login_password(
         "zulip.localhost:8443".into(),
-        "alice@zoolip.test".into(),
-        "zoolip-dev-password".into(),
+        "alice@zooslack.test".into(),
+        "zooslack-dev-password".into(),
     );
     let id = block_on(login).unwrap().id;
     let client = core.session.client(id).unwrap().unwrap();

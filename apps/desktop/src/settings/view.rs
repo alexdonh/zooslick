@@ -185,7 +185,7 @@ impl SettingsView {
                     .when(can_choose_tray(), |part| {
                         part.child(switch(
                             "tray",
-                            "Show Zoolip in the menu bar",
+                            "Show Zooslack in the menu bar",
                             settings.tray,
                             |s, is_on| s.tray = is_on,
                         ))

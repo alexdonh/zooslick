@@ -23,7 +23,7 @@ use tokio::{
     sync::{Notify, watch},
     time::{Instant, sleep},
 };
-use zoolip_api::{Client, Error, EventData, TopicsPolicy};
+use zooslack_api::{Client, Error, EventData, TopicsPolicy};
 
 pub(crate) use self::complete::quality;
 use self::{complete::Context, typing::Typed};

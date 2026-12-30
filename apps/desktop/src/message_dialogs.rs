@@ -16,7 +16,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use zoolip_core::{
+use zooslack_core::{
     Result,
     vm::{MoveOptions, MoveScope, ReportOption, TimelineStart, TimelineTarget, local_timestamp},
 };

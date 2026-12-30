@@ -15,7 +15,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use zoolip_core::{
+use zooslack_core::{
     content::{Image, local_day},
     vm::{FileFilter, MyFile, MyFiles, SharedFile, TimelineStart, TimelineTarget, format_bytes},
 };

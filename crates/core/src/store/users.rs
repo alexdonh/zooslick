@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use zoolip_api::{EventData, MutedUser, ProfileField, User, UserChanges, UserStatus};
+use zooslack_api::{EventData, MutedUser, ProfileField, User, UserChanges, UserStatus};
 
 use super::{Applied, patch};
 

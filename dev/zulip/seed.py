@@ -20,14 +20,14 @@ from zerver.lib.addressee import Addressee
 from zerver.models import Message, Realm, Stream, UserProfile
 from zerver.models.clients import get_client
 
-PASSWORD = "zoolip-dev-password"  # test server only, reachable from this machine only
+PASSWORD = "zooslack-dev-password"  # test server only, reachable from this machine only
 DONE = "Seed complete"
 DAY = 86400
 
 urllib3.disable_warnings()  # loopback inside the container
 rng = random.Random(1)
 
-realm = Realm.objects.filter(string_id="").first() or do_create_realm(string_id="", name="Zoolip Dev")
+realm = Realm.objects.filter(string_id="").first() or do_create_realm(string_id="", name="Zooslack Dev")
 users = {}
 for name, role in [
     ("alice", UserProfile.ROLE_REALM_OWNER),
@@ -36,7 +36,7 @@ for name, role in [
     ("dave", UserProfile.ROLE_GUEST),
     ("erin", UserProfile.ROLE_MEMBER),
 ]:
-    email = f"{name}@zoolip.test"
+    email = f"{name}@zooslack.test"
     users[name] = UserProfile.objects.filter(realm=realm, delivery_email=email).first() or do_create_user(
         email, PASSWORD, realm, name.title(), role=role, acting_user=None
     )
@@ -147,7 +147,7 @@ def seed_messages():
     targets += [("dm", (alice, bob))] * 60 + [("dm", (alice, bob, carol))] * 40
     rng.shuffle(targets)
 
-    client = get_client("ZoolipSeed")
+    client = get_client("ZooslackSeed")
     streams = {s.name: s for s in Stream.objects.filter(realm=realm, name__in=channels)}
     start, step = time.time() - 30 * DAY, 30 * DAY / (len(targets) + 1)
     batch = []
@@ -180,7 +180,7 @@ def seed_messages():
     api(alice, "POST", "messages", type="direct", to=[alice.id], content=DONE)
 
 
-seeded = Message.objects.filter(realm=realm, sending_client__name="ZoolipSeed")
+seeded = Message.objects.filter(realm=realm, sending_client__name="ZooslackSeed")
 done = Message.objects.filter(realm=realm, sender=alice, content=DONE).exists()
 if seeded.exists() and not done:
     raise SystemExit("An earlier run stopped half way. Reset with: docker compose down -v")

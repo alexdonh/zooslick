@@ -68,7 +68,7 @@ fn follows_the_settings_of_zulip() {
         let key = (GENERAL, TopicKey::new("Lunch"));
         store.channels.topic_policies.insert(key, policy);
     }
-    fn channel(store: &mut Store) -> &mut zoolip_api::SubscriptionSettings {
+    fn channel(store: &mut Store) -> &mut zooslack_api::SubscriptionSettings {
         &mut store
             .channels
             .subscribed

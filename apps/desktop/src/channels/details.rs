@@ -14,7 +14,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use zoolip_core::{
+use zooslack_core::{
     Core, Error, Result,
     content::local_day,
     vm::{ChannelDetails, ChannelLevel, PersonRow},

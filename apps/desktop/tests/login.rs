@@ -4,8 +4,8 @@ use std::prelude::v1::test; // not the one of gpui_kit
 
 use common::{PASSWORD, SERVER, act, has, is_live, open, open_workspace, start, wait};
 use gpui_kit::{test::TestWindowExt, *};
-use zoolip_core::{ConnectionState, api::Client};
-use zoolip_desktop::{accounts::Accounts, login::Login};
+use zooslack_core::{ConnectionState, api::Client};
+use zooslack_desktop::{accounts::Accounts, login::Login};
 
 fn type_into(cx: &mut TestAppContext, window: AnyWindowHandle, id: &'static str, text: &str) {
     act(cx, window, |window, cx| {
@@ -41,7 +41,7 @@ fn live_two_accounts_with_passwords(cx: &mut TestAppContext) {
     }
     start(cx);
     let (window, _) = open_workspace(cx);
-    for email in ["alice@zoolip.test", "bob@zoolip.test"] {
+    for email in ["alice@zooslack.test", "bob@zooslack.test"] {
         type_into(cx, window, "address", SERVER);
         act(cx, window, |window, cx| window.press("enter", cx));
         wait(cx, window, "password field", has("password"));
@@ -112,7 +112,7 @@ fn live_link_from_the_browser_is_pasted(cx: &mut TestAppContext) {
     let key = runtime
         .block_on(async {
             let client = Client::new(SERVER.parse().unwrap(), None).unwrap();
-            client.fetch_api_key("alice@zoolip.test", PASSWORD).await
+            client.fetch_api_key("alice@zooslack.test", PASSWORD).await
         })
         .unwrap();
     let encrypted: String = (key.api_key.bytes().enumerate())
@@ -124,7 +124,7 @@ fn live_link_from_the_browser_is_pasted(cx: &mut TestAppContext) {
         })
         .collect();
     let link = format!(
-        "zulip://login?otp_encrypted_api_key={encrypted}&email=alice%40zoolip.test&user_id={}&realm={SERVER}",
+        "zulip://login?otp_encrypted_api_key={encrypted}&email=alice%40zooslack.test&user_id={}&realm={SERVER}",
         key.user_id
     );
     type_into(cx, window, "link", "zulip://login?wrong");
@@ -139,5 +139,5 @@ fn live_link_from_the_browser_is_pasted(cx: &mut TestAppContext) {
     wait(cx, window, "account", |_, cx| {
         Accounts::global(cx).read(cx).active().is_some()
     });
-    assert_eq!(active(cx), "alice@zoolip.test");
+    assert_eq!(active(cx), "alice@zooslack.test");
 }

@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
-use zoolip_api::Event;
+use zooslack_api::Event;
 
 use super::{super::tests::snapshot, *};
 
@@ -42,7 +42,7 @@ fn msg(id: u64, to: To, flags: &[&'static str]) -> Msg {
 }
 
 /// `unread_msgs` as the server would send it for these messages.
-fn listed(messages: &[Msg]) -> zoolip_api::Unreads {
+fn listed(messages: &[Msg]) -> zooslack_api::Unreads {
     let unread = messages.iter().filter(|m| !m.flags.contains(&"read"));
     let (mut topics, mut dms) = (BTreeMap::new(), BTreeMap::new());
     let mut mentions = vec![];

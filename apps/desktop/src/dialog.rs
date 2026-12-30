@@ -7,7 +7,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use zoolip_core::vm::{TimelineStart, TimelineTarget};
+use zooslack_core::vm::{TimelineStart, TimelineTarget};
 
 use crate::core;
 

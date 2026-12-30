@@ -4,7 +4,7 @@ use std::{
 };
 
 use serde_json::Value;
-use zoolip_api::{
+use zooslack_api::{
     Channel, ChannelFolder, EventData, Subscription, SubscriptionSettings, UserTopic,
     VisibilityPolicy,
 };

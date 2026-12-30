@@ -3,7 +3,7 @@
 //! Rules: `zerver/lib/streams.py`, `zerver/actions/message_edit.py` and
 //! `zerver/actions/message_send.py` in zulip/zulip.
 
-use zoolip_api::{Channel, GroupSetting, RealmEmoji, Role, TopicsPolicy, UserGroup};
+use zooslack_api::{Channel, GroupSetting, RealmEmoji, Role, TopicsPolicy, UserGroup};
 
 use super::Store;
 

@@ -167,7 +167,7 @@ mod tests {
         let Some(alice) = live::user("alice").await else {
             return;
         };
-        let payload = b"zoolip attachment test payload".to_vec();
+        let payload = b"zooslack attachment test payload".to_vec();
         let upload = alice
             .upload("p618-check.txt", payload.clone(), |_| {})
             .await

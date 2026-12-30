@@ -8,13 +8,13 @@ use gpui_kit::{
     test::{TestEventExt, TestWindowExt},
     *,
 };
-use zoolip_core::{
+use zooslack_core::{
     Core,
     content::plain_text,
     vm::{self, MessageRow, Row, TimelineStart, TimelineTarget},
 };
-use zoolip_desktop::settings::Settings;
-use zoolip_desktop::{
+use zooslack_desktop::settings::Settings;
+use zooslack_desktop::{
     accounts::Accounts,
     composer::{Composer, HTML_METADATA_PREFIX},
 };
@@ -53,10 +53,10 @@ fn open_composer(
 }
 
 /// Bob and Alice, connected.
-fn sign_in(core: &Arc<Core>) -> [zoolip_core::Account; 2] {
+fn sign_in(core: &Arc<Core>) -> [zooslack_core::Account; 2] {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     ["alice", "bob"].map(|name| {
-        let name = format!("{name}@zoolip.test");
+        let name = format!("{name}@zooslack.test");
         let login = core.login_password(common::SERVER.into(), name, common::PASSWORD.into());
         let account = runtime.block_on(login).unwrap();
         core.connect(account.id).unwrap();
@@ -135,7 +135,7 @@ fn live_writing(cx: &mut TestAppContext) {
     press(cx, window, "shift-enter");
     let mark = format!("{:?}", std::time::SystemTime::now());
     input(cx, window, &mark);
-    let file = std::env::temp_dir().join(format!("zoolip-{}.txt", std::process::id()));
+    let file = std::env::temp_dir().join(format!("zooslack-{}.txt", std::process::id()));
     std::fs::write(&file, "hello").unwrap();
     let paths = ExternalPaths(vec![file.clone()].into());
     let position = act(cx, window, |window, _| {
@@ -337,7 +337,7 @@ fn live_composer_extras(cx: &mut TestAppContext) {
     let carol = runtime
         .block_on(core.login_password(
             common::SERVER.into(),
-            "carol@zoolip.test".into(),
+            "carol@zooslack.test".into(),
             common::PASSWORD.into(),
         ))
         .unwrap();

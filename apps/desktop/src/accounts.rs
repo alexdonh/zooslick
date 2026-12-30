@@ -1,7 +1,7 @@
 //! The accounts on this device, and which one the window shows.
 
 use gpui_kit::*;
-use zoolip_core::{
+use zooslack_core::{
     Account,
     vm::{self, AccountRow},
 };
@@ -37,7 +37,7 @@ impl Accounts {
     }
 
     /// Tells the person what did not work.
-    pub fn notify(error: &zoolip_core::Error, cx: &mut App) {
+    pub fn notify(error: &zooslack_core::Error, cx: &mut App) {
         let text = error.message().into();
         Self::global(cx).update(cx, |accounts, cx| {
             accounts.notice = Some(text);

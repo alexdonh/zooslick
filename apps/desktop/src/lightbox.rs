@@ -9,7 +9,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use zoolip_core::content::Image;
+use zooslack_core::content::Image;
 
 use crate::{image_loader::Picture, key};
 

@@ -14,7 +14,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use zoolip_core::{
+use zooslack_core::{
     Error,
     vm::{MAX_SNIPPET_TITLE, SnippetRow},
 };

@@ -4,13 +4,13 @@ use std::collections::{HashMap, HashSet};
 
 use jiff::Timestamp;
 use url::Url;
-use zoolip_api::{
+use zooslack_api::{
     Emoji, ExternalAccount, Invitation, InviteRequest, MultiuseInviteRequest, ProfileField,
     ProfileFieldType, ReactionType, Role, User,
 };
 
 pub use crate::store::Availability;
-pub use zoolip_api::Role as InviteRole;
+pub use zooslack_api::Role as InviteRole;
 
 use super::{TimelineTarget, fold, message::emoji_code, person, timeline::emoji_look};
 use crate::{
@@ -288,7 +288,7 @@ fn profile(store: &Store, realm: &Url, user: &User, now: Timestamp) -> Profile {
     }
 }
 
-fn group_row(store: &Store, group: &zoolip_api::UserGroup) -> GroupRow {
+fn group_row(store: &Store, group: &zooslack_api::UserGroup) -> GroupRow {
     let members: Vec<u64> = store.groups.members(group.id).into_iter().collect();
     let is_direct_member = group.members.contains(&store.user_id);
     let is_member = members.contains(&store.user_id);

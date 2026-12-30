@@ -4,8 +4,8 @@ use std::prelude::v1::test; // not the one of gpui_kit
 
 use common::{act, has, is_live, open_workspace, start, wait};
 use gpui_kit::{test::*, *};
-use zoolip_core::vm::TimelineTarget;
-use zoolip_desktop::accounts::Accounts;
+use zooslack_core::vm::TimelineTarget;
+use zooslack_desktop::accounts::Accounts;
 
 #[gpui_kit::test]
 fn live_channel_thread_files_tabs_and_my_files_delete(cx: &mut TestAppContext) {
@@ -17,7 +17,7 @@ fn live_channel_thread_files_tabs_and_my_files_delete(cx: &mut TestAppContext) {
     let bob = runtime
         .block_on(core.login_password(
             common::SERVER.into(),
-            "bob@zoolip.test".into(),
+            "bob@zooslack.test".into(),
             common::PASSWORD.into(),
         ))
         .unwrap();
@@ -51,7 +51,7 @@ fn live_channel_thread_files_tabs_and_my_files_delete(cx: &mut TestAppContext) {
                 && state
                     .attachments
                     .iter()
-                    .all(|a| matches!(a.state, zoolip_core::vm::AttachmentState::Done { .. }));
+                    .all(|a| matches!(a.state, zooslack_core::vm::AttachmentState::Done { .. }));
         }
         ready
     });

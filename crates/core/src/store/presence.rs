@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use zoolip_api::{Presence, PresenceUpdate};
+use zooslack_api::{Presence, PresenceUpdate};
 
 /// Whether someone is there. In seconds since 1970, by the clock of the server.
 #[derive(Debug, Default, PartialEq)]

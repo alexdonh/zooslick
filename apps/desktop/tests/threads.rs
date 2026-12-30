@@ -7,11 +7,11 @@ use gpui_kit::{
     test::{TestEventExt, TestWindowExt},
     *,
 };
-use zoolip_core::{
+use zooslack_core::{
     Core,
     vm::{self, MessageRow, Row, Timeline, TimelineStart, TimelineTarget},
 };
-use zoolip_desktop::accounts::Accounts;
+use zooslack_desktop::accounts::Accounts;
 
 const GENERAL: u64 = 3;
 /// `inherit-policy`. Opening `general` takes a third of the requests that Alice has per minute.
@@ -45,7 +45,7 @@ impl Reader {
 }
 
 fn is_text(row: &MessageRow, text: &str) -> bool {
-    zoolip_core::content::plain_text(&row.content).starts_with(text)
+    zooslack_core::content::plain_text(&row.content).starts_with(text)
 }
 
 /// Alice starts a thread with the mouse and the keyboard, and Bob watches.
@@ -57,7 +57,7 @@ fn live_reply_in_thread(cx: &mut TestAppContext) {
     let core: Arc<Core> = start(cx);
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let sign_in = |name: &str| {
-        let name = format!("{name}@zoolip.test");
+        let name = format!("{name}@zooslack.test");
         let login = core.login_password(common::SERVER.into(), name, common::PASSWORD.into());
         runtime.block_on(login).unwrap()
     };
@@ -156,7 +156,7 @@ fn live_threads_view(cx: &mut TestAppContext) {
     let core: Arc<Core> = start(cx);
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let sign_in = |name: &str| {
-        let name = format!("{name}@zoolip.test");
+        let name = format!("{name}@zooslack.test");
         let login = core.login_password(common::SERVER.into(), name, common::PASSWORD.into());
         runtime.block_on(login).unwrap()
     };

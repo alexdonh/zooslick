@@ -13,7 +13,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use zoolip_core::vm::{
+use zooslack_core::vm::{
     TimelineStart, TimelineTarget, UnreadChannel, UnreadDm, UnreadOverview, UnreadTopic,
 };
 
@@ -46,7 +46,7 @@ pub struct UnreadsView {
 impl EventEmitter<UnreadsEvent> for UnreadsView {}
 
 impl UnreadsView {
-    pub fn open(account: i64, cx: &mut App) -> zoolip_core::Result<Entity<Self>> {
+    pub fn open(account: i64, cx: &mut App) -> zooslack_core::Result<Entity<Self>> {
         let initial = core(cx).unreads(account)?;
         Ok(cx.new(|cx| Self {
             account,

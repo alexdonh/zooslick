@@ -2,7 +2,7 @@ use std::{sync::Mutex, time::Duration};
 
 use futures_executor::block_on;
 use serde_json::{Value, json};
-use zoolip_api::{Error, GroupSetting, VisibilityPolicy};
+use zooslack_api::{Error, GroupSetting, VisibilityPolicy};
 
 use super::*;
 use crate::{
@@ -225,7 +225,7 @@ fn trouble_on_the_way_decides_nothing() {
 fn store_with(change: impl FnOnce(&mut Store)) -> Store {
     let mut store = Store::new(snapshot());
     let me = store.users.by_id.get_mut(&ME).unwrap();
-    me.role = zoolip_api::Role::Member;
+    me.role = zooslack_api::Role::Member;
     change(&mut store);
     store
 }

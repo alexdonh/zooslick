@@ -23,7 +23,7 @@ use tokio::{
     time::{Instant, sleep},
 };
 use url::Url;
-use zoolip_api::{
+use zooslack_api::{
     Anchor, Client, Error, EventData, FlagOp, Message, MessagePage, Narrow, Range, Reaction,
     ReactionType, Submessage, TopicsPolicy, VisibilityPolicy, can_hide_previews,
 };

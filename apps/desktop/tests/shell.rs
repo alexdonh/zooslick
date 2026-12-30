@@ -4,7 +4,7 @@ use std::prelude::v1::test; // not the one of gpui_kit
 
 use common::{open_workspace, start};
 use gpui_kit::{component::Theme, *};
-use zoolip_desktop::theme;
+use zooslack_desktop::theme;
 
 #[gpui_kit::test]
 fn a_window_remembers_its_size(cx: &mut TestAppContext) {

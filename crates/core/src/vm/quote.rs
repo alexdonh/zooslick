@@ -1,7 +1,7 @@
 //! Messages that repeat another one: quotes and forwarded messages.
 
 use url::Url;
-use zoolip_api::Message;
+use zooslack_api::Message;
 
 use super::{TimelineTarget, name_of};
 use crate::{

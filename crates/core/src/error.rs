@@ -1,7 +1,7 @@
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error(transparent)]
-    Api(#[from] zoolip_api::Error),
+    Api(#[from] zooslack_api::Error),
     #[error("database: {0}")]
     Database(#[from] rusqlite::Error),
     #[error("database upgrade: {0}")]
@@ -85,7 +85,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 impl Error {
     /// For people. [`std::fmt::Display`] is for logs.
     pub fn message(&self) -> String {
-        use zoolip_api::Error as Api;
+        use zooslack_api::Error as Api;
         let text = match self {
             Self::Api(Api::Network(_)) => {
                 "Cannot reach the server. Check the address and your connection."
@@ -102,7 +102,7 @@ impl Error {
             Self::Api(Api::Unauthorized { msg, .. } | Api::Api { msg, .. }) => msg,
             Self::Api(Api::RateLimited { .. }) => "Too many tries. Wait a moment, then try again.",
             Self::Api(Api::UnsupportedServer { .. }) => {
-                "This server is too old. Zoolip needs Zulip 12.0 or newer."
+                "This server is too old. Zooslack needs Zulip 12.0 or newer."
             }
             Self::Api(Api::InsecureRealm(_)) => {
                 "This server does not use https, so signing in is not safe."
@@ -116,7 +116,7 @@ impl Error {
             Self::Api(Api::InvalidUrl(_)) | Self::InvalidAddress => {
                 "This is not a server address. It looks like chat.example.com."
             }
-            Self::Database(_) | Self::Migration(_) => "Zoolip cannot save its data.",
+            Self::Database(_) | Self::Migration(_) => "Zooslack cannot save its data.",
             Self::Secret(_) => "The system's key storage refused to save the sign-in.",
             Self::Search(text) => text,
             Self::NoAccount => "This account was removed.",
@@ -131,7 +131,7 @@ impl Error {
             Self::BuiltInEmoji => {
                 "Zulip has an emoji with this name. Only administrators can replace it."
             }
-            Self::UnsafeLink => "Zoolip does not open links of this kind.",
+            Self::UnsafeLink => "Zooslack does not open links of this kind.",
             Self::NoPendingLogin => "This sign-in link was used already. Start again.",
             Self::WrongRealm => "This sign-in link belongs to another organization.",
             Self::NameTaken => "There is already a thread with this name.",

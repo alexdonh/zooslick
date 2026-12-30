@@ -89,7 +89,7 @@ mod tests {
         assert_eq!(s.zulip_feature_level, 517);
         assert!(s.authentication_methods["password"]);
         assert_eq!(s.external_authentication_methods[0].name, "saml:idp");
-        assert_eq!(s.realm_name.as_deref(), Some("Zoolip Dev"));
+        assert_eq!(s.realm_name.as_deref(), Some("Zooslack Dev"));
     }
 
     #[test]
@@ -120,11 +120,11 @@ mod tests {
         assert_eq!(settings.realm_url.as_ref(), Some(client.realm()));
 
         let key = client
-            .fetch_api_key("bob@zoolip.test", live::PASSWORD)
+            .fetch_api_key("bob@zooslack.test", live::PASSWORD)
             .await
             .unwrap();
-        assert_eq!(key.email, "bob@zoolip.test");
-        let wrong = client.fetch_api_key("bob@zoolip.test", "wrong").await;
+        assert_eq!(key.email, "bob@zooslack.test");
+        let wrong = client.fetch_api_key("bob@zooslack.test", "wrong").await;
         assert!(
             matches!(wrong, Err(Error::Unauthorized { code, .. }) if code == "AUTHENTICATION_FAILED")
         );

@@ -10,7 +10,7 @@ use gpui_kit::{
     test::{TestQueryExt, TestWindowExt},
     *,
 };
-use zoolip_core::vm::TimelineTarget;
+use zooslack_core::vm::TimelineTarget;
 
 fn press(cx: &mut TestAppContext, window: AnyWindowHandle, key: &str) {
     act(cx, window, |window, cx| window.press(key, cx));
@@ -54,7 +54,7 @@ fn live_keyboard_and_a11y_login_read_react_reply(cx: &mut TestAppContext) {
     );
 
     act(cx, window, |window, cx| {
-        window.input("erin@zoolip.test", cx);
+        window.input("erin@zooslack.test", cx);
     });
     press(cx, window, "tab");
     act(cx, window, |window, cx| window.input(common::PASSWORD, cx));

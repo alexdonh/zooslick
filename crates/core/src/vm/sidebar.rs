@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use url::Url;
-use zoolip_api::{Channel, DemoteInactiveStreams};
+use zooslack_api::{Channel, DemoteInactiveStreams};
 
 use super::{
     Availability, ListDiff, StatusEmoji, TimelineTarget, diff::Listener, fold,
@@ -465,7 +465,7 @@ pub(crate) fn dm_name(store: &Store, user_ids: &[u64]) -> String {
 #[cfg(test)]
 mod tests {
     use serde_json::{Value, json};
-    use zoolip_api::{Event, Snapshot};
+    use zooslack_api::{Event, Snapshot};
 
     use super::*;
     use crate::{
@@ -476,7 +476,7 @@ mod tests {
     const BOB: u64 = 9;
     const CAROL: u64 = 10;
 
-    fn event(mut json: Value) -> zoolip_api::EventData {
+    fn event(mut json: Value) -> zooslack_api::EventData {
         json["id"] = 0.into();
         Event::from_json(json).unwrap().data
     }
@@ -921,7 +921,7 @@ mod tests {
         use std::time::{Duration, Instant};
 
         use futures_executor::block_on;
-        use zoolip_api::{Destination, FlagOp, NewMessage};
+        use zooslack_api::{Destination, FlagOp, NewMessage};
 
         use crate::{ConnectionState, tests::core_with, vm::AccountRow};
 
@@ -934,8 +934,8 @@ mod tests {
         let login = |name: &str| {
             let login = core.login_password(
                 "zulip.localhost:8443".into(),
-                format!("{name}@zoolip.test"),
-                "zoolip-dev-password".into(),
+                format!("{name}@zooslack.test"),
+                "zooslack-dev-password".into(),
             );
             block_on(login).unwrap()
         };

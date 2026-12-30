@@ -21,7 +21,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use zoolip_core::{
+use zooslack_core::{
     GifProvider, Result,
     content::Block,
     gif_markdown,

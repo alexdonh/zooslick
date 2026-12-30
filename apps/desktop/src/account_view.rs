@@ -11,7 +11,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use zoolip_core::{
+use zooslack_core::{
     Error, Result,
     vm::{SidebarKey, ThreadScope, TimelineStart, TimelineTarget, Title},
 };

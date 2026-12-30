@@ -13,7 +13,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use zoolip_core::vm::{GroupRow, PersonRow};
+use zooslack_core::vm::{GroupRow, PersonRow};
 
 use super::{InviteDialog, Profile, person_label, person_line};
 use crate::{

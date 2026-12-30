@@ -8,7 +8,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use zoolip_core::{
+use zooslack_core::{
     content::{local_clock, local_day, plain_text},
     vm::{SearchHit, Title},
 };

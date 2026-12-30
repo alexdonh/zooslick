@@ -1,6 +1,6 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use zoolip_api::{EventData, GroupSetting, UserGroup};
+use zooslack_api::{EventData, GroupSetting, UserGroup};
 
 use super::{Applied, patch, revoke};
 

@@ -9,7 +9,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use zoolip_core::{
+use zooslack_core::{
     Result,
     vm::{MessageScope, PersonRow},
 };

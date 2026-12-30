@@ -15,7 +15,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use zoolip_core::vm::{
+use zooslack_core::vm::{
     self, Availability, CHANNEL_COLORS, ChannelRow, DmRow, ListDiff, PersonRow, Section,
     SidebarFilter, SidebarKey, SidebarRow, TimelineTarget,
 };

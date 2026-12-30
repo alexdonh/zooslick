@@ -11,7 +11,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use zoolip_core::vm::{Poll, PollOption, Row};
+use zooslack_core::vm::{Poll, PollOption, Row};
 
 use crate::{icons::IconName, timeline::TimelineView};
 

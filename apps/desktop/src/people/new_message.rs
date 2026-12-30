@@ -13,7 +13,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use zoolip_core::vm::{PersonRow, TimelineStart};
+use zooslack_core::vm::{PersonRow, TimelineStart};
 
 use super::{person_label, person_line};
 use crate::{

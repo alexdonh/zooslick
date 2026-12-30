@@ -9916,7 +9916,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "zoolip-api"
+name = "zooslack-api"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
@@ -9932,7 +9932,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "zoolip-core"
+name = "zooslack-core"
 version = "0.1.0"
 dependencies = [
  "async-channel",
@@ -9956,11 +9956,11 @@ dependencies = [
  "unicode-segmentation",
  "url",
  "wiremock",
- "zoolip-api",
+ "zooslack-api",
 ]
 
 [[package]]
-name = "zoolip-desktop"
+name = "zooslack-desktop"
 version = "0.1.0"
 dependencies = [
  "async-channel",
@@ -9976,7 +9976,7 @@ dependencies = [
  "tracing-subscriber",
  "tray-icon",
  "wiremock",
- "zoolip-core",
+ "zooslack-core",
 ]
 
 [[package]]

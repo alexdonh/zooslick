@@ -11,7 +11,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use zoolip_core::{Error, content::Block, vm};
+use zooslack_core::{Error, content::Block, vm};
 
 use super::{SetStatus, ShowGroup, ShowPerson, ShowPersonMessages, bot_badge, status_image};
 use crate::{
@@ -24,7 +24,7 @@ use crate::{
     people::People,
     timeline::open_link,
 };
-use zoolip_core::vm::TimelineStart;
+use zooslack_core::vm::TimelineStart;
 
 const PICTURE: Pixels = px(120.);
 

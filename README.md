@@ -1,4 +1,4 @@
-# Zoolip
+# Zooslack
 
 Native Zulip client that feels like Slack, for macOS, Windows, Linux, iOS and Android.
 

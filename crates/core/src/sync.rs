@@ -13,7 +13,7 @@ use tokio::{
     time::{Instant, sleep, sleep_until},
 };
 use url::Url;
-use zoolip_api::{Client, Effect, Error, Event, EventData, PresenceUpdate, Result, Snapshot};
+use zooslack_api::{Client, Effect, Error, Event, EventData, PresenceUpdate, Result, Snapshot};
 
 use crate::{
     AbortOnDrop, Core, content, presence,
@@ -435,7 +435,7 @@ impl LiveData {
         let store = self.store.as_ref().filter(|_| self.is_live());
         let store = store?;
         let (level, self_id) = (store.feature_level, store.user_id);
-        let has_keys = level >= zoolip_api::IDEMPOTENCY_KEYS;
+        let has_keys = level >= zooslack_api::IDEMPOTENCY_KEYS;
         let next = self.outbox.next(has_keys, &self.queue_id, outbox::now());
         self.publish();
         Some((next?, self.queue_id.clone(), level, self_id))
@@ -1258,7 +1258,7 @@ mod tests {
     }
 
     /// Restarts the dev server, so it only runs when asked for:
-    /// `ZULIP_LIVE=1 cargo nextest run -p zoolip-core --run-ignored only`
+    /// `ZULIP_LIVE=1 cargo nextest run -p zooslack-core --run-ignored only`
     #[test]
     #[ignore = "restarts the dev server"]
     fn live_server_restart() {
@@ -1267,8 +1267,8 @@ mod tests {
         let core = crate::tests::core_with(Default::default());
         let login = core.login_password(
             "zulip.localhost:8443".into(),
-            "bob@zoolip.test".into(),
-            "zoolip-dev-password".into(),
+            "bob@zooslack.test".into(),
+            "zooslack-dev-password".into(),
         );
         let account = block_on(login).unwrap();
         let states = core.connect(account.id).unwrap();

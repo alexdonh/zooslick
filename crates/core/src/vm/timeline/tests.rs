@@ -2,7 +2,7 @@ use std::{cell::Cell, time::Duration};
 
 use futures_executor::block_on;
 use serde_json::{Value, json};
-use zoolip_api::{
+use zooslack_api::{
     Destination, Effect, Emoji, Event, FlagOp, MoveMessage, NewMessage, PropagateMode,
 };
 

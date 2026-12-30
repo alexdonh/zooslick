@@ -14,7 +14,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use zoolip_core::content::{Align, Block, CodeSpan, Image, Inline, TableRow};
+use zooslack_core::content::{Align, Block, CodeSpan, Image, Inline, TableRow};
 
 use crate::{icons::IconName, image_loader::Picture, settings::Density, theme::ContentColors};
 use flatten::{Piece, StyledRuns, flatten};

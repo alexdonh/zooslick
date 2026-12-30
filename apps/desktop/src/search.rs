@@ -16,7 +16,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use zoolip_core::vm::{SearchHit, SearchQuery, TimelineStart, TimelineTarget};
+use zooslack_core::vm::{SearchHit, SearchQuery, TimelineStart, TimelineTarget};
 
 use crate::{
     content::ContentEvent,
@@ -174,7 +174,7 @@ impl SearchView {
                         this.state = State::Done;
                     }
                     Err(e) => {
-                        let is_mistake = matches!(e, zoolip_core::Error::Search(_));
+                        let is_mistake = matches!(e, zooslack_core::Error::Search(_));
                         this.state = State::Failed(e.message().into(), !is_mistake);
                     }
                 }

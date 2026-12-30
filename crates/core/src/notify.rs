@@ -7,7 +7,7 @@
 
 use chrono::Local;
 use url::Url;
-use zoolip_api::{EventData, Message, VisibilityPolicy};
+use zooslack_api::{EventData, Message, VisibilityPolicy};
 
 use crate::{
     Core, Error, Result,

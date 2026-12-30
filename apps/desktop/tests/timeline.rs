@@ -8,11 +8,11 @@ use gpui_kit::{
     test::{TestEventExt, TestQueryExt, TestWindowExt},
     *,
 };
-use zoolip_core::{
+use zooslack_core::{
     content::{Block, Inline},
     vm::{self, ListDiff, MessageRow, Row, TimelineStart, TimelineTarget, TimelineUpdate},
 };
-use zoolip_desktop::timeline::{TimelineEvent, TimelineView};
+use zooslack_desktop::timeline::{TimelineEvent, TimelineView};
 
 const DAY: i64 = 1_798_453_980;
 
@@ -223,9 +223,9 @@ fn scrolls_ten_thousand_mixed_messages(cx: &mut TestAppContext) {
             if id.is_multiple_of(10) {
                 msg.content.push(Block::CodeBlock {
                     language: Some("rust".into()),
-                    spans: vec![zoolip_core::content::CodeSpan {
+                    spans: vec![zooslack_core::content::CodeSpan {
                         text: format!("fn row_{id}() -> u64 {{ {id} }}\n"),
-                        style: zoolip_core::content::CodeStyle::Plain,
+                        style: zooslack_core::content::CodeStyle::Plain,
                         mark: None,
                     }],
                 });
@@ -409,7 +409,7 @@ fn live_actions_from_the_window(cx: &mut TestAppContext) {
     let core = start(cx);
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let sign_in = |name: &str| {
-        let name = format!("{name}@zoolip.test");
+        let name = format!("{name}@zooslack.test");
         let login = core.login_password(common::SERVER.into(), name, common::PASSWORD.into());
         runtime.block_on(login).unwrap()
     };
@@ -449,7 +449,7 @@ fn live_actions_from_the_window(cx: &mut TestAppContext) {
     composer.edit(&text);
     assert!(composer.send(false).unwrap());
     let shows =
-        |row: &MessageRow, text: &str| zoolip_core::content::plain_text(&row.content) == text;
+        |row: &MessageRow, text: &str| zooslack_core::content::plain_text(&row.content) == text;
     let id = last(cx, "message", &|row| shows(row, &text)).id;
     wait(cx, window, "own message", has(("message", id)));
 

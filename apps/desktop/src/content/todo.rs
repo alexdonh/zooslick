@@ -11,7 +11,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use zoolip_core::vm::{Row, TodoList, TodoTask};
+use zooslack_core::vm::{Row, TodoList, TodoTask};
 
 use crate::{icons::IconName, timeline::TimelineView};
 

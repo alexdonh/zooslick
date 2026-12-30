@@ -1,5 +1,5 @@
 [package]
-name = "zoolip-api"
+name = "zooslack-api"
 description = "Zulip HTTP client and types"
 version.workspace = true
 edition.workspace = true

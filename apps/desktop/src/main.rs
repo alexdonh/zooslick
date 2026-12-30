@@ -1,3 +1,3 @@
 fn main() {
-    zoolip_desktop::run();
+    zooslack_desktop::run();
 }

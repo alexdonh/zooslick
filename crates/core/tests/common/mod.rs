@@ -5,7 +5,7 @@ use std::{
 };
 
 use futures_executor::block_on;
-use zoolip_core::{
+use zooslack_core::{
     Core, Result, SecretStore,
     vm::{ListDiff, Row, Timeline, apply},
 };
@@ -42,8 +42,8 @@ pub fn core() -> Option<Core> {
 pub fn account(core: &Core, name: &str) -> i64 {
     let login = core.login_password(
         "zulip.localhost:8443".into(),
-        format!("{name}@zoolip.test"),
-        "zoolip-dev-password".into(),
+        format!("{name}@zooslack.test"),
+        "zooslack-dev-password".into(),
     );
     let id = block_on(login).unwrap().id;
     let _states = core.connect(id).unwrap();

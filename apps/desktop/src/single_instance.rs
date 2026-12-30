@@ -108,7 +108,7 @@ mod tests {
 
     #[test]
     fn a_second_start_hands_its_links_over() {
-        let dir = std::env::temp_dir().join(format!("zoolip-instance-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("zooslack-instance-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         // left behind by a crash
         fs::write(dir.join(FILE), "127.0.0.1:1\nold\n").unwrap();

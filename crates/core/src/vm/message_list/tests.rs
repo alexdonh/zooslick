@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use futures_executor::block_on;
 use serde_json::{Value, json};
-use zoolip_api::{Destination, Emoji, Event, FlagOp, NewMessage, ReactionType};
+use zooslack_api::{Destination, Emoji, Event, FlagOp, NewMessage, ReactionType};
 
 use super::*;
 use crate::{content::plain_text, store::tests::snapshot, tests::core_with, vm::diff::apply};
@@ -257,7 +257,7 @@ fn wait(list: &MessageList, rows: &mut Vec<MessageListRow>, id: u64, there: bool
     }
 }
 
-async fn send(client: &Client, to: Destination<'_>, content: &str) -> zoolip_api::Result<u64> {
+async fn send(client: &Client, to: Destination<'_>, content: &str) -> zooslack_api::Result<u64> {
     let message = NewMessage {
         to,
         content,
@@ -278,8 +278,8 @@ fn live_lists_follow_other_clients() {
     let sign_in = |name: &str| {
         let login = core.login_password(
             "zulip.localhost:8443".into(),
-            format!("{name}@zoolip.test"),
-            "zoolip-dev-password".into(),
+            format!("{name}@zooslack.test"),
+            "zooslack-dev-password".into(),
         );
         let id = block_on(login).unwrap().id;
         (id, core.session.client(id).unwrap().unwrap())

@@ -1,8 +1,8 @@
 {
-  "name": "Zoolip",
+  "name": "Zooslack",
   "themes": [
     {
-      "name": "Zoolip Light",
+      "name": "Zooslack Light",
       "mode": "light",
       "font.family": "Inter",
       "font.size": 15,
@@ -43,7 +43,7 @@
       }
     },
     {
-      "name": "Zoolip Dark",
+      "name": "Zooslack Dark",
       "mode": "dark",
       "font.family": "Inter",
       "font.size": 15,

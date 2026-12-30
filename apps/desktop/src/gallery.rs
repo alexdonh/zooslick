@@ -7,7 +7,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use zoolip_core::content::{
+use zooslack_core::content::{
     Align, Block, CodeSpan, CodeStyle, Image, Inline, Mark, TableCell, TableRow,
 };
 
@@ -26,7 +26,7 @@ pub(crate) fn run() {
         crate::init_menus(cx);
         let options = TitleBar::window_options();
         gpui_kit::open_window(options, cx, |window, cx| {
-            window.set_window_title("Zoolip gallery");
+            window.set_window_title("Zooslack gallery");
             cx.new(|cx| Gallery::new(window, cx))
         })
         .detach_and_log_err(cx);

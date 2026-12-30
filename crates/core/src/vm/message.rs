@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use url::Url;
-use zoolip_api::{
+use zooslack_api::{
     Anchor, Client, Emoji, FlagOp, MoveMessage, Narrow, PropagateMode, Range, ReactionType,
 };
 
@@ -695,8 +695,8 @@ mod tests {
         }
         let core = core_with(Default::default());
         let sign_in = |name: &str| {
-            let (server, name) = ("zulip.localhost:8443", format!("{name}@zoolip.test"));
-            let password = "zoolip-dev-password".into();
+            let (server, name) = ("zulip.localhost:8443", format!("{name}@zooslack.test"));
+            let password = "zooslack-dev-password".into();
             block_on(core.login_password(server.into(), name, password)).unwrap()
         };
         let (alice, bob) = (sign_in("alice"), sign_in("bob"));
@@ -823,13 +823,13 @@ mod tests {
         let core = core_with(Default::default());
         let mut s = snapshot();
         s.realm_playgrounds = vec![
-            zoolip_api::RealmPlayground {
+            zooslack_api::RealmPlayground {
                 id: 1,
                 name: "Rust Playground".into(),
                 pygments_language: "rust".into(),
                 url_template: "https://play.rust-lang.org/?edition=2021&code={code}".into(),
             },
-            zoolip_api::RealmPlayground {
+            zooslack_api::RealmPlayground {
                 id: 2,
                 name: "Python Tutor".into(),
                 pygments_language: "python".into(),

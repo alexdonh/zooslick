@@ -7,11 +7,11 @@ use std::{prelude::v1::test, sync::Arc}; // not the one of gpui_kit
 use common::{act, has, is_live, open_workspace, start, wait};
 use gpui_kit::{test::TestWindowExt, *};
 use tokio::runtime::Runtime;
-use zoolip_core::{
+use zooslack_core::{
     Account, Core,
     vm::{ChannelDetails, ChannelLevel},
 };
-use zoolip_desktop::accounts::Accounts;
+use zooslack_desktop::accounts::Accounts;
 
 /// `inherit-policy`.
 const QUIET: u64 = 4;
@@ -24,7 +24,7 @@ fn sign_in(
     let core = start(cx);
     let runtime = Runtime::new().unwrap();
     let accounts = ["alice", me].map(|name| {
-        let name = format!("{name}@zoolip.test");
+        let name = format!("{name}@zooslack.test");
         let login = core.login_password(common::SERVER.into(), name, common::PASSWORD.into());
         runtime.block_on(login).unwrap()
     });

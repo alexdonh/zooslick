@@ -10,7 +10,7 @@ use std::{
 
 use tokio::{runtime::Runtime, sync::Notify};
 use url::Url;
-use zoolip_api::{Anchor, Client, EventData, Message, Narrow, Range};
+use zooslack_api::{Anchor, Client, EventData, Message, Narrow, Range};
 
 use super::{
     ListDiff, ReactionRow, SearchHit,
@@ -499,7 +499,7 @@ async fn page(
     scope: MessageScope,
     self_id: u64,
     before: Option<u64>,
-) -> zoolip_api::Result<Answer> {
+) -> zooslack_api::Result<Answer> {
     let narrow = Narrow::default();
     let narrow = match scope {
         MessageScope::All => narrow.term("in", "home"),

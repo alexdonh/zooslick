@@ -5,8 +5,8 @@ use std::{cell::RefCell, rc::Rc};
 
 use common::{act, open, start};
 use gpui_kit::{test::TestWindowExt, *};
-use zoolip_core::vm::{ChannelRow, DmRow, ListDiff, Section, SidebarRow, TimelineTarget};
-use zoolip_desktop::sidebar::{Sidebar, SidebarEvent};
+use zooslack_core::vm::{ChannelRow, DmRow, ListDiff, Section, SidebarRow, TimelineTarget};
+use zooslack_desktop::sidebar::{Sidebar, SidebarEvent};
 
 fn channel(id: u64, unread: u32, mentions: u32) -> SidebarRow {
     SidebarRow::Channel(ChannelRow {

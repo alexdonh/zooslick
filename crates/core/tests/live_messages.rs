@@ -7,7 +7,7 @@ use std::time::UNIX_EPOCH;
 
 use common::{account, core, wait};
 use futures_executor::block_on;
-use zoolip_core::{
+use zooslack_core::{
     Core,
     content::plain_text,
     vm::{MessageRow, MoveScope, Row, Timeline, TimelineStart, TimelineTarget},

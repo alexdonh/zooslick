@@ -6,7 +6,7 @@ use std::{
 };
 
 use gpui_kit::*;
-use zoolip_core::{Core, SecretStore};
+use zooslack_core::{Core, SecretStore};
 
 /// GPUI reaches the system's storage only from the main thread, which may be waiting for the
 /// core at that moment. So the core works with a copy, and changes are written afterwards.
@@ -29,23 +29,23 @@ impl Keys {
         self.copy.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn change(&self, name: String, value: Option<Vec<u8>>) -> zoolip_core::Result<()> {
+    fn change(&self, name: String, value: Option<Vec<u8>>) -> zooslack_core::Result<()> {
         let sent = self.changes.try_send((name, value));
-        sent.map_err(|_| zoolip_core::Error::Secret("the app is closing".into()))
+        sent.map_err(|_| zooslack_core::Error::Secret("the app is closing".into()))
     }
 }
 
 impl SecretStore for Keys {
-    fn get(&self, key: String) -> zoolip_core::Result<Option<Vec<u8>>> {
+    fn get(&self, key: String) -> zooslack_core::Result<Option<Vec<u8>>> {
         Ok(self.copy().get(&key).cloned())
     }
 
-    fn set(&self, key: String, value: Vec<u8>) -> zoolip_core::Result<()> {
+    fn set(&self, key: String, value: Vec<u8>) -> zooslack_core::Result<()> {
         self.copy().insert(key.clone(), value.clone());
         self.change(key, Some(value))
     }
 
-    fn delete(&self, key: String) -> zoolip_core::Result<()> {
+    fn delete(&self, key: String) -> zooslack_core::Result<()> {
         self.copy().remove(&key);
         self.change(key, None)
     }
@@ -73,7 +73,7 @@ pub async fn save((name, value): Change, cx: &AsyncApp) -> Result<()> {
     let saved = cx.update(|cx| match (dev_file(&name), value) {
         (Some(file), Some(value)) => Task::ready(std::fs::write(file, value).map_err(Into::into)),
         (Some(file), None) => Task::ready(std::fs::remove_file(file).map_err(Into::into)),
-        (None, Some(value)) => cx.write_credentials(&address(&name), "Zoolip", &value),
+        (None, Some(value)) => cx.write_credentials(&address(&name), "Zooslack", &value),
         (None, None) => cx.delete_credentials(&address(&name)),
     });
     saved.await
@@ -81,19 +81,19 @@ pub async fn save((name, value): Change, cx: &AsyncApp) -> Result<()> {
 
 /// Another data folder has other accounts, with the same numbers.
 fn address(name: &str) -> String {
-    match std::env::var("ZOOLIP_DATA_DIR") {
-        Ok(dir) => format!("zoolip:{dir}/{name}"),
-        Err(_) => format!("zoolip:{name}"),
+    match std::env::var("ZOOSLACK_DATA_DIR") {
+        Ok(dir) => format!("zooslack:{dir}/{name}"),
+        Err(_) => format!("zooslack:{name}"),
     }
 }
 
-/// `ZOOLIP_DEV_KEYS` names a folder for the keys of test accounts. The system asks the person
+/// `ZOOSLACK_DEV_KEYS` names a folder for the keys of test accounts. The system asks the person
 /// about every new debug build that wants a key, and scripts cannot answer. Release builds
 /// ignore it.
 fn dev_file(name: &str) -> Option<std::path::PathBuf> {
     if !cfg!(debug_assertions) {
         return None;
     }
-    let dir = std::path::PathBuf::from(std::env::var_os("ZOOLIP_DEV_KEYS")?);
+    let dir = std::path::PathBuf::from(std::env::var_os("ZOOSLACK_DEV_KEYS")?);
     Some(dir.join(name.replace('/', "-")))
 }

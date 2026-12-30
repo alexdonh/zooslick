@@ -283,7 +283,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn moving_pictures_move() {
-        use zoolip_core::content::{Block, Inline};
+        use zooslack_core::content::{Block, Inline};
 
         /// By itself, as in reactions and the picker, and in the text of a message.
         struct Party;

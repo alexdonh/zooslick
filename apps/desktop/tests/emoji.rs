@@ -6,12 +6,12 @@ use std::sync::Arc;
 use common::{act, has, is_live, open, start, wait};
 use gpui_kit::{test::TestWindowExt, *};
 use tokio::runtime::Runtime;
-use zoolip_core::{
+use zooslack_core::{
     Account, Core,
     content::{Block, Inline},
     vm::{self, CompletionKind, Row, TimelineStart, TimelineTarget},
 };
-use zoolip_desktop::{composer::Composer, timeline::TimelineView};
+use zooslack_desktop::{composer::Composer, timeline::TimelineView};
 
 /// Three colours, one after another.
 const PARTY: &[u8] = include_bytes!("fixtures/party.gif");
@@ -40,7 +40,7 @@ impl Drop for Cleanup<'_> {
 fn sign_in(core: &Core, runtime: &Runtime, name: &str) -> Account {
     let login = core.login_password(
         common::SERVER.into(),
-        format!("{name}@zoolip.test"),
+        format!("{name}@zooslack.test"),
         common::PASSWORD.into(),
     );
     let account = runtime.block_on(login).unwrap();
@@ -198,7 +198,7 @@ fn live_custom_emoji(cx: &mut TestAppContext) {
     });
 
     // our own, from a file
-    let folder = std::env::temp_dir().join(format!("zoolip-emoji-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("zooslack-emoji-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     let (picture, text) = (folder.join(format!("{ours}.gif")), folder.join("a.png"));
     std::fs::write(&picture, PARTY).unwrap();

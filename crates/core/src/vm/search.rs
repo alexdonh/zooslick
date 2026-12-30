@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Local, NaiveDate, TimeZone};
 use url::Url;
-use zoolip_api::{Anchor, Client, Message, MessagePage, Narrow, Range};
+use zooslack_api::{Anchor, Client, Message, MessagePage, Narrow, Range};
 
 use super::{
     TimelineTarget, Title, composer::quality, fold, message::title, person, threads::split_name,
@@ -353,7 +353,7 @@ async fn find(
     client: &Client,
     wanted: &Wanted,
     mut before: Option<u64>,
-) -> zoolip_api::Result<(Vec<Message>, Option<u64>)> {
+) -> zooslack_api::Result<(Vec<Message>, Option<u64>)> {
     loop {
         let start = wanted.until.and_then(|t| DateTime::from_timestamp(t, 0));
         let range = Range {

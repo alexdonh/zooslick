@@ -5,7 +5,9 @@ use std::{
 
 use futures_executor::block_on;
 use serde_json::json;
-use zoolip_api::{Client, Event, GroupSetting, ReactionType, Role, TopicsPolicy, VisibilityPolicy};
+use zooslack_api::{
+    Client, Event, GroupSetting, ReactionType, Role, TopicsPolicy, VisibilityPolicy,
+};
 
 use super::*;
 use crate::{Core, tests::core_with};
@@ -354,8 +356,8 @@ struct Person<'a> {
 impl<'a> Person<'a> {
     fn new(core: &'a Core, name: &str) -> Self {
         let address = "zulip.localhost:8443".to_owned();
-        let email = format!("{name}@zoolip.test");
-        let password = "zoolip-dev-password".to_owned();
+        let email = format!("{name}@zooslack.test");
+        let password = "zooslack-dev-password".to_owned();
         let account = block_on(core.login_password(address, email.clone(), password)).unwrap();
         let client = core.session.client(account.id).unwrap().unwrap();
         let login = format!("{email}:{}", core.session.api_key(account.id));
@@ -674,7 +676,7 @@ fn create(people: &mut [Person<'_>; 3], old: &Old, f: &mut Vec<String>) {
     let name = |what: &str| format!("{what} {now}");
 
     // slow, so it runs next to the rest
-    let email = format!("test{now}@zoolip.test");
+    let email = format!("test{now}@zooslack.test");
     let new_person = Command::new("docker")
         .args([
             "compose",
@@ -692,7 +694,12 @@ fn create(people: &mut [Person<'_>; 3], old: &Old, f: &mut Vec<String>) {
             "-r",
             "2",
         ])
-        .args([&email, &name("Person"), "--password", "zoolip-dev-password"])
+        .args([
+            &email,
+            &name("Person"),
+            "--password",
+            "zooslack-dev-password",
+        ])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -806,8 +813,8 @@ fn create(people: &mut [Person<'_>; 3], old: &Old, f: &mut Vec<String>) {
 }
 
 struct Old {
-    realm: zoolip_api::Realm,
-    general: zoolip_api::Channel,
+    realm: zooslack_api::Realm,
+    general: zooslack_api::Channel,
     carol: u64,
 }
 

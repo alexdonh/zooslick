@@ -6,12 +6,12 @@ use std::sync::Arc;
 use common::{act, has, is_live, open_workspace, start, wait};
 use gpui_kit::{test::TestWindowExt, *};
 use tokio::runtime::Runtime;
-use zoolip_core::{
+use zooslack_core::{
     Account, Core,
     content::plain_text,
     vm::{self, Row, SearchQuery, TimelineStart, TimelineTarget},
 };
-use zoolip_desktop::accounts::Accounts;
+use zooslack_desktop::accounts::Accounts;
 
 const CHAT_ONLY: &str = "chat-only";
 /// `inherit-policy`.
@@ -20,7 +20,7 @@ const QUIET: u64 = 4;
 fn sign_in(core: &Core, runtime: &Runtime, name: &str) -> Account {
     let login = core.login_password(
         common::SERVER.into(),
-        format!("{name}@zoolip.test"),
+        format!("{name}@zooslack.test"),
         common::PASSWORD.into(),
     );
     runtime.block_on(login).unwrap()

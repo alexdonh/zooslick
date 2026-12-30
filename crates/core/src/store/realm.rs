@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
-use zoolip_api::{
+use zooslack_api::{
     Changes, EventData, ExternalAccount, ProfileField, Realm, RealmEmoji, RealmPlayground,
     ReportReason,
 };

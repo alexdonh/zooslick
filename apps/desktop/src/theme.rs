@@ -6,7 +6,7 @@ use gpui_kit::{
     component::{Theme, ThemeRegistry},
     *,
 };
-use zoolip_core::content::CodeStyle;
+use zooslack_core::content::CodeStyle;
 
 const THEMES: &str = include_str!("../assets/themes.json");
 const FONTS: [&[u8]; 5] = [
@@ -26,8 +26,8 @@ pub(crate) fn init(cx: &mut App) {
     registry
         .load_themes_from_str(THEMES)
         .expect("our themes are valid");
-    let light = registry.themes()["Zoolip Light"].clone();
-    let dark = registry.themes()["Zoolip Dark"].clone();
+    let light = registry.themes()["Zooslack Light"].clone();
+    let dark = registry.themes()["Zooslack Dark"].clone();
     Theme::update(cx, |theme| {
         theme.light_theme = light;
         theme.dark_theme = dark;

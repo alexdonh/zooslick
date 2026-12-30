@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use serde_json::json;
-use zoolip_api::GroupSetting;
+use zooslack_api::GroupSetting;
 
 use super::*;
 use crate::{store::tests::snapshot, sync::Live, tests::core_with, vm::CompletionKind};

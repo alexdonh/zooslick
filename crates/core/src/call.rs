@@ -1,7 +1,7 @@
 //! Video call link creation for the organization's configured provider.
 
 use url::Url;
-use zoolip_api::VideoChatProvider;
+use zooslack_api::VideoChatProvider;
 
 use crate::{Core, Error, Result, store::Store};
 
