@@ -40,6 +40,24 @@ pub fn badge() -> Hsla {
     rgb(0xE01E5A).into()
 }
 
+/// Parses `#rgb` or `#rrggbb` into a color. Returns `None` for invalid or empty strings.
+pub fn hex_color(hex: &str) -> Option<Hsla> {
+    let digits = hex.trim().strip_prefix('#')?;
+    let value = match digits.len() {
+        3 => {
+            let mut full = 0u32;
+            for ch in digits.chars() {
+                let nibble = ch.to_digit(16)?;
+                full = (full << 8) | (nibble << 4) | nibble;
+            }
+            full
+        }
+        6 => u32::from_str_radix(digits, 16).ok()?,
+        _ => return None,
+    };
+    Some(rgb(value).into())
+}
+
 /// Behind words that ask for attention.
 pub fn mention(cx: &App) -> Hsla {
     let dark = Theme::global(cx).mode.is_dark();

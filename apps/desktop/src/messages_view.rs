@@ -283,6 +283,7 @@ impl Render for MessagesView {
         let has_focus = self.focus.is_focused(window);
         let content = if self.rows.is_empty() {
             let text = match self.scope {
+                MessageScope::All => "No messages yet.",
                 MessageScope::Mentions => "Messages that mention you show up here.",
                 MessageScope::Reactions => "Reactions to your messages show up here.",
                 MessageScope::Saved => "Save a message with its bookmark button to find it here.",

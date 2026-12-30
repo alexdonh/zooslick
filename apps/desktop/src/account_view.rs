@@ -22,6 +22,7 @@ use crate::{
     composer::{Composer, ComposerEvent},
     core,
     dialog::{Open, follow},
+    feed::FeedView,
     list_page::{ListPage, Page, PageEvent, Source},
     log_error,
     people::{NewMessage, People, Profile, SetStatus},
@@ -30,6 +31,7 @@ use crate::{
     thread_pane::{ThreadEvent, ThreadPane},
     threads_view::{OpenThread, ThreadsView},
     timeline::{TimelineEvent, TimelineView},
+    unreads::{UnreadsEvent, UnreadsView},
 };
 
 const SIDEBAR_WIDTH: &str = "sidebar_width";
@@ -60,6 +62,8 @@ pub struct AccountView {
 #[derive(Clone, PartialEq)]
 enum Place {
     Conversation(TimelineTarget),
+    Unreads,
+    Feed,
     Threads,
     Page(Page),
     /// With what it found.
@@ -67,6 +71,8 @@ enum Place {
 }
 
 enum Instead {
+    Unreads(Entity<UnreadsView>, #[expect(dead_code)] Subscription),
+    Feed(Entity<FeedView>, #[expect(dead_code)] Subscription),
     Threads(Entity<ThreadsView>, #[expect(dead_code)] Subscription),
     Search(Entity<SearchView>, #[expect(dead_code)] Subscription),
     Page(Entity<ListPage>, #[expect(dead_code)] Subscription),
@@ -85,7 +91,7 @@ impl AccountView {
         let updates = core.sidebar(id)?;
         let sidebar_width = width(SIDEBAR_WIDTH, 260., cx);
         Ok(cx.new(|cx| {
-            let sidebar = cx.new(|cx| Sidebar::new(id, updates, cx));
+            let sidebar = cx.new(|cx| Sidebar::new(id, updates, window, cx));
             Self {
                 id,
                 _sidebar_events: cx.subscribe_in(&sidebar, window, Self::sidebar_event),
@@ -114,6 +120,8 @@ impl AccountView {
             SidebarEvent::Open(target) => {
                 self.open(target.clone(), TimelineStart::FirstUnread, window, cx);
             }
+            SidebarEvent::OpenUnreads => self.open_unreads(window, cx),
+            SidebarEvent::OpenFeed => self.open_feed(window, cx),
             SidebarEvent::OpenThreads => self.open_threads(window, cx),
             SidebarEvent::OpenPage(page) => self.open_page(*page, window, cx),
             SidebarEvent::SetStatus => SetStatus::show(self.id, window, cx),
@@ -125,6 +133,9 @@ impl AccountView {
             SidebarEvent::Browse => self.browse_channels(window, cx),
             SidebarEvent::Collapse(section, is_collapsed) => {
                 log_error(core(cx).collapse_section(self.id, section, *is_collapsed));
+            }
+            SidebarEvent::Filter(filter) => {
+                log_error(core(cx).set_sidebar_filter(self.id, filter.clone()));
             }
         }
     }
@@ -183,6 +194,49 @@ impl AccountView {
             });
         })
         .detach();
+    }
+
+    pub fn open_unreads(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.remember(Place::Unreads);
+        self.sidebar
+            .update(cx, |sidebar, cx| sidebar.show_list(SidebarKey::Unreads, cx));
+        if let Some(Instead::Unreads(..)) = self.instead {
+            return;
+        }
+        match UnreadsView::open(self.id, cx) {
+            Ok(view) => {
+                view.focus_handle(cx).focus(window, cx);
+                let events = cx.subscribe_in(&view, window, |this, _, event, window, cx| {
+                    let UnreadsEvent::Open(target, start) = event;
+                    this.open(target.clone(), *start, window, cx);
+                });
+                self.instead = Some(Instead::Unreads(view, events));
+                self.thread = None;
+            }
+            Err(e) => Accounts::notify(&e, cx),
+        }
+        cx.notify();
+    }
+
+    pub fn open_feed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.remember(Place::Feed);
+        self.sidebar
+            .update(cx, |sidebar, cx| sidebar.show_list(SidebarKey::Feed, cx));
+        if let Some(Instead::Feed(..)) = self.instead {
+            return;
+        }
+        match FeedView::open(self.id, cx) {
+            Ok(view) => {
+                view.focus_handle(cx).focus(window, cx);
+                let events = cx.subscribe_in(&view, window, |this, _, event, window, cx| {
+                    this.page_event(event, window, cx);
+                });
+                self.instead = Some(Instead::Feed(view, events));
+                self.thread = None;
+            }
+            Err(e) => Accounts::notify(&e, cx),
+        }
+        cx.notify();
     }
 
     pub fn open_threads(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -327,7 +381,9 @@ impl AccountView {
             None => true,
             // it can go from one conversation to another
             Some(Instead::Search(..)) => true,
-            Some(Instead::Threads(..) | Instead::Page(..)) => false,
+            Some(
+                Instead::Unreads(..) | Instead::Feed(..) | Instead::Threads(..) | Instead::Page(..),
+            ) => false,
         };
         let open = self.parts.as_ref().filter(|_| here && is_shown);
         let scope = open.map(|parts| parts.timeline.read(cx).target().clone());
@@ -435,6 +491,8 @@ impl AccountView {
         });
         match (&self.instead, parts) {
             (Some(Instead::Search(view, _)), _) => view.focus_handle(cx),
+            (Some(Instead::Unreads(view, _)), _) => view.focus_handle(cx),
+            (Some(Instead::Feed(view, _)), _) => view.focus_handle(cx),
             (Some(Instead::Page(view, _)), _) => view.focus_handle(cx),
             (Some(Instead::Threads(view, _)), _) | (None, Some((_, Some(view)))) => {
                 view.focus_handle(cx)
@@ -466,6 +524,8 @@ impl AccountView {
             Place::Conversation(target) => {
                 self.open(target, TimelineStart::FirstUnread, window, cx);
             }
+            Place::Unreads => self.open_unreads(window, cx),
+            Place::Feed => self.open_feed(window, cx),
             Place::Threads => self.open_threads(window, cx),
             Place::Page(page) => self.open_page(page, window, cx),
             Place::Search(view) => self.show_search(view, window, cx),
@@ -564,6 +624,8 @@ impl Render for AccountView {
             false => (None, thread),
         };
         let list = self.instead.as_ref().map(|instead| match instead {
+            Instead::Unreads(view, _) => view.clone().into_any_element(),
+            Instead::Feed(view, _) => view.clone().into_any_element(),
             Instead::Threads(view, _) => view.clone().into_any_element(),
             Instead::Search(view, _) => view.clone().into_any_element(),
             Instead::Page(view, _) => view.clone().into_any_element(),

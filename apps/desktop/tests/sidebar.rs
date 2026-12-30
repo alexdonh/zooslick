@@ -12,9 +12,13 @@ fn channel(id: u64, unread: u32, mentions: u32) -> SidebarRow {
     SidebarRow::Channel(ChannelRow {
         id,
         name: format!("channel {id}"),
+        color: "#76ce90".into(),
         is_private: false,
         is_joined: true,
+        is_pinned: false,
         is_muted: false,
+        is_inactive: false,
+        leaves_for_good: false,
         unread,
         mentions,
     })
@@ -48,7 +52,7 @@ fn rows() -> Vec<SidebarRow> {
 fn follows_updates_and_the_keyboard(cx: &mut TestAppContext) {
     start(cx);
     let (updates, receiver) = async_channel::unbounded();
-    let (window, sidebar) = open(cx, |_, cx| Sidebar::new(1, receiver, cx));
+    let (window, sidebar) = open(cx, |window, cx| Sidebar::new(1, receiver, window, cx));
     let events = Rc::new(RefCell::new(vec![]));
     let log = events.clone();
     let _events = cx.update(|cx| {
@@ -59,12 +63,18 @@ fn follows_updates_and_the_keyboard(cx: &mut TestAppContext) {
                 }
                 SidebarEvent::Open(TimelineTarget::NewThread { .. }) => unreachable!(),
                 SidebarEvent::Open(TimelineTarget::Dm { user_ids }) => format!("dm {user_ids:?}"),
+                SidebarEvent::OpenUnreads => "unreads".into(),
+                SidebarEvent::OpenFeed => "feed".into(),
                 SidebarEvent::OpenThreads => "threads".into(),
                 SidebarEvent::OpenPage(_) => "page".into(),
                 SidebarEvent::Browse => "browse".into(),
                 SidebarEvent::NewMessage => "new message".into(),
                 SidebarEvent::SetStatus | SidebarEvent::ShowMe => unreachable!(),
                 SidebarEvent::Collapse(section, to) => format!("{section:?} {to}"),
+                SidebarEvent::Filter(filter) => format!(
+                    "filter:{}:{}:{}",
+                    filter.query, filter.unread_only, filter.show_inactive
+                ),
             });
         })
     });
@@ -98,4 +108,23 @@ fn follows_updates_and_the_keyboard(cx: &mut TestAppContext) {
     act(cx, window, |window, cx| window.click("browse", cx));
     let expected = ["channel 1", "channel 2", "Dms true", "dm [9]", "browse"];
     assert_eq!(*events.borrow(), expected);
+
+    // Filter input, unread-only toggle, and Escape clearing filter.
+    events.borrow_mut().clear();
+    act(cx, window, |window, cx| {
+        window.click("sidebar-unread-only", cx);
+        window.click("sidebar-filter", cx);
+        window.input("gen", cx);
+    });
+    act(cx, window, |window, cx| {
+        window.press("escape", cx);
+    });
+    assert_eq!(
+        *events.borrow(),
+        [
+            "filter::true:false",
+            "filter:gen:true:false",
+            "filter::true:false",
+        ]
+    );
 }
