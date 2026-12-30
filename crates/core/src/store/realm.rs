@@ -2,7 +2,8 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 use zoolip_api::{
-    Changes, EventData, ExternalAccount, ProfileField, Realm, RealmEmoji, ReportReason,
+    Changes, EventData, ExternalAccount, ProfileField, Realm, RealmEmoji, RealmPlayground,
+    ReportReason,
 };
 
 use super::{Applied, one, patch};
@@ -31,6 +32,8 @@ pub(crate) struct RealmStore {
     pub server_avatar_changes_disabled: bool,
     pub max_avatar_file_size_mib: u64,
     pub password_min_length: usize,
+    pub playgrounds: Vec<RealmPlayground>,
+    pub server_can_summarize_topics: bool,
 }
 
 /// Named as in the API.
@@ -59,6 +62,9 @@ impl RealmStore {
             EventData::EmojiChanged { emoji_id, data } => {
                 let emoji = self.emoji.get_mut(&emoji_id).ok_or("unknown emoji")?;
                 patch(emoji, data)?;
+            }
+            EventData::RealmPlaygrounds { realm_playgrounds } => {
+                self.playgrounds = realm_playgrounds;
             }
             _ => {}
         }

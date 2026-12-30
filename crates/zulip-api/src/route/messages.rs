@@ -397,6 +397,17 @@ impl Client {
         let response: Response = self.post("messages/render", params).await?;
         Ok(response.rendered)
     }
+
+    /// Requests the server's AI summary of messages matching `narrow` (`GET /messages/summary`).
+    pub async fn summarize_messages(&self, narrow: &Narrow) -> Result<String> {
+        #[derive(Deserialize)]
+        struct Response {
+            summary: String,
+        }
+        let params = Params::new().json("narrow", narrow);
+        let response: Response = self.get("messages/summary", params).await?;
+        Ok(response.summary)
+    }
 }
 
 #[cfg(test)]
@@ -613,5 +624,23 @@ mod tests {
         assert!(matches!(sent.display_recipient, Recipient::Users(users) if users.len() == 1));
         alice.delete_message(id).await.unwrap();
         bob.delete_queue(&snapshot.queue_id).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn summarize_messages_sends_narrow() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(wiremock::matchers::path("/api/v1/messages/summary"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "result": "success",
+                "msg": "",
+                "summary": "Key decisions: ship Friday.",
+            })))
+            .mount(&server)
+            .await;
+        let client = Client::build(server.uri().parse().unwrap(), None, None).unwrap();
+        let narrow = Narrow::default().channel(3).topic("release");
+        let summary = client.summarize_messages(&narrow).await.unwrap();
+        assert_eq!(summary, "Key decisions: ship Friday.");
     }
 }

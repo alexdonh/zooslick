@@ -29,13 +29,14 @@ use zoolip_api::{
 };
 
 use super::{
-    MoveOptions, Poll, StatusEmoji, absolute,
+    MoveOptions, Poll, StatusEmoji, TodoList, absolute,
     diff::{ListDiff, diff},
     fold,
     people::status_emoji,
     person,
     poll::poll,
     threads::{self, ThreadLevel},
+    todo::todo,
 };
 use crate::{
     AbortOnDrop,
@@ -184,6 +185,8 @@ pub struct MessageRow {
     pub content: Vec<Block>,
     /// Shown in place of the content.
     pub poll: Option<Poll>,
+    /// Shown in place of the content.
+    pub todo: Option<TodoList>,
     /// Written with `/me`: the content continues the sender's name.
     pub is_me_message: bool,
     pub reactions: Vec<ReactionRow>,
@@ -1699,6 +1702,7 @@ impl TimelineState {
                     show_header,
                     content,
                     poll: poll(message, store),
+                    todo: todo(message, store),
                     is_me_message: message.is_me_message,
                     reactions: reactions(&self.realm, &message.reactions, store),
                     edited: message.last_edit_timestamp.is_some(),

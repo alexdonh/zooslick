@@ -44,6 +44,8 @@ pub enum Error {
     InvalidColor,
     #[error("empty, or already in the poll")]
     PollOptionTaken,
+    #[error("empty, or already in the to-do list")]
+    TodoTaskTaken,
     /// With the number of characters that fit.
     #[error("longer than {0}")]
     TooLong(usize),
@@ -139,6 +141,7 @@ impl Error {
             Self::NoSuchGroup => "This group is not there any more.",
             Self::NoChannelName => "A channel needs a name.",
             Self::PollOptionTaken => "The poll already has this option.",
+            Self::TodoTaskTaken => "The to-do list already has this task.",
             Self::ChannelNameTaken => "There is already a channel with this name.",
             Self::NoGroupName => "A group needs a name.",
             Self::GroupNameTaken => "There is already a group with this name.",

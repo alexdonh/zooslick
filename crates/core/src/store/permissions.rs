@@ -279,6 +279,12 @@ impl Store {
             && (self.can_manage_group(group) || self.allowed(&group.can_remove_members_group))
     }
 
+    /// Whether the server has AI topic summarization enabled and this user is permitted to use it.
+    pub fn can_summarize_topics(&self) -> bool {
+        self.realm.server_can_summarize_topics
+            && self.allowed(&self.realm.settings.realm_can_summarize_topics_group)
+    }
+
     pub fn is_admin(&self) -> bool {
         matches!(self.role(), Role::Owner | Role::Administrator)
     }

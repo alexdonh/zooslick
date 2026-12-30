@@ -12,10 +12,17 @@ use super::{
 };
 use crate::{
     Core, Error, Result,
-    content::{Destination, address, conversation_address, destination},
+    content::{Block, Destination, Inline, address, conversation_address, destination, parse},
     images::media_name,
     store::{EmojiNames, Store},
 };
+
+/// A configured code playground link for a code block.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CodePlayground {
+    pub name: String,
+    pub url: String,
+}
 
 /// What to call a conversation.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -308,6 +315,65 @@ impl Core {
         .await
     }
 
+    /// Playgrounds configured by this organization for `language`, with `code` filled in.
+    pub fn code_playgrounds(
+        &self,
+        account_id: i64,
+        language: &str,
+        code: &str,
+    ) -> Result<Vec<CodePlayground>> {
+        let lang = canonical_language(language);
+        self.read_live(account_id, |live| {
+            let store = live.store.as_ref().ok_or(Error::NotConnected)?;
+            let out = store
+                .realm
+                .playgrounds
+                .iter()
+                .filter(|pg| canonical_language(&pg.pygments_language) == lang)
+                .filter_map(|pg| {
+                    let url = expand_playground_url(&pg.url_template, code)?;
+                    Some(CodePlayground {
+                        name: pg.name.clone(),
+                        url,
+                    })
+                })
+                .collect();
+            Ok(out)
+        })?
+    }
+
+    /// Whether the server has AI topic summarization enabled and this user may use it.
+    pub fn can_summarize_topics(&self, account_id: i64) -> Result<bool> {
+        self.read_live(account_id, |live| {
+            let store = live.store.as_ref().ok_or(Error::NotConnected)?;
+            Ok(store.can_summarize_topics())
+        })?
+    }
+
+    /// Requests the organization's AI summary of a thread and parses its rendered markdown.
+    pub async fn summarize_thread(
+        &self,
+        account_id: i64,
+        channel_id: u64,
+        topic: &str,
+    ) -> Result<Vec<Block>> {
+        let client = self.client(account_id)?;
+        let narrow = Narrow::default().channel(channel_id).topic(topic);
+        let realm = client.realm().clone();
+        self.run(async move {
+            let summary = client.summarize_messages(&narrow).await?;
+            let blocks = match client.render_message(&summary).await {
+                Ok(html) => parse(&html, &realm),
+                Err(_) => vec![Block::Paragraph(vec![Inline::Text {
+                    text: summary,
+                    mark: None,
+                }])],
+            };
+            Ok(blocks)
+        })
+        .await
+    }
+
     /// The whole conversation; of a channel also its threads, because its number of unread
     /// messages counts them too. `None` is everything there is.
     pub async fn mark_read(&self, account_id: i64, target: Option<TimelineTarget>) -> Result<()> {
@@ -530,6 +596,45 @@ pub(super) fn emoji_code(
     Some((code.clone(), ReactionType::UnicodeEmoji))
 }
 
+fn canonical_language(lang: &str) -> String {
+    match lang.trim().to_ascii_lowercase().as_str() {
+        "rs" | "rust" => "rust".into(),
+        "py" | "py3" | "python" | "python3" => "python".into(),
+        "js" | "javascript" | "jsx" => "javascript".into(),
+        "ts" | "typescript" | "tsx" => "typescript".into(),
+        "rb" | "ruby" => "ruby".into(),
+        "c++" | "cpp" | "cxx" => "cpp".into(),
+        "sh" | "bash" | "shell" | "zsh" => "bash".into(),
+        "golang" | "go" => "go".into(),
+        other => other.into(),
+    }
+}
+
+fn percent_encode(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for byte in input.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            out.push(byte as char);
+        } else {
+            use std::fmt::Write;
+            let _ = write!(out, "%{byte:02X}");
+        }
+    }
+    out
+}
+
+/// Expands Zulip's RFC 6570 URI template whose sole variable is `code`, keeping only http(s) URLs.
+fn expand_playground_url(template: &str, code: &str) -> Option<String> {
+    let encoded = percent_encode(code);
+    let expanded = template
+        .replace("{code}", &encoded)
+        .replace("{+code}", &encoded)
+        .replace("{?code}", &format!("?code={encoded}"))
+        .replace("{&code}", &format!("&code={encoded}"));
+    let parsed = Url::parse(&expanded).ok()?;
+    matches!(parsed.scheme(), "http" | "https").then(|| parsed.into())
+}
+
 #[cfg(test)]
 mod tests {
     use futures_executor::block_on;
@@ -711,5 +816,49 @@ mod tests {
 
         block_on(core.delete_message(alice.id, id)).unwrap();
         wait(&received, &mut theirs, &|m| m.id < id);
+    }
+
+    #[test]
+    fn code_playground_templates_and_aliases() {
+        let core = core_with(Default::default());
+        let mut s = snapshot();
+        s.realm_playgrounds = vec![
+            zoolip_api::RealmPlayground {
+                id: 1,
+                name: "Rust Playground".into(),
+                pygments_language: "rust".into(),
+                url_template: "https://play.rust-lang.org/?edition=2021&code={code}".into(),
+            },
+            zoolip_api::RealmPlayground {
+                id: 2,
+                name: "Python Tutor".into(),
+                pygments_language: "python".into(),
+                url_template: "https://pythontutor.com/visualize.html#{?code}".into(),
+            },
+        ];
+        s.server_can_summarize_topics = false;
+        core.pretend(1, s);
+
+        let rust = core.code_playgrounds(1, "rs", "fn main() {}").unwrap();
+        assert_eq!(rust.len(), 1);
+        assert_eq!(rust[0].name, "Rust Playground");
+        assert_eq!(
+            rust[0].url,
+            "https://play.rust-lang.org/?edition=2021&code=fn%20main%28%29%20%7B%7D"
+        );
+
+        let py = core.code_playgrounds(1, "py", "x = 1 + 2").unwrap();
+        assert_eq!(py.len(), 1);
+        assert_eq!(
+            py[0].url,
+            "https://pythontutor.com/visualize.html#?code=x%20%3D%201%20%2B%202"
+        );
+
+        assert!(
+            core.code_playgrounds(1, "haskell", "main")
+                .unwrap()
+                .is_empty()
+        );
+        assert!(!core.can_summarize_topics(1).unwrap());
     }
 }

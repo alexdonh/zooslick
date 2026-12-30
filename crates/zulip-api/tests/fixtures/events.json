@@ -70,5 +70,6 @@
 {"type":"realm_user","op":"remove","person":{"user_id":12,"full_name":"Unknown user"},"id":68},
 {"type":"realm_user","op":"update","person":{"user_id":12,"delivery_email":null},"id":69},
 {"type":"user_group","op":"remove","group_id":26,"id":70},
-{"type":"device","op":"update","device_id":1,"push_key_id":57,"pending_push_token_id":null,"id":71}
+{"type":"device","op":"update","device_id":1,"push_key_id":57,"pending_push_token_id":null,"id":71},
+{"type":"realm_playgrounds","realm_playgrounds":[{"id":1,"name":"Rust Playground","pygments_language":"rust","url_template":"https://play.rust-lang.org/?code={code}"}],"id":72}
 ]

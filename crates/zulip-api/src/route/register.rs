@@ -91,6 +91,10 @@ pub struct Snapshot {
     pub max_avatar_file_size_mib: u64,
     #[serde(default)]
     pub password_min_length: usize,
+    #[serde(default)]
+    pub realm_playgrounds: Vec<RealmPlayground>,
+    #[serde(default)]
+    pub server_can_summarize_topics: bool,
 }
 
 impl Client {

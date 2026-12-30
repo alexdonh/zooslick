@@ -20,6 +20,7 @@ pub(crate) mod sidebar;
 mod switcher;
 pub(crate) mod threads;
 mod timeline;
+mod todo;
 pub(crate) mod unreads;
 
 use url::Url;
@@ -37,7 +38,7 @@ pub use drafts::{DraftId, DraftRow};
 pub use emoji::{EmojiCategory, EmojiSection};
 pub use files::{FileFilter, FilePage, MyFile, MyFiles, SharedFile, format_bytes};
 pub(crate) use message::title;
-pub use message::{MoveOptions, MoveScope, Opening, ReportOption, Title};
+pub use message::{CodePlayground, MoveOptions, MoveScope, Opening, ReportOption, Title};
 pub use message_list::{ListedMessage, MessageList, MessageListRow, MessageScope};
 pub use people::{
     Availability, GroupRow, InviteCapabilities, InviteRole, InviteRow, MAX_STATUS, PersonRow,
@@ -62,6 +63,7 @@ pub use timeline::{
     Timeline, TimelineStart, TimelineTarget, TimelineUpdate,
 };
 pub(crate) use timeline::{TimelineState, renames, topic_move};
+pub use todo::{TodoList, TodoTask};
 pub use unreads::{
     RecentConversation, RecentKey, RecentList, RecentPlace, RecentRow, UnreadChannel, UnreadDm,
     UnreadOverview, UnreadTopic,

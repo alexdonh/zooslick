@@ -174,6 +174,7 @@ events! {
     "realm_user/update" => UserChanged { person: UserChanges }
     "realm_emoji/add" => EmojiAdded { emoji: RealmEmoji }
     "realm_emoji/update_one" => EmojiChanged { emoji_id: String, data: Changes }
+    "realm_playgrounds" => RealmPlaygrounds { realm_playgrounds: Vec<RealmPlayground> }
     "custom_profile_fields" => ProfileFields { fields: Vec<ProfileField> }
 
     "user_group/add" => GroupAdded { group: UserGroup }

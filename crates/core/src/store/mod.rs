@@ -96,6 +96,8 @@ impl Store {
                 server_avatar_changes_disabled: s.server_avatar_changes_disabled,
                 max_avatar_file_size_mib: s.max_avatar_file_size_mib,
                 password_min_length: s.password_min_length,
+                playgrounds: s.realm_playgrounds,
+                server_can_summarize_topics: s.server_can_summarize_topics,
             },
             presences: Presences::new(
                 PresenceUpdate {
@@ -215,7 +217,8 @@ impl Store {
             RealmChanged { .. }
             | RealmChangedMany { .. }
             | EmojiAdded { .. }
-            | EmojiChanged { .. } => self.realm.apply(event)?,
+            | EmojiChanged { .. }
+            | RealmPlaygrounds { .. } => self.realm.apply(event)?,
 
             UserChanged { person } => {
                 if person.changes.get("is_active") == Some(&false.into()) {

@@ -536,6 +536,7 @@ pub struct Realm {
     pub realm_can_move_messages_between_channels_group: GroupSetting,
     pub realm_can_move_messages_between_topics_group: GroupSetting,
     pub realm_can_resolve_topics_group: GroupSetting,
+    pub realm_can_summarize_topics_group: GroupSetting,
     pub realm_create_multiuse_invite_group: GroupSetting,
     pub realm_direct_message_initiator_group: GroupSetting,
     pub realm_direct_message_permission_group: GroupSetting,
@@ -548,6 +549,14 @@ pub struct ReportReason {
     pub key: String,
     /// In the language of the person.
     pub name: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+pub struct RealmPlayground {
+    pub id: u64,
+    pub name: String,
+    pub pygments_language: String,
+    pub url_template: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
