@@ -105,6 +105,8 @@ abstract class LiveTest {
     /** Lands in the app's own files, for `adb pull /sdcard/Android/data/com.zooslack.app/files/shots`. */
     fun shot(name: String) {
         compose.waitForIdle()
+        // pictures of the web and the slide to a new screen
+        Thread.sleep(500)
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         val dir = File(ctx.getExternalFilesDir(null), "shots").apply { mkdirs() }
         val bitmap = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot() ?: return

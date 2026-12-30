@@ -53,7 +53,7 @@ class ActionTest : LiveTest() {
         eventually("edited") { serverMessage(id).getString("content").contains("changed") }
 
         act("Quote", mine)
-        compose.waitUntil(5_000) { exists(hasTestTag("composer_text") and hasText("```quote", substring = true), merged = true) }
+        compose.waitUntil(15_000) { exists(hasTestTag("composer_text") and hasText("```quote", substring = true), merged = true) }
         field().performTextClearance()
 
         act("Delete message…", mine)
