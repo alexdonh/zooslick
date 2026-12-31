@@ -1,0 +1,18 @@
+# See README.md. The files in ./config hold secrets.
+services:
+  relay:
+    build:
+      context: ../..
+      dockerfile: services/push-relay/Dockerfile
+    image: zooslick-push-relay
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # only for a proxy on this machine, which adds TLS
+    ports: ["127.0.0.1:8080:8080"]
+    volumes:
+      - "./config:/config:ro"
+      - "data:/data"
+volumes:
+  data:

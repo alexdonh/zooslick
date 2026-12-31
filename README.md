@@ -16,8 +16,9 @@ Early development. There are no installers yet; build it from source.
 | iOS, iPadOS | Runs in the simulator, not yet tested on a real device |
 | Android | Runs in the emulator, not yet tested on a real device |
 | Windows, Linux | Code is there, not yet tested |
+| Notifications on phones | Need [a relay of your own](services/push-relay/README.md); not yet tested with Apple and Google |
 
-Not there yet: push notifications on phones, offline reading, installers and automatic updates. Organization administration stays in the Zulip web app.
+Not there yet: offline reading, installers and automatic updates. Organization administration stays in the Zulip web app.
 
 ## Features
 

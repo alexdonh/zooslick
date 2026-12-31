@@ -1,0 +1,8 @@
+*
+!Cargo.toml
+!Cargo.lock
+!crates
+!services/push-relay
+!apps/desktop/Cargo.toml
+!apps/desktop/src
+!apps/desktop/build.rs
