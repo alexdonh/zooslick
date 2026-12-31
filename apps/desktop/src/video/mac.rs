@@ -22,7 +22,7 @@ use objc2_foundation::{NSDictionary, NSNumber, NSString, NSURL};
 pub struct Screen(Option<CFRetained<CVPixelBuffer>>);
 
 impl Screen {
-    pub fn update(&mut self, player: &Player, _: &mut App) {
+    pub fn update(&mut self, player: &Player, _: &mut Window, _: &mut App) {
         if let Some(frame) = player.frame() {
             self.0 = Some(frame);
         }

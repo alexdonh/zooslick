@@ -23,7 +23,7 @@ pub struct Pixels {
 pub struct Screen(Option<Arc<RenderImage>>);
 
 impl Screen {
-    pub fn update(&mut self, player: &Player, cx: &mut App) {
+    pub fn update(&mut self, player: &Player, window: &mut Window, cx: &mut App) {
         let Some(frame) = player.frame() else { return };
         // GPUI wants its bytes in this order too
         let Some(frame) = RgbaImage::from_raw(frame.width, frame.height, frame.bytes) else {
@@ -32,7 +32,7 @@ impl Screen {
         let new = Arc::new(RenderImage::new(vec![Frame::new(frame)]));
         if let Some(old) = self.0.replace(new) {
             // or each frame stays in the memory of the graphics card
-            cx.drop_image(old, None);
+            cx.drop_image(old, Some(window));
         }
     }
 

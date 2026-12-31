@@ -186,7 +186,7 @@ impl Video {
             window.remove_window();
             return;
         }
-        self.screen.update(&self.player, cx);
+        self.screen.update(&self.player, window, cx);
         self.jump.take_if(|(_, when)| when.elapsed() > SETTLE);
         let part = (self.position() / self.player.duration().max(0.1)) as f32;
         self.slider

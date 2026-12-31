@@ -83,7 +83,8 @@ impl Player {
         };
         while let Some(message) = bus.pop() {
             match message.view() {
-                MessageView::Eos(_) => self.is_playing.set(false),
+                // or a jump back would play on
+                MessageView::Eos(_) => self.pause(),
                 MessageView::Error(e) => {
                     tracing::warn!("cannot play a video: {}", e.error());
                     self.has_failed.set(true);
@@ -230,6 +231,12 @@ mod tests {
         });
         let took = start.elapsed().as_secs_f64();
         assert!((1.5..3.).contains(&took), "{took}");
+
+        player.seek(2.);
+        until("frame after the end", || player.frame());
+        sleep(Duration::from_millis(500));
+        assert!((player.position() - 2.).abs() < 0.2);
+        assert!(!player.is_playing());
     }
 
     #[test]

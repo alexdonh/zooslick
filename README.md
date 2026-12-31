@@ -46,7 +46,7 @@ Zulip has topics, not threads. In Zooslick a channel message without a topic is 
 
 ## Build
 
-All platforms need [rustup](https://rustup.rs). The Rust version is pinned in `rust-toolchain.toml`. The phone build scripts need a Mac.
+All platforms need [rustup](https://rustup.rs). Linux also needs GStreamer: on Debian and Ubuntu `libgstreamer1.0-dev` and `libgstreamer-plugins-base1.0-dev` to build, `gstreamer1.0-plugins-good` and `gstreamer1.0-libav` to play videos. The Rust version is pinned in `rust-toolchain.toml`. The phone build scripts need a Mac.
 
 ### Desktop
 
