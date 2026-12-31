@@ -54,6 +54,8 @@ actions!(
 );
 
 const CONTEXT: &str = "Timeline";
+/// Not while somebody types, as in the editor of a message.
+const LETTERS: &str = "Timeline && !Input";
 const QUICK_REACTIONS: u32 = 3;
 /// Drawn ahead, so that older messages are asked for before the end is in view.
 const OVERDRAW: Pixels = px(800.);
@@ -67,10 +69,10 @@ pub(crate) fn init(cx: &mut App) {
         key("pageup", PageUp, Some(CONTEXT), cx),
         key("pagedown", PageDown, Some(CONTEXT), cx),
         key("end", Newest, Some(CONTEXT), cx),
-        key("r", Reply, Some(CONTEXT), cx),
-        key("e", React, Some(CONTEXT), cx),
-        key("+", React, Some(CONTEXT), cx),
-        key("s", ToggleSave, Some(CONTEXT), cx),
+        key("r", Reply, Some(LETTERS), cx),
+        key("e", React, Some(LETTERS), cx),
+        key("+", React, Some(LETTERS), cx),
+        key("s", ToggleSave, Some(LETTERS), cx),
     ];
     cx.bind_keys(keys);
 }
