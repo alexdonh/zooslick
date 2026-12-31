@@ -72,7 +72,9 @@ abstract class LiveTest {
         compose.onNode(hasTestTag("tab_home")).performClick()
         compose.onAllNodes(hasText(channel)).onFirst().performScrollTo().performClick()
         compose.waitUntilAtLeastOneExists(hasTestTag("timeline_list"), 20_000)
-        if (exists(hasTestTag("jump_to_latest"))) compose.onNode(hasTestTag("jump_to_latest")).performClick()
+        // it comes a moment later, when the list goes to the first unread message
+        val isAway = runCatching { compose.waitUntil(2_000) { exists(hasTestTag("jump_to_latest")) } }.isSuccess
+        if (isAway) compose.onNode(hasTestTag("jump_to_latest")).performClick()
     }
 
     fun back() {

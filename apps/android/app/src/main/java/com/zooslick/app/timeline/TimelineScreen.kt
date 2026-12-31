@@ -193,10 +193,12 @@ fun TimelineScreen(
         }
     }
 
-    // once, when the conversation opens with something unread
-    LaunchedEffect(model.rows.isEmpty()) {
+    // once, when the conversation opens with something unread; other rows can come before the
+    // messages, and it must not be left over for the way back from a thread
+    val hasMessages = model.rows.any { it is FfiRow.Message }
+    LaunchedEffect(hasMessages) {
         val rows = model.rows
-        if (rows.none { it is FfiRow.Message } || !model.startsAtUnread) return@LaunchedEffect
+        if (!hasMessages || !model.startsAtUnread) return@LaunchedEffect
         model.startsAtUnread = false
         val idx = rows.indexOfFirst { it is FfiRow.UnreadMarker }
         if (idx >= 0) listState.scrollToItem(rows.lastIndex - idx, -listState.layoutInfo.viewportSize.height * 3 / 4)
