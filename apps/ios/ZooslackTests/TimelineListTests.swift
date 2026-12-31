@@ -33,10 +33,11 @@ final class TimelineListTests: XCTestCase {
         list.onSeen = { [weak self] in self?.seen.formUnion($0) }
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first!
         window = UIWindow(windowScene: scene)
-        window.frame = CGRect(x: 0, y: 0, width: 390, height: 600)
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
         let screen = UIViewController()
         screen.view.addSubview(list.table)
-        list.table.frame = window.bounds
+        // below the camera, for which SwiftUI makes room in a cell
+        list.table.frame = CGRect(x: 0, y: 100, width: 390, height: 600)
         window.rootViewController = screen
         window.isHidden = false
         window.layoutIfNeeded()
@@ -216,6 +217,43 @@ final class TimelineListTests: XCTestCase {
                 RunLoop.main.run(until: Date().addingTimeInterval(0.01))
                 list.table.layoutIfNeeded()
                 if !isAtEnd(list) { problems.append("\(first)/\(unread) did not follow") }
+            }
+        }
+        XCTAssertEqual(problems, [])
+    }
+
+    /// A link leads to a message near the end, and then older ones come.
+    func testALinkedMessageNearTheEndStaysInView() {
+        var problems: [String] = []
+        for after in 5...30 {
+            let list = list(.message(1000))
+            let last = UInt64(1000 + after)
+            func rows(from first: UInt64, _ top: FfiRow) -> [FfiRow] {
+                [top] + (first...last).map { message($0) }
+            }
+            // as short as most messages are
+            list.content = { row in
+                if case .message = row { return AnyView(Text("after").frame(maxWidth: .infinity, alignment: .leading).padding(2)) }
+                return AnyView(Color.gray.frame(height: 40))
+            }
+            func check(_ what: String) {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+                let y = top(list, list.table.numberOfRows(inSection: 0) - after - 1)
+                if y < 0 || y > 580 { problems.append("\(after) \(what): \(y)") }
+            }
+            list.show([.loading])
+            list.show(rows(from: 950, .loadOlder(failed: false, paused: false)))
+            check("opened")
+            for (page, first) in [UInt64(850), 750, 650].enumerated() {
+                list.show(rows(from: first + 100, .loading))
+                check("page \(page) loads")
+                list.show(rows(from: first, .loadOlder(failed: false, paused: false)))
+                check("page \(page) came")
+                // VoiceOver and UI tests look at all rows
+                for row in 0..<list.table.numberOfRows(inSection: 0) {
+                    _ = list.table.accessibilityElement(at: row)
+                }
+                check("page \(page) read out")
             }
         }
         XCTAssertEqual(problems, [])
