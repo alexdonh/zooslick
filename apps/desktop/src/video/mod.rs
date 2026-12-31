@@ -1,10 +1,7 @@
-//! Plays a downloaded video in a window of its own. AVFoundation decodes, GPUI draws.
-// the bindings of AVFoundation have no safe calls
-#![allow(unsafe_code)]
+//! Plays a downloaded video in a window of its own. The system decodes, GPUI draws.
 
 use std::{
-    path::Path,
-    ptr::NonNull,
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
@@ -20,23 +17,34 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use objc2::{AnyThread, MainThreadMarker, MainThreadOnly, rc::Retained, runtime::AnyObject};
-use objc2_av_foundation::{
-    AVAsset, AVMediaTypeVideo, AVPlayer, AVPlayerItem, AVPlayerItemVideoOutput, AVVideoComposition,
-};
-use objc2_core_foundation::{CFRetained, CFString};
-use objc2_core_media::CMTime;
-use objc2_core_video::{
-    CVPixelBuffer, kCVPixelBufferMetalCompatibilityKey, kCVPixelBufferPixelFormatTypeKey,
-    kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
-};
-use objc2_foundation::{NSDictionary, NSNumber, NSString, NSURL};
 
 use crate::{CloseWindow, icons::IconName, key};
 
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
+mod mac;
+#[cfg(not(target_os = "macos"))]
+mod pixels;
+#[cfg(target_os = "windows")]
+mod windows;
+
+#[cfg(target_os = "linux")]
+use self::linux::Player;
+#[cfg(target_os = "macos")]
+use self::mac::{Player, Screen};
+#[cfg(not(target_os = "macos"))]
+use self::pixels::Screen;
+#[cfg(target_os = "windows")]
+use self::windows::Player;
+
+/// Of the media that core saves as files.
+const KINDS: [&str; 5] = ["m4v", "mkv", "mov", "mp4", "webm"];
 const SPEEDS: [f32; 7] = [0.5, 0.75, 1., 1.25, 1.5, 1.75, 2.];
 /// For an arrow key, in seconds.
 const STEP: f64 = 5.;
+/// Jumps stop this long before the end, where there still is a picture.
+const LAST: f64 = 0.1;
 /// The new picture comes this long after a jump, at most.
 const SETTLE: Duration = Duration::from_millis(500);
 
@@ -66,8 +74,12 @@ pub(crate) fn window(cx: &App) -> Option<AnyWindowHandle> {
     cx.try_global::<Open>()?.0
 }
 
-/// False if it is no video, or of a kind that macOS cannot play.
+/// False if it is no video, or if we know at once that it does not play.
 pub(crate) fn open(path: &Path, cx: &mut App) -> bool {
+    let kind = path.extension().unwrap_or_default().to_ascii_lowercase();
+    if !KINDS.iter().any(|known| kind == *known) {
+        return false;
+    }
     let Some(player) = Player::new(path) else {
         return false;
     };
@@ -89,8 +101,9 @@ pub(crate) fn open(path: &Path, cx: &mut App) -> bool {
         }),
         ..Default::default()
     };
+    let path = path.to_owned();
     let window = gpui_kit::open_window(options, cx, |window, cx| {
-        cx.new(|cx| Video::new(name, player, window, cx))
+        cx.new(|cx| Video::new(name, path, player, window, cx))
     });
     cx.spawn(async move |cx| match window.await {
         Ok((window, _)) => cx.update(|cx| cx.set_global(Open(Some(window)))),
@@ -100,121 +113,11 @@ pub(crate) fn open(path: &Path, cx: &mut App) -> bool {
     true
 }
 
-/// Stops when it is dropped.
-struct Player {
-    player: Retained<AVPlayer>,
-    item: Retained<AVPlayerItem>,
-    output: Retained<AVPlayerItemVideoOutput>,
-    /// In seconds.
-    duration: f64,
-}
-
-impl Player {
-    fn new(path: &Path) -> Option<Self> {
-        let main = MainThreadMarker::new()?;
-        let url = NSURL::fileURLWithPath(&NSString::from_str(path.to_str()?));
-        // SAFETY: on the main thread, and the keys belong to values of these types
-        unsafe {
-            let asset = AVAsset::assetWithURL(&url);
-            #[allow(deprecated)] // the file is on the disk, so there is nothing to wait for
-            let tracks = asset.tracksWithMediaType(AVMediaTypeVideo?);
-            if !asset.isPlayable() || tracks.is_empty() {
-                return None;
-            }
-            // the only kind of frame that GPUI draws
-            let format = NSNumber::new_u32(kCVPixelFormatType_420YpCbCr8BiPlanarFullRange);
-            let metal = NSNumber::new_bool(true);
-            let wanted: Retained<NSDictionary<NSString, AnyObject>> =
-                NSDictionary::from_slices::<NSString>(
-                    &[
-                        ns_string(kCVPixelBufferPixelFormatTypeKey),
-                        ns_string(kCVPixelBufferMetalCompatibilityKey),
-                    ],
-                    &[format.as_ref(), metal.as_ref()],
-                );
-            let output = AVPlayerItemVideoOutput::initWithPixelBufferAttributes(
-                AVPlayerItemVideoOutput::alloc(),
-                Some(&wanted),
-            );
-            let item = AVPlayerItem::playerItemWithAsset(&asset, main);
-            // turns what a phone filmed upright
-            #[allow(deprecated)]
-            let upright = AVVideoComposition::videoCompositionWithPropertiesOfAsset(&asset);
-            item.setVideoComposition(Some(&upright));
-            item.addOutput(&output);
-            let player = AVPlayer::initWithPlayerItem(AVPlayer::alloc(main), Some(&item));
-            Some(Self {
-                duration: seconds(asset.duration()),
-                player,
-                item,
-                output,
-            })
-        }
-    }
-
-    fn is_playing(&self) -> bool {
-        // SAFETY: on the main thread, as in all of these
-        unsafe { self.player.rate() != 0. }
-    }
-
-    fn play(&self, speed: f32) {
-        if self.position() >= self.duration - 0.05 {
-            self.seek(0.);
-        }
-        unsafe { self.player.setRate(speed) }
-    }
-
-    fn pause(&self) {
-        unsafe { self.player.pause() }
-    }
-
-    fn set_muted(&self, is_muted: bool) {
-        unsafe { self.player.setMuted(is_muted) }
-    }
-
-    fn position(&self) -> f64 {
-        unsafe { seconds(self.item.currentTime()) }
-    }
-
-    fn seek(&self, to: f64) {
-        unsafe {
-            let (to, exactly) = (CMTime::with_seconds(to, 600), CMTime::new(0, 1));
-            let (player, before) = (&self.player, exactly);
-            player.seekToTime_toleranceBefore_toleranceAfter(to, before, exactly);
-        }
-    }
-
-    /// `None` if the last one is still right.
-    fn frame(&self) -> Option<CFRetained<CVPixelBuffer>> {
-        unsafe {
-            let now = self.item.currentTime();
-            if !self.output.hasNewPixelBufferForItemTime(now) {
-                return None;
-            }
-            let output = &self.output;
-            let frame =
-                output.copyPixelBufferForItemTime_itemTimeForDisplay(now, std::ptr::null_mut())?;
-            Some(CFRetained::retain(NonNull::from(&*frame)))
-        }
-    }
-}
-
-/// They are the same thing to the system.
-fn ns_string(text: &CFString) -> &NSString {
-    // SAFETY: toll-free bridged
-    unsafe { &*std::ptr::from_ref(text).cast() }
-}
-
-/// 0 while it is not known.
-fn seconds(time: CMTime) -> f64 {
-    let seconds = unsafe { time.seconds() };
-    if seconds.is_finite() { seconds } else { 0. }
-}
-
 struct Video {
     name: SharedString,
+    path: PathBuf,
     player: Player,
-    frame: Option<CFRetained<CVPixelBuffer>>,
+    screen: Screen,
     speed: f32,
     is_muted: bool,
     /// Where to and when, until the player is there.
@@ -229,17 +132,16 @@ struct Video {
 impl Video {
     fn new(
         name: SharedString,
+        path: PathBuf,
         player: Player,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let slider = cx.new(|_| {
-            let end = player.duration.max(0.1) as f32;
-            SliderState::new().min(0.).max(end).step(0.01)
-        });
+        // of the whole, as the length is not known at first
+        let slider = cx.new(|_| SliderState::new().min(0.).max(1.).step(0.0001));
         let events = cx.subscribe_in(&slider, window, |this, _, event, window, cx| {
             if let SliderEvent::Change(to) = event {
-                this.seek(to.end().into(), window, cx);
+                this.seek(f64::from(to.end()) * this.player.duration(), window, cx);
             }
         });
         let focus = cx.focus_handle();
@@ -247,8 +149,9 @@ impl Video {
         player.play(1.);
         let mut this = Self {
             name,
+            path,
             player,
-            frame: None,
+            screen: Screen::default(),
             speed: 1.,
             is_muted: false,
             jump: Some((0., Instant::now())),
@@ -277,13 +180,17 @@ impl Video {
     /// Goes on while it plays, and after a jump until the picture is there.
     fn tick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.is_waiting = false;
-        if let Some(frame) = self.player.frame() {
-            self.frame = Some(frame);
+        if self.player.has_failed() {
+            // another program may know this kind
+            cx.open_with_system(&self.path);
+            window.remove_window();
+            return;
         }
+        self.screen.update(&self.player, cx);
         self.jump.take_if(|(_, when)| when.elapsed() > SETTLE);
-        let position = self.position() as f32;
+        let part = (self.position() / self.player.duration().max(0.1)) as f32;
         self.slider
-            .update(cx, |slider, cx| slider.set_value(position, window, cx));
+            .update(cx, |slider, cx| slider.set_value(part, window, cx));
         if self.player.is_playing() || self.jump.is_some() {
             self.wait(window, cx);
         }
@@ -291,7 +198,7 @@ impl Video {
     }
 
     fn seek(&mut self, to: f64, window: &mut Window, cx: &mut Context<Self>) {
-        let to = to.clamp(0., self.player.duration);
+        let to = to.clamp(0., (self.player.duration() - LAST).max(0.));
         self.player.seek(to);
         self.jump = Some((to, Instant::now()));
         self.wait(window, cx);
@@ -301,6 +208,9 @@ impl Video {
         if self.player.is_playing() {
             self.player.pause();
         } else {
+            if self.position() >= self.player.duration() - LAST - 0.05 {
+                self.seek(0., window, cx);
+            }
             self.player.play(self.speed);
         }
         self.wait(window, cx);
@@ -359,7 +269,7 @@ impl Video {
         let time = format!(
             "{} / {}",
             clock(self.position()),
-            clock(self.player.duration)
+            clock(self.player.duration())
         );
         h_flex()
             .flex_none()
@@ -386,7 +296,6 @@ impl Video {
 
 impl Render for Video {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let frame = self.frame.clone().map(|frame| surface(frame).size_full());
         v_flex()
             .id("video")
             .test_support()
@@ -423,7 +332,7 @@ impl Render for Video {
                     .min_h_0()
                     .w_full()
                     .on_click(cx.listener(|this, _, window, cx| this.play_or_pause(window, cx)))
-                    .children(frame),
+                    .children(self.screen.draw()),
             )
             .child(self.controls(cx))
     }

@@ -1204,12 +1204,9 @@ pub(crate) fn open_link<V: EventEmitter<E>, E: 'static>(
 
 /// Videos play here where we can, all else in the player of the system.
 fn open_file(path: &std::path::Path, cx: &mut App) {
-    // ponytail: GPUI draws video frames on macOS only; Windows and Linux need a player library
-    #[cfg(target_os = "macos")]
-    if crate::video::open(path, cx) {
-        return;
+    if !crate::video::open(path, cx) {
+        cx.open_with_system(path);
     }
-    cx.open_with_system(path);
 }
 
 /// Seconds since 1970.

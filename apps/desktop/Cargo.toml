@@ -33,6 +33,17 @@ objc2-core-media.workspace = true
 objc2-core-video.workspace = true
 objc2-foundation.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+gstreamer.workspace = true
+gstreamer-app.workspace = true
+gstreamer-video.workspace = true
+image.workspace = true
+
+[target.'cfg(target_os = "windows")'.dependencies]
+image.workspace = true
+windows.workspace = true
+windows-core.workspace = true
+
 [target.'cfg(target_os = "windows")'.build-dependencies]
 embed-resource.workspace = true
 

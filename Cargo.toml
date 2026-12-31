@@ -29,8 +29,12 @@ futures-executor = "0.3"
 futures-util = { version = "0.3", default-features = false }
 getrandom = "0.4"
 gpui-kit = "=1.2.0"
+gstreamer = "0.25"
+gstreamer-app = "0.25"
+gstreamer-video = "0.25"
 html5ever = "0.40"
 icu_normalizer = { version = "2.2", default-features = false, features = ["compiled_data"] }
+image = { version = "0.25", default-features = false }
 insta = "1.49"
 jsonwebtoken = { version = "12", features = ["aws_lc_rs"] }
 markup5ever_rcdom = "0.40"
@@ -57,6 +61,8 @@ uniffi = "0.33"
 unicode-segmentation = "1.14"
 tray-icon = { version = "0.29", default-features = false, features = ["ksni"] }
 url = { version = "2", features = ["serde"] }
+windows = { version = "0.62", features = ["Win32_Graphics_Dxgi_Common", "Win32_Graphics_Imaging", "Win32_Media_MediaFoundation", "Win32_System_Com"] }
+windows-core = "0.62"
 wiremock = "0.6"
 zooslick-api = { path = "crates/zulip-api" }
 zooslick-core = { path = "crates/core" }
