@@ -558,3 +558,29 @@ fn message_addresses_lead_back() {
     let url = address(&realm(), &channels, 8, &Conversation::dm(vec![9, 3], 8), 42);
     assert_eq!(url, "https://zulip.example.com/#narrow/dm/3,8,9/near/42");
 }
+
+#[test]
+fn pictures_need_no_line_breaks() {
+    let (one, two) = (
+        r#"<img alt="1.png" src="/1.png">"#,
+        r#"<img alt="2.png" src="/2.png">"#,
+    );
+    let shape = |html: &str| -> String {
+        let blocks = blocks(html);
+        let [Block::Paragraph(inlines)] = &blocks[..] else {
+            panic!("{blocks:?}")
+        };
+        let letter = |inline: &Inline| match inline {
+            Inline::InlineImage(_) => 'i',
+            Inline::LineBreak => '/',
+            _ => 't',
+        };
+        inlines.iter().map(letter).collect()
+    };
+    let after_text = format!("<p>hi<br>\n{one}<br>\n{two}</p>");
+    assert_eq!(shape(&after_text), "tii");
+    assert_eq!(plain_text(&blocks(&after_text)), "hi\n1.png\n2.png");
+    assert_eq!(shape(&format!("<p>{one}<br>\n{two}<br>\nhi</p>")), "iit");
+    // the text around a picture stays on two lines where pictures go below it
+    assert_eq!(shape(&format!("<p>a<br>\n{one}<br>\nb</p>")), "ti/t");
+}

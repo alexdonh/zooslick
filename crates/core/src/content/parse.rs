@@ -249,7 +249,7 @@ impl Parser<'_> {
         if let NodeData::Text { contents } = &node.data {
             let contents = contents.borrow();
             // the server writes a line break as `<br>` and a newline
-            let after_break = matches!(out.last(), Some(Inline::LineBreak));
+            let after_break = matches!(out.last(), Some(Inline::LineBreak)) || only_images(out);
             let text = match contents.strip_prefix('\n') {
                 Some(rest) if after_break => rest,
                 _ => &contents,
@@ -272,6 +272,8 @@ impl Parser<'_> {
         let inner = || self.inner_inlines(node, mark, depth);
         let inline = match tag(node) {
             "" => return, // a comment
+            // pictures have a line of their own anyway
+            "br" if only_images(out) => return,
             "br" => Some(Inline::LineBreak),
             "strong" | "b" => Some(Inline::Bold(inner())),
             "em" | "i" => Some(Inline::Italic(inner())),
@@ -315,7 +317,12 @@ impl Parser<'_> {
             _ => None,
         };
         match inline {
-            Some(inline) => out.push(inline),
+            Some(inline) => {
+                if is_image(&inline) && matches!(out.last(), Some(Inline::LineBreak)) {
+                    out.pop();
+                }
+                out.push(inline);
+            }
             None => out.extend(unknown(node).map(Inline::UnknownInline)),
         }
     }
@@ -331,6 +338,14 @@ impl Parser<'_> {
             content: vec![Inline::Text { text, mark: None }],
         })
     }
+}
+
+fn is_image(inline: &Inline) -> bool {
+    matches!(inline, Inline::InlineImage(_))
+}
+
+fn only_images(inlines: &[Inline]) -> bool {
+    !inlines.is_empty() && inlines.iter().all(is_image)
 }
 
 fn changed(node: &Handle) -> Option<Mark> {

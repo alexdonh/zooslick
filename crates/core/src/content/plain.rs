@@ -79,7 +79,12 @@ fn add_inlines(out: &mut String, content: &[Inline]) {
             | Inline::Math(text)
             | Inline::UnknownInline(text) => *out += text,
             Inline::UnicodeEmoji { emoji, .. } => *out += emoji,
-            Inline::InlineImage(image) => *out += image.alt.as_deref().unwrap_or("Image"),
+            Inline::InlineImage(image) => {
+                if !out.is_empty() && !out.ends_with(char::is_whitespace) {
+                    out.push('\n');
+                }
+                *out += image.alt.as_deref().unwrap_or("Image");
+            }
             Inline::Time { seconds, .. } => *out += &super::local_time(*seconds),
         }
     }

@@ -165,6 +165,10 @@ impl Flattener<'_> {
                 mark(&mut look.style, *why, colors);
                 self.push(text, look);
             }
+            // a picture has a line of its own
+            Inline::LineBreak
+                if self.runs.text.is_empty()
+                    && matches!(self.pieces.last(), Some(Piece::Image(_))) => {}
             Inline::LineBreak => self.push("\n", look),
             Inline::Bold(content) => {
                 look.style.font_weight = Some(FontWeight::BOLD);
@@ -392,6 +396,25 @@ mod tests {
         assert_eq!(before.text, "see one");
         assert_eq!(after.text, "two");
         assert_eq!(after.spots[0].range, 0..3);
+    }
+
+    #[test]
+    fn text_after_an_image_starts_without_an_empty_line() {
+        let image = Inline::InlineImage(Image {
+            url: "https://a.example/i.png".into(),
+            original: None,
+            width: None,
+            height: None,
+            animated: false,
+            loading: false,
+            alt: None,
+        });
+        let content = [text("one"), image, Inline::LineBreak, text("two")];
+        let pieces = flatten(&content, &ContentColors::new(true), true);
+        let [Piece::Text(_), Piece::Image(_), Piece::Text(after)] = &pieces[..] else {
+            panic!("{pieces:?}")
+        };
+        assert_eq!(after.text, "two");
     }
 
     #[test]
