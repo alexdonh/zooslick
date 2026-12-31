@@ -54,7 +54,7 @@ private val DarkMuted = Color(0xFFABABAD)
 private val DarkBorder = Color(0xFF35373B)
 private val DarkAccent = Color(0xFF1D9BD1)
 // darker than on the desktop: links on it have to stay readable
-private val DarkMention = Color(0xFF3D3416)
+private val DarkMention = Color(0xFF3A3115)
 private val DarkMentionText = Color(0xFF5CB9E9)
 private val DarkContainer = Color(0xFF17394A)
 private val DarkDanger = Color(0xFFF2738F)
