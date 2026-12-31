@@ -102,6 +102,17 @@ fn live_unreads_feed_sidebar_filter_and_context_menus(cx: &mut TestAppContext) {
     act(cx, window, |w, cx| w.click(recent_row, cx));
     wait(cx, window, "opened timeline", has("composer"));
 
+    // The button of the section leads to the direct messages, each with its last one.
+    act(cx, window, |w, cx| w.click("all-dms", cx));
+    wait(cx, window, "direct messages", |w, _| {
+        if w.try_find("recent-list").is_none() {
+            return false;
+        }
+        let rows = w.within("recent-list").elements();
+        let mut labels = rows.iter().filter_map(|row| row.label());
+        labels.any(|label| label.starts_with("Alice"))
+    });
+
     // Sidebar filter narrows visible channels; Escape clears filter.
     act(cx, window, |w, cx| {
         w.click("sidebar-filter", cx);

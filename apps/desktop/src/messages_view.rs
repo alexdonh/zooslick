@@ -5,7 +5,7 @@ use std::{collections::HashSet, rc::Rc};
 use gpui_kit::{
     base::TextSelection,
     component::{
-        ActiveTheme, Sizable,
+        ActiveTheme, Icon, Sizable,
         button::{Button, ButtonVariants},
         h_flex,
         scroll::ScrollableElement,
@@ -17,8 +17,8 @@ use gpui_kit::{
 use zooslack_core::{
     Result,
     vm::{
-        ListDiff, ListedMessage, MessageList, MessageListRow, MessageScope, ReactionRow,
-        TimelineStart, apply,
+        ActivityKind, ListDiff, ListedMessage, MessageList, MessageListRow, MessageScope,
+        ReactionRow, TimelineStart, apply,
     },
 };
 
@@ -215,6 +215,8 @@ impl MessagesView {
         let id = row.message.message_id;
         let is_chosen = has_focus && self.chosen == Some(id);
         let spoilers = &self.open_spoilers;
+        let shows_reactions =
+            self.scope == MessageScope::Reactions || row.kind == Some(ActivityKind::Reaction);
         let card = message_card(
             self.account,
             &row.message,
@@ -230,12 +232,32 @@ impl MessagesView {
                 this.open_message(index, cx);
             }
         }))
-        .when(self.scope == MessageScope::Reactions, |card| {
+        .when(shows_reactions, |card| {
             card.child(self.reactions(&row.reactions, cx))
         })
-        .when(row.is_unread, |card| {
+        .when(row.is_unread || row.kind.is_some(), |card| {
+            let muted = cx.theme().muted_foreground;
+            let kind = row.kind.map(|kind| {
+                let (icon, name) = match kind {
+                    ActivityKind::Mention => (IconName::AtSign, "Mention"),
+                    ActivityKind::Thread => (IconName::MessageSquareText, "Thread"),
+                    ActivityKind::Reaction => (IconName::FaceSlightlySmiling, "Reaction"),
+                };
+                h_flex()
+                    .gap_1()
+                    .text_size(px(12.))
+                    .text_color(muted)
+                    .child(Icon::new(icon).xsmall())
+                    .child(name)
+            });
             let dot = div().size(px(8.)).rounded_full().bg(theme::badge());
-            card.child(div().absolute().top_4().right_3().child(dot))
+            let corner = h_flex().absolute().top_3().right_3().pl_2().gap_2();
+            card.child(
+                corner
+                    .bg(cx.theme().background)
+                    .children(kind)
+                    .when(row.is_unread, |corner| corner.child(dot)),
+            )
         })
         .when(self.scope == MessageScope::Saved, |card| {
             let remove = Button::new(("unsave", id))
@@ -286,7 +308,8 @@ impl Render for MessagesView {
                 MessageScope::All => "No messages yet.",
                 MessageScope::Mentions => "Messages that mention you show up here.",
                 MessageScope::Followed => "New messages in threads that you follow show up here.",
-                MessageScope::Activity | MessageScope::UnreadActivity => "Nothing new for you.",
+                MessageScope::Activity => "Mentions, followed threads and reactions show up here.",
+                MessageScope::UnreadActivity => "You are all caught up.",
                 MessageScope::Reactions => "Reactions to your messages show up here.",
                 MessageScope::Saved => "Save a message with its bookmark button to find it here.",
                 MessageScope::Sent => "Messages you send show up here.",

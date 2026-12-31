@@ -65,6 +65,7 @@ fn follows_updates_and_the_keyboard(cx: &mut TestAppContext) {
                 SidebarEvent::Open(TimelineTarget::Dm { user_ids }) => format!("dm {user_ids:?}"),
                 SidebarEvent::OpenUnreads => "unreads".into(),
                 SidebarEvent::OpenFeed => "feed".into(),
+                SidebarEvent::OpenDms => "dms".into(),
                 SidebarEvent::OpenThreads => "threads".into(),
                 SidebarEvent::OpenPage(_) => "page".into(),
                 SidebarEvent::OpenMyFiles => "my-files".into(),

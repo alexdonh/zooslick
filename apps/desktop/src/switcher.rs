@@ -33,10 +33,26 @@ pub(crate) fn init(cx: &mut App) {
     ]);
 }
 
+/// Which places are offered.
+#[derive(Clone, Copy)]
+pub struct Offer {
+    pub placeholder: &'static str,
+    /// Goes before what is typed: `@` finds only people.
+    pub prefix: &'static str,
+    pub is_wanted: fn(&SwitcherRow) -> bool,
+}
+
+const EVERYTHING: Offer = Offer {
+    placeholder: "Find channels (#), people (@) and threads",
+    prefix: "",
+    is_wanted: |_| true,
+};
+
 type Open = Box<dyn Fn(TimelineTarget, &mut Window, &mut App)>;
 
 pub struct Switcher {
     account: i64,
+    offer: Offer,
     dialog: Option<DialogId>,
     input: Entity<InputState>,
     rows: Vec<SwitcherRow>,
@@ -54,7 +70,18 @@ impl Switcher {
         window: &mut Window,
         cx: &mut App,
     ) {
-        let view = cx.new(|cx| Self::new(account, Box::new(open), window, cx));
+        Self::show_only(account, title, EVERYTHING, open, window, cx);
+    }
+
+    pub fn show_only(
+        account: i64,
+        title: &'static str,
+        offer: Offer,
+        open: impl Fn(TimelineTarget, &mut Window, &mut App) + 'static,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let view = cx.new(|cx| Self::new(account, offer, Box::new(open), window, cx));
         let (content, is_new) = (view.clone(), std::cell::Cell::new(true));
         let dialog = window.open_dialog(cx, move |dialog, window, cx| {
             if is_new.replace(false) {
@@ -69,10 +96,14 @@ impl Switcher {
         view.update(cx, |this, _| this.dialog = Some(dialog));
     }
 
-    fn new(account: i64, open: Open, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let input = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("Find channels (#), people (@) and threads")
-        });
+    fn new(
+        account: i64,
+        offer: Offer,
+        open: Open,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(offer.placeholder));
         let events = cx.subscribe_in(&input, window, |this, _, event, window, cx| match event {
             InputEvent::Change => this.find(cx),
             InputEvent::PressEnter { .. } => this.pick(this.chosen, window, cx),
@@ -80,6 +111,7 @@ impl Switcher {
         });
         let mut this = Self {
             account,
+            offer,
             dialog: None,
             input,
             rows: vec![],
@@ -93,9 +125,9 @@ impl Switcher {
     }
 
     fn find(&mut self, cx: &mut Context<Self>) {
-        let query = self.input.read(cx).value();
+        let query = format!("{}{}", self.offer.prefix, self.input.read(cx).value());
         match core(cx).find_places(self.account, &query) {
-            Ok(rows) => self.rows = rows,
+            Ok(rows) => self.rows = rows.into_iter().filter(self.offer.is_wanted).collect(),
             Err(e) => Accounts::notify(&e, cx),
         }
         self.chosen = 0;
@@ -140,7 +172,7 @@ impl Switcher {
                     None => format!("Channel {}", row.name),
                 };
                 let note = note.map(|note| hint(note.into()));
-                (label, channel_content(row).children(note))
+                (label, channel_content(row, theme.background).children(note))
             }
             SwitcherRow::Dm(row) => (
                 row.name.clone(),

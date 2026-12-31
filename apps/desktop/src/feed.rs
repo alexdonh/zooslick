@@ -32,7 +32,7 @@ use crate::{
     key,
     list_page::{PageEvent, nothing, request},
     messages_view::MessagesView,
-    people::{presence_dot, status_image},
+    people::{bot_badge, presence_dot, status_image},
     rail::badge,
     theme,
 };
@@ -54,6 +54,7 @@ pub(crate) fn init(cx: &mut App) {
 enum FeedTab {
     All,
     Recent,
+    Dms,
 }
 
 pub struct FeedView {
@@ -88,14 +89,22 @@ impl FeedView {
                 Content::new(view, cx)
             }
             FeedTab::Recent => {
-                let view = RecentView::open(self.account, cx)?;
-                Content::new(view, cx)
+                let list = core(cx).recent_conversations(self.account)?;
+                Content::new(RecentView::new(self.account, list, cx), cx)
+            }
+            FeedTab::Dms => {
+                let list = core(cx).recent_dms(self.account)?;
+                Content::new(RecentView::new(self.account, list, cx), cx)
             }
         };
         self.tab = which;
         self.content = Some(content);
         cx.notify();
         Ok(())
+    }
+
+    pub fn show_dms(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.choose(FeedTab::Dms, window, cx);
     }
 
     fn choose(&mut self, which: FeedTab, window: &mut Window, cx: &mut Context<Self>) {
@@ -134,6 +143,7 @@ impl Render for FeedView {
         let tabs = [
             (FeedTab::All, "tab-all-messages", "All messages"),
             (FeedTab::Recent, "tab-recent", "Recent conversations"),
+            (FeedTab::Dms, "tab-dms", "Direct messages"),
         ]
         .into_iter()
         .map(|(which, id, label)| {
@@ -170,10 +180,9 @@ struct RecentView {
 impl EventEmitter<PageEvent> for RecentView {}
 
 impl RecentView {
-    fn open(account: i64, cx: &mut App) -> Result<Entity<Self>> {
-        let list = core(cx).recent_conversations(account)?;
+    fn new(account: i64, list: RecentList, cx: &mut App) -> Entity<Self> {
         let updates = list.updates();
-        Ok(cx.new(|cx| {
+        cx.new(|cx| {
             let follow = cx.spawn(async move |this, cx| {
                 while let Ok(diffs) = updates.recv().await {
                     let update = |this: &mut Self, cx: &mut Context<Self>| {
@@ -194,7 +203,7 @@ impl RecentView {
                 scroll: UniformListScrollHandle::new(),
                 _updates: follow,
             }
-        }))
+        })
     }
 
     fn cursor_index(&self) -> Option<usize> {
@@ -310,6 +319,8 @@ impl RecentView {
         let theme = cx.theme();
         let account = self.account;
         let when = match local_day(row.timestamp).as_str() {
+            // its last message is not known yet
+            _ if row.timestamp == 0 => String::new(),
             "Today" => local_clock(row.timestamp),
             day => day.to_owned(),
         };
@@ -353,7 +364,7 @@ impl RecentView {
                 } else {
                     IconName::Hash
                 };
-                let tint = theme::hex_color(channel_color);
+                let tint = theme::channel_color(channel_color, theme.background);
                 h_flex()
                     .gap_2()
                     .min_w_0()
@@ -381,7 +392,10 @@ impl RecentView {
                     )
             }
             RecentPlace::Dm {
-                name, status_emoji, ..
+                name,
+                status_emoji,
+                is_bot,
+                ..
             } => h_flex()
                 .gap_1()
                 .min_w_0()
@@ -392,6 +406,7 @@ impl RecentView {
                         .when(row.unread > 0, |el| el.font_weight(FontWeight::BOLD))
                         .child(name.clone()),
                 )
+                .when(*is_bot, |line| line.child(bot_badge(cx)))
                 .children(
                     status_emoji
                         .as_ref()
@@ -440,7 +455,7 @@ impl RecentView {
                     .min_w_0()
                     .truncate()
                     .text_color(theme.muted_foreground)
-                    .child(format!("{}: {}", row.sender_name, row.text)),
+                    .child(last_message(row)),
             )
             .when(row.unread > 0, |line| line.child(badge(row.unread)))
             .children(mark_read);
@@ -466,7 +481,15 @@ fn label(row: &RecentConversation) -> String {
     if row.unread > 0 {
         text += &format!(", {} unread", row.unread);
     }
-    text + &format!(", {}: {}", row.sender_name, row.text)
+    text + ", " + &last_message(row)
+}
+
+/// Without a sender where the name of the conversation says it.
+fn last_message(row: &RecentConversation) -> String {
+    match row.sender_name.as_str() {
+        "" => row.text.clone(),
+        sender => format!("{sender}: {}", row.text),
+    }
 }
 
 impl Focusable for RecentView {

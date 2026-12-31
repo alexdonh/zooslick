@@ -54,6 +54,7 @@ pub enum SidebarEvent {
     Open(TimelineTarget),
     OpenUnreads,
     OpenFeed,
+    OpenDms,
     OpenThreads,
     OpenPage(Page),
     OpenMyFiles,
@@ -444,19 +445,30 @@ impl Sidebar {
                     ElementId::Name(format!("section-{}", section_name(section)).into()),
                     section_name(section),
                     section_content(section, *is_collapsed).children(match section {
-                        Section::Channels => Some(add_button(
+                        Section::Channels => vec![section_button(
                             "browse",
+                            IconName::Plus,
                             "Browse channels",
                             || SidebarEvent::Browse,
                             cx,
-                        )),
-                        Section::Dms => Some(add_button(
-                            "new-message",
-                            "New message",
-                            || SidebarEvent::NewMessage,
-                            cx,
-                        )),
-                        _ => None,
+                        )],
+                        Section::Dms => vec![
+                            section_button(
+                                "all-dms",
+                                IconName::List,
+                                "All direct messages",
+                                || SidebarEvent::OpenDms,
+                                cx,
+                            ),
+                            section_button(
+                                "new-message",
+                                IconName::Plus,
+                                "New message",
+                                || SidebarEvent::NewMessage,
+                                cx,
+                            ),
+                        ],
+                        _ => vec![],
                     }),
                     false,
                     false,
@@ -477,7 +489,7 @@ impl Sidebar {
                 SidebarRow::Channel(row) => (
                     ("channel", row.id).into(),
                     label(&row.name, row.unread, row.mentions, row.is_muted),
-                    channel_content_styled(row, !is_open),
+                    channel_content_styled(row, (!is_open).then_some(theme.sidebar)),
                     row.unread > 0,
                     row.is_muted,
                 ),
@@ -754,9 +766,10 @@ fn inactive_content(title: String, is_expanded: bool) -> Div {
         .child(name(title))
 }
 
-/// Adds to the list.
-fn add_button(
+/// Does something with the list below.
+fn section_button(
     id: &'static str,
+    icon: IconName,
     label: &'static str,
     event: fn() -> SidebarEvent,
     cx: &Context<Sidebar>,
@@ -769,7 +782,7 @@ fn add_button(
     Button::new(id)
         .custom(look)
         .xsmall()
-        .icon(IconName::Plus)
+        .icon(icon)
         .accessibility_label(label)
         .tooltip(label)
         .on_click(cx.listener(move |_, _, _, cx| {
@@ -808,16 +821,17 @@ fn outgoing_content(drafts: u32, failed: Option<Hsla>) -> Div {
         .children(failed.map(|color| Icon::new(IconName::TriangleAlert).small().text_color(color)))
 }
 
-pub(crate) fn channel_content(row: &ChannelRow) -> Div {
-    channel_content_styled(row, true)
+pub(crate) fn channel_content(row: &ChannelRow, behind: Hsla) -> Div {
+    channel_content_styled(row, Some(behind))
 }
 
-fn channel_content_styled(row: &ChannelRow, use_color: bool) -> Div {
+/// `behind` is the color behind the row; without it the icon looks like the text.
+fn channel_content_styled(row: &ChannelRow, behind: Option<Hsla>) -> Div {
     let icon = match row.is_private {
         true => IconName::Lock,
         false => IconName::Hash,
     };
-    let tint = use_color.then(|| theme::hex_color(&row.color)).flatten();
+    let tint = behind.and_then(|behind| theme::channel_color(&row.color, behind));
     h_flex()
         .size_full()
         .gap_2()

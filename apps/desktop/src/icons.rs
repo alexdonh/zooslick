@@ -53,7 +53,10 @@ gpui_kit::assets::icon_assets!(
         Flag,
         Sparkles,
         Trash,
-        BellOff
+        BellOff,
+        Calendar,
+        Paperclip,
+        User
     ]
 );
 

@@ -260,7 +260,7 @@ impl UnreadsView {
         } else {
             IconName::Hash
         };
-        let tint = theme::hex_color(&channel.color);
+        let tint = theme::channel_color(&channel.color, theme.muted);
         let toggle_key = key.clone();
         let header = h_flex()
             .id(("unreads-channel", channel_id))

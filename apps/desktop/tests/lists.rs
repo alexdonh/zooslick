@@ -145,6 +145,13 @@ fn live_activity_and_later(cx: &mut TestAppContext) {
         let row = window.find("activity");
         row.label().unwrap().contains(" unread")
     });
+    // it is among the unread ones and the mentions, but it is in no thread
+    click(cx, window, "tab-unread-activity");
+    wait(cx, window, "unread mention", has(("hit", mention)));
+    click(cx, window, "tab-mentions");
+    wait(cx, window, "mention", has(("hit", mention)));
+    click(cx, window, "tab-all-activity");
+    wait(cx, window, "mention in the list", has(("hit", mention)));
 
     // the list is no conversation
     press(cx, window, "secondary-f");
@@ -169,9 +176,11 @@ fn live_activity_and_later(cx: &mut TestAppContext) {
         mine = find(&timeline, &mut rows, &text).map_or(0, |row| row.id);
         mine > 0
     });
-    click(cx, window, "tab-reactions");
     let react = core.add_reaction(alice.id, mine, "tada".into());
     runtime.block_on(react).unwrap();
+    // in the feed of everything too
+    wait(cx, window, "reaction in the feed", has(("hit", mine)));
+    click(cx, window, "tab-reactions");
     wait(cx, window, "reaction", has(("hit", mine)));
     let mut reaction = None;
     wait(cx, window, "reaction for Alice", |_, _| {

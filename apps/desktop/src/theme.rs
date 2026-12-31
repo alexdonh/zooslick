@@ -6,7 +6,7 @@ use gpui_kit::{
     component::{Theme, ThemeRegistry},
     *,
 };
-use zooslack_core::content::CodeStyle;
+use zooslack_core::{content::CodeStyle, vm::legible_color};
 
 const THEMES: &str = include_str!("../assets/themes.json");
 const FONTS: [&[u8]; 5] = [
@@ -56,6 +56,14 @@ pub fn hex_color(hex: &str) -> Option<Hsla> {
         _ => return None,
     };
     Some(rgb(value).into())
+}
+
+/// The colour of a channel, as it can be seen on `behind`.
+pub(crate) fn channel_color(hex: &str, behind: Hsla) -> Option<Hsla> {
+    hex_color(hex)?;
+    let rgb = behind.to_rgb();
+    let [r, g, b] = [rgb.r, rgb.g, rgb.b].map(|part| (part * 255.).round() as u8);
+    hex_color(&legible_color(hex, &format!("#{r:02x}{g:02x}{b:02x}")))
 }
 
 /// Behind words that ask for attention.
@@ -137,6 +145,18 @@ pub(crate) mod tests {
         };
         let (a, b) = (luminance(a) + 0.05, luminance(b) + 0.05);
         a.max(b) / a.min(b)
+    }
+
+    #[test]
+    fn channels_can_be_seen() {
+        for behind in [0xFFFFFF, 0x1A1D21, 0x3F0E40, 0x19171D] {
+            let behind = rgb(behind).into();
+            for (hex, _) in zooslack_core::vm::CHANNEL_COLORS {
+                let contrast = contrast(channel_color(hex, behind).unwrap(), behind);
+                assert!(contrast >= 2.95, "{contrast} for {hex} on {behind:?}");
+            }
+        }
+        assert_eq!(channel_color("", white()), None);
     }
 
     #[test]

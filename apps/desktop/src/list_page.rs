@@ -52,9 +52,24 @@ impl Page {
         match self {
             Page::Activity => &[
                 (
+                    Tab::Messages(MessageScope::Activity),
+                    "tab-all-activity",
+                    "All",
+                ),
+                (
+                    Tab::Messages(MessageScope::UnreadActivity),
+                    "tab-unread-activity",
+                    "Unread",
+                ),
+                (
                     Tab::Messages(MessageScope::Mentions),
                     "tab-mentions",
                     "Mentions",
+                ),
+                (
+                    Tab::Messages(MessageScope::Followed),
+                    "tab-followed",
+                    "Threads",
                 ),
                 (
                     Tab::Messages(MessageScope::Reactions),

@@ -130,6 +130,12 @@ impl AccountView {
             }
             SidebarEvent::OpenUnreads => self.open_unreads(window, cx),
             SidebarEvent::OpenFeed => self.open_feed(window, cx),
+            SidebarEvent::OpenDms => {
+                self.open_feed(window, cx);
+                if let Some(Instead::Feed(view, _)) = &self.instead {
+                    view.update(cx, |view, cx| view.show_dms(window, cx));
+                }
+            }
             SidebarEvent::OpenThreads => self.open_threads(window, cx),
             SidebarEvent::OpenPage(page) => self.open_page(*page, window, cx),
             SidebarEvent::OpenMyFiles => self.open_my_files(window, cx),
