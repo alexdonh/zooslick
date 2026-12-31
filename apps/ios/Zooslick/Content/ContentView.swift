@@ -61,6 +61,7 @@ private struct ImagesView: View {
                                 RoundedRectangle(cornerRadius: ZooslickTheme.cornerRadius)
                                     .stroke(ZooslickTheme.border(scheme), lineWidth: 1)
                             )
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(image.alt ?? "Image attachment")

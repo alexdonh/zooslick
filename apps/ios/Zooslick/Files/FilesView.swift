@@ -29,7 +29,9 @@ private func contentImage(name: String, url: String, previewUrl: String?) -> Con
 private extension View {
     func imageSheet(_ image: Binding<ContentImage?>, accountId: Int64) -> some View {
         sheet(isPresented: Binding(get: { image.wrappedValue != nil }, set: { if !$0 { image.wrappedValue = nil } })) {
-            if let image = image.wrappedValue { ImageSheet(accountId: accountId, image: image) }
+            if let image = image.wrappedValue {
+                ImageSheet(accountId: accountId, album: Album(images: [image], index: 0))
+            }
         }
     }
 }

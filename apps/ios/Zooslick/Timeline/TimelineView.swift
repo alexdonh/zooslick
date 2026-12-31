@@ -177,7 +177,7 @@ struct TimelineScreen: View {
     let destination: ConversationDestination
 
     @StateObject private var model: TimelineModel
-    @State private var openedImage: ContentImage?
+    @State private var openedImage: Album?
     @State private var openedFile: URL?
     @State private var sheet: MessageSheet?
     @State private var dialog: Dialog?
@@ -248,8 +248,8 @@ struct TimelineScreen: View {
             get: { openedImage != nil },
             set: { if !$0 { openedImage = nil } }
         )) {
-            if let image = openedImage {
-                ImageSheet(accountId: accountId, image: image)
+            if let album = openedImage {
+                ImageSheet(accountId: accountId, album: album)
             }
         }
         .sheet(item: $sheet) {
@@ -504,7 +504,7 @@ private struct TimelineRow: View {
     let accountId: Int64
     let row: FfiRow
     let openConversation: (ConversationDestination) -> Void
-    @Binding var openedImage: ContentImage?
+    @Binding var openedImage: Album?
     /// Sound or video that was downloaded for the player of the system.
     @Binding var openedFile: URL?
     @Binding var sheet: MessageSheet?
@@ -582,7 +582,7 @@ private struct TimelineRow: View {
                 message: msg,
                 isLinked: msg.id == model?.linked,
                 onOpenLink: { handleLink($0) },
-                onOpenImage: { openedImage = $0 },
+                onOpenImage: { openedImage = albumOf(blocks: msg.content, image: $0) },
                 onOpenThread: {
                     if let target = model?.threadTarget(msg.id) {
                         openConversation(ConversationDestination(accountId: accountId, target: target))
@@ -602,28 +602,6 @@ private struct TimelineRow: View {
             return
         }
         openLink(url, core: app.core, accountId: accountId, conversation: openConversation) { openedFile = $0 }
-    }
-}
-
-struct ImageSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    let accountId: Int64
-    let image: ContentImage
-
-    var body: some View {
-        NavigationStack {
-            ZooslickAsyncImage(accountId: accountId, url: imageFullUrl(image: image), contentMode: .fit)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding()
-                .accessibilityLabel(image.alt ?? "Image")
-                .navigationTitle(image.alt ?? "Image")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { dismiss() }
-                    }
-                }
-        }
     }
 }
 

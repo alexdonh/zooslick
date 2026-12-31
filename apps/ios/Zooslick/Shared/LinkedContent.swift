@@ -28,7 +28,7 @@ struct LinkedContent: View {
     let blocks: [Block]
     let open: (ConversationDestination) -> Void
 
-    @State private var image: ContentImage?
+    @State private var album: Album?
     @State private var file: URL?
     @State private var person: UInt64?
 
@@ -42,14 +42,14 @@ struct LinkedContent: View {
                 }
                 openLink(url, core: app.core, accountId: accountId, conversation: open) { file = $0 }
             },
-            onOpenImage: { image = $0 }
+            onOpenImage: { album = albumOf(blocks: blocks, image: $0) }
         )
         .quickLookPreview($file)
         .sheet(isPresented: Binding(get: { person != nil }, set: { if !$0 { person = nil } })) {
             if let person { ProfileSheet(accountId: accountId, userId: person, open: open) }
         }
-        .sheet(isPresented: Binding(get: { image != nil }, set: { if !$0 { image = nil } })) {
-            if let image { ImageSheet(accountId: accountId, image: image) }
+        .sheet(isPresented: Binding(get: { album != nil }, set: { if !$0 { album = nil } })) {
+            if let album { ImageSheet(accountId: accountId, album: album) }
         }
     }
 }

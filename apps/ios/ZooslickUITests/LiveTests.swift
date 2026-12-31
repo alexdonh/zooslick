@@ -185,6 +185,53 @@ final class LiveTests: LiveTestCase {
         shot("dm")
     }
 
+    /// Swipes stay among the images of one message, without the quoted one.
+    func testImagesTurnZoomAndClose() throws {
+        let names = ["first", "second", "quoted"].map { "\($0)-\(UUID().uuidString.prefix(6)).gif" }
+        let links = try names.map { "![\($0)](\(try uploadFile($0)))" }
+        openAtEnd("general")
+        try call("bob", "POST", "messages", [
+            "type": "channel", "to": "general", "topic": "",
+            "content": "```quote\n\(links[2])\n```\n\(links[0])\n\(links[1])",
+        ])
+        let first = app.buttons[names[0]].firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 20), "no picture in the message")
+        eventually("the picture is in view") { first.isHittable }
+        // a tap while the list still moves only stops it
+        Thread.sleep(forTimeInterval: 2)
+        first.tap()
+        XCTAssertTrue(app.staticTexts["1 of 2"].waitForExistence(timeout: 10))
+        let picture = app.images[names[0]].firstMatch
+        XCTAssertTrue(picture.waitForExistence(timeout: 10))
+        let (zoomOut, fit) = (app.buttons["Zoom out"], app.buttons["Fit to screen"])
+        XCTAssertFalse(zoomOut.isEnabled)
+
+        app.swipeLeft()
+        XCTAssertTrue(app.staticTexts["2 of 2"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Next image"].isEnabled)
+        app.buttons["Previous image"].tap()
+        XCTAssertTrue(app.staticTexts["1 of 2"].waitForExistence(timeout: 5))
+
+        picture.pinch(withScale: 2, velocity: 2)
+        eventually("a pinch zooms") { zoomOut.isEnabled }
+        shot("image zoomed")
+        app.swipeDown()
+        XCTAssertTrue(zoomOut.exists, "a drag of a zoomed image does not close it")
+        fit.tap()
+        eventually("all of it shows") { !zoomOut.isEnabled }
+        picture.doubleTap()
+        eventually("a double tap zooms") { zoomOut.isEnabled }
+        fit.tap()
+        eventually("all of it shows again") { !zoomOut.isEnabled }
+        app.buttons["Zoom in"].tap()
+        eventually("the button zooms") { zoomOut.isEnabled }
+        fit.tap()
+        eventually("all of it shows at last") { !zoomOut.isEnabled }
+        shot("image")
+        app.swipeDown(velocity: .fast)
+        XCTAssertTrue(zoomOut.waitForNonExistence(timeout: 5), "a swipe down closes")
+    }
+
     func testGallery() {
         app.buttons["Switch organization"].tap()
         app.buttons["Content gallery"].tap()
