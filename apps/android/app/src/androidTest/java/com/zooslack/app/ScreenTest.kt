@@ -4,7 +4,6 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -102,7 +101,7 @@ class ScreenTest : LiveTest() {
         cleanUp += { call("bob", "POST", "user_groups/$id/deactivate") }
         // the list is sorted, so other groups can push it off the screen
         eventually("the group in the list") {
-            runCatching { compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(group, substring = true)) }.isSuccess
+            runCatching { compose.onNode(pageList).performScrollToNode(hasText(group, substring = true)) }.isSuccess
         }
         shot("groups")
     }

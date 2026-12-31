@@ -2,7 +2,6 @@ package com.zooslack.app
 
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -94,7 +93,7 @@ class ActionTest : LiveTest() {
         compose.onNode(hasText("Reminders")).performClick()
         waitFor("Delete")
         // those of earlier runs are above it
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(news, substring = true))
+        compose.onNode(pageList).performScrollToNode(hasText(news, substring = true))
         shot("reminders")
         val reminders = call("bob", "GET", "reminders").getJSONArray("reminders")
         (0 until reminders.length()).map { reminders.getJSONObject(it) }

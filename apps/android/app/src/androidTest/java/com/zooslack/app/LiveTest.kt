@@ -6,6 +6,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -61,6 +62,9 @@ abstract class LiveTest {
         compose.waitUntil(timeout) { exists(hasText(text, substring = true)) }
         return compose.onAllNodes(hasText(text, substring = true), useUnmergedTree = true).onFirst()
     }
+
+    /** On a wide screen the list of channels is beside the page. */
+    val pageList = hasScrollToNodeAction() and !hasTestTag("home_list")
 
     fun openGeneral() = open("general")
 
