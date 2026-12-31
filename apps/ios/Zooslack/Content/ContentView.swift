@@ -303,6 +303,7 @@ private struct BlockView: View {
                 .clipShape(RoundedRectangle(cornerRadius: ZooslackTheme.cornerRadius))
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("Video link")
 
         case .linkPreview(let url, let image, let title, let description):
             Button {
