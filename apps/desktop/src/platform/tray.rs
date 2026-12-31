@@ -84,7 +84,7 @@ fn build(unread: u32) -> std::result::Result<TrayIcon, Box<dyn std::error::Error
     let menu = Menu::new();
     menu.append(&MenuItem::with_id(OPEN, "Open Zooslick", true, None))?;
     menu.append(&MenuItem::with_id(QUIT, "Quit Zooslick", true, None))?;
-    let icon = Icon::from_rgba(picture(), SIZE, SIZE)?;
+    let icon = Icon::from_rgba(PICTURE.to_vec(), SIZE, SIZE)?;
     let tray = TrayIconBuilder::new()
         .with_menu(Box::new(menu))
         .with_menu_on_left_click(cfg!(target_os = "macos"))
@@ -104,24 +104,15 @@ fn tooltip(unread: u32) -> String {
     }
 }
 
+/// Plain RGBA, so that nothing has to decode it. On macOS only the shape counts.
+#[cfg(target_os = "macos")]
+const PICTURE: &[u8] = include_bytes!("../../assets/app-icon/tray-macos-36.rgba");
+#[cfg(target_os = "macos")]
+const SIZE: u32 = 36;
+#[cfg(not(target_os = "macos"))]
+const PICTURE: &[u8] = include_bytes!("../../assets/app-icon/tray-32.rgba");
+#[cfg(not(target_os = "macos"))]
 const SIZE: u32 = 32;
-
-/// A white Z on a dark square, or on macOS only the Z, whose color does not count.
-fn picture() -> Vec<u8> {
-    let pixels = (0..SIZE).flat_map(|y| (0..SIZE).map(move |x| (x, y)));
-    let color = |(x, y)| {
-        let is_inside = (7..25).contains(&x) && (6..26).contains(&y);
-        let is_bar = !(10..22).contains(&y);
-        // from the end of the upper bar to the start of the lower one
-        let is_slash = (28..=34).contains(&(x + y));
-        match is_inside && (is_bar || is_slash) {
-            true => [255, 255, 255, 255],
-            false if cfg!(target_os = "macos") => [0; 4],
-            false => [0x3F, 0x0E, 0x40, 255],
-        }
-    };
-    pixels.flat_map(color).collect()
-}
 
 #[cfg(test)]
 mod tests {
@@ -131,7 +122,7 @@ mod tests {
 
     #[test]
     fn the_picture_fits() {
-        assert!(Icon::from_rgba(picture(), SIZE, SIZE).is_ok());
+        assert!(Icon::from_rgba(PICTURE.to_vec(), SIZE, SIZE).is_ok());
         assert_eq!(tooltip(0), "Zooslick");
         assert_eq!(tooltip(3), "Zooslick: 3 unread");
     }

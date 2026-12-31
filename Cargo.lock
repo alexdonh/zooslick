@@ -10318,6 +10318,7 @@ version = "0.1.0"
 dependencies = [
  "async-channel",
  "dirs 6.0.0",
+ "embed-resource",
  "getrandom 0.4.4",
  "gpui-kit",
  "objc2 0.6.5",

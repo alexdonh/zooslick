@@ -29,6 +29,9 @@ objc2.workspace = true
 objc2-app-kit.workspace = true
 objc2-foundation.workspace = true
 
+[target.'cfg(target_os = "windows")'.build-dependencies]
+embed-resource.workspace = true
+
 [dev-dependencies]
 gpui-kit = { workspace = true, features = ["test-support"] }
 tokio.workspace = true
