@@ -66,15 +66,18 @@ final class TimelineListTests: XCTestCase {
         for page in 1...3 {
             list.table.contentOffset.y = 30
             list.table.layoutIfNeeded()
-            let before = top(list, 1)
+            // a row above the view may still change its height
+            guard let shown = (1...100).first(where: { top(list, $0) >= 0 }) else { return XCTFail("nothing in view") }
+            let before = top(list, shown)
+            XCTAssertLessThan(before, list.table.bounds.height)
             // first the row turns into a spinner, then the messages come
             rows[0] = .loading
             list.show(rows)
-            XCTAssertEqual(top(list, 1), before, accuracy: 1, "page \(page)")
+            XCTAssertEqual(top(list, shown), before, accuracy: 1, "page \(page)")
             let first = UInt64(1000 - page * 100)
             rows = [.loadOlder(failed: false, paused: false)] + (first..<first + 100).map { message($0) } + rows.dropFirst()
             list.show(rows)
-            XCTAssertEqual(top(list, 101), before, accuracy: 1, "page \(page)")
+            XCTAssertEqual(top(list, shown + 100), before, accuracy: 1, "page \(page)")
         }
     }
 
