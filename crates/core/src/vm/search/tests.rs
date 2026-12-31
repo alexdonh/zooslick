@@ -295,7 +295,9 @@ fn live_each_filter_finds_seeded_messages() {
             tomorrow()
         )));
         for hit in hits {
-            assert!(in_content(&hit, part), "{kind}: {hit:?}");
+            // the preview of a video is an image for the server
+            let is_video = kind == "image" && in_content(&hit, "VideoLink");
+            assert!(in_content(&hit, part) || is_video, "{kind}: {hit:?}");
         }
     }
     let with_reactions = search("has:reaction from:bob in:general");
