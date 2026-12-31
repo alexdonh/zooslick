@@ -11,7 +11,7 @@ use zooslick_core::{
 };
 
 #[derive(Default)]
-struct Secrets(Mutex<HashMap<String, Vec<u8>>>);
+pub struct Secrets(Mutex<HashMap<String, Vec<u8>>>);
 
 impl SecretStore for Secrets {
     fn get(&self, key: String) -> Result<Option<Vec<u8>>> {
@@ -30,12 +30,16 @@ impl SecretStore for Secrets {
 }
 
 pub fn core() -> Option<Core> {
+    core_with(Arc::default())
+}
+
+pub fn core_with(secrets: Arc<Secrets>) -> Option<Core> {
     if std::env::var("ZULIP_LIVE").as_deref() != Ok("1") {
         return None;
     }
     std::env::set_current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).unwrap();
     let database = std::path::Path::new(":memory:");
-    Some(Core::new(database, Arc::new(Secrets::default())).unwrap())
+    Some(Core::new(database, secrets).unwrap())
 }
 
 /// Signed in and connected.

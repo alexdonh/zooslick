@@ -1,0 +1,29 @@
+# Used by test.sh, on top of ../zulip/compose.yaml. Paths are relative to that file.
+services:
+  zulip:
+    environment:
+      SETTING_ZULIP_SERVICES_URL: "https://relay.zooslick.test"
+      SETTING_ZULIP_SERVICE_PUSH_NOTIFICATIONS: "True"
+      SETTING_ZULIP_SERVICE_SUBMIT_USAGE_STATISTICS: "False"
+      # Zulip sends requests through a proxy that refuses private addresses
+      CONFIG_http_proxy__allow_ranges: "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+    volumes:
+      - "./certs/ca.crt:/usr/local/share/ca-certificates/zooslick-dev.crt:ro"
+    entrypoint:
+      - "bash"
+      - "-c"
+      # the container is made anew without this file, so its certificates are, too
+      - |
+        update-ca-certificates
+        cat /usr/local/share/ca-certificates/zooslick-dev.crt \
+          >> /home/zulip/deployments/current/.venv/lib/python3*/site-packages/certifi/cacert.pem
+        exec /sbin/entrypoint.sh app:run
+  relay-tls:
+    image: "nginx:alpine"
+    restart: "no"
+    volumes:
+      - "../push/nginx.conf:/etc/nginx/conf.d/default.conf:ro"
+      - "./certs/push:/certs:ro"
+    networks:
+      default:
+        aliases: ["relay.zooslick.test"]

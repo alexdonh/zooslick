@@ -82,6 +82,8 @@ pub enum Error {
     Push(#[from] zooslick_push_proto::Error),
     #[error("no key for this notification")]
     NoPushKey,
+    #[error("this device is not registered for notifications")]
+    NoPushDevice,
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -159,6 +161,7 @@ impl Error {
             Self::EmptyThread => "This thread has no messages any more.",
             Self::InvalidLoginLink => "This is not a sign-in link. It starts with zulip://login.",
             Self::Push(_) | Self::NoPushKey => "This notification cannot be read.",
+            Self::NoPushDevice => "This device is not set up for notifications yet.",
         };
         text.into()
     }

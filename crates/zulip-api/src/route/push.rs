@@ -38,6 +38,13 @@ impl Client {
             .await
     }
 
+    /// Has a notification sent to a device, to see whether they arrive.
+    pub async fn send_test_push(&self, device_id: u64) -> Result<()> {
+        let params = Params::new().json("device_id", &device_id);
+        let path = "mobile_push/e2ee/test_notification";
+        self.run(reqwest::Method::POST, path, params).await
+    }
+
     /// The first time with both the key and the token, later with what changed. The answer
     /// only means that the server will try; the outcome comes with an event of the device.
     pub async fn register_push(

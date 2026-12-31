@@ -110,6 +110,13 @@ impl Core {
         })
     }
 
+    /// Has the account's server send a notification to this device.
+    pub async fn send_test_push(&self, account_id: i64) -> Result<()> {
+        let (client, device_id) = self.push_device(account_id).ok_or(Error::NoPushDevice)?;
+        self.run(async move { Ok(client.send_test_push(device_id).await?) })
+            .await
+    }
+
     pub(crate) fn push_device(&self, account_id: i64) -> Option<(Client, u64)> {
         let device_id = self.session.push_device(account_id).ok()??;
         Some((self.session.client(account_id).ok()??, device_id))
