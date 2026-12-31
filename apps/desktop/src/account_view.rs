@@ -587,15 +587,25 @@ impl AccountView {
         }
     }
 
+    /// Where back or forward leads, if anywhere.
+    fn destination(&self, back: bool) -> Option<usize> {
+        let to = match back {
+            true => self.at.checked_sub(1)?,
+            false => self.at + 1,
+        };
+        (to < self.history.len()).then_some(to)
+    }
+
+    pub fn can_travel(&self, back: bool) -> bool {
+        self.destination(back).is_some()
+    }
+
     /// Back or forward.
     pub fn travel(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let to = match back {
-            true => self.at.checked_sub(1),
-            false => Some(self.at + 1),
-        };
-        let Some((to, place)) = to.and_then(|to| Some((to, self.history.get(to)?.clone()))) else {
+        let Some(to) = self.destination(back) else {
             return;
         };
+        let place = self.history[to].clone();
         self.at = to;
         match place {
             Place::Conversation(target) => {

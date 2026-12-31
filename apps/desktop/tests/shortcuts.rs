@@ -36,6 +36,20 @@ fn press(cx: &mut TestAppContext, window: AnyWindowHandle, key: &str) {
     act(cx, window, |window, cx| window.press(key, cx));
 }
 
+/// Of a mouse, over the messages.
+fn side_button(cx: &mut TestAppContext, window: AnyWindowHandle, to: NavigationDirection) {
+    let event = MouseDownEvent {
+        button: MouseButton::Navigate(to),
+        position: point(px(800.), px(400.)),
+        modifiers: Modifiers::default(),
+        click_count: 1,
+        first_mouse: false,
+    };
+    act(cx, window, |window, cx| {
+        window.dispatch_event(PlatformInput::MouseDown(event), cx);
+    });
+}
+
 fn input(cx: &mut TestAppContext, window: AnyWindowHandle, text: &str) {
     act(cx, window, |window, cx| window.input(text, cx));
 }
@@ -128,6 +142,14 @@ fn live_going_places(cx: &mut TestAppContext) {
     press(cx, window, "secondary-[");
     assert_open(cx, window, &second);
     press(cx, window, "secondary-]");
+    assert_open(cx, window, "Threads");
+    side_button(cx, window, NavigationDirection::Back);
+    assert_open(cx, window, &second);
+    side_button(cx, window, NavigationDirection::Forward);
+    assert_open(cx, window, "Threads");
+    act(cx, window, |window, cx| window.click("go-back", cx));
+    assert_open(cx, window, &second);
+    act(cx, window, |window, cx| window.click("go-forward", cx));
     assert_open(cx, window, "Threads");
     press(cx, window, "secondary-[");
     press(cx, window, "secondary-[");

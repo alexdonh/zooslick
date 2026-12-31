@@ -4,8 +4,8 @@ use std::collections::HashMap;
 
 use gpui_kit::{
     component::{
-        ActiveTheme, IconName, Sizable, TitleBar, WindowExt,
-        button::{Button, ButtonVariants},
+        ActiveTheme, Disableable, IconName, Sizable, TitleBar, WindowExt,
+        button::{Button, ButtonCustomVariant, ButtonVariants},
         h_flex, v_flex,
     },
     prelude::*,
@@ -288,6 +288,19 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &Forward, window, cx| {
                 this.with_view(cx, |view, cx| view.travel(false, window, cx));
             }))
+            // the side buttons of a mouse, and on a Mac the swipe between pages
+            .on_mouse_down(
+                MouseButton::Navigate(NavigationDirection::Back),
+                cx.listener(|this, _, window, cx| {
+                    this.with_view(cx, |view, cx| view.travel(true, window, cx));
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Navigate(NavigationDirection::Forward),
+                cx.listener(|this, _, window, cx| {
+                    this.with_view(cx, |view, cx| view.travel(false, window, cx));
+                }),
+            )
             .on_action(cx.listener(|this, _: &MarkRead, _, cx| {
                 this.with_view(cx, |view, cx| view.mark_read(cx));
             }))
@@ -307,7 +320,8 @@ impl Render for Workspace {
             .child(
                 TitleBar::new()
                     .bg(theme.sidebar)
-                    .border_color(theme.sidebar),
+                    .border_color(theme.sidebar)
+                    .children(self.travel_buttons(cx)),
             )
             .child(
                 h_flex()
@@ -330,6 +344,35 @@ impl Render for Workspace {
 }
 
 impl Workspace {
+    /// Back and forward, once there is a history to walk through.
+    fn travel_buttons(&self, cx: &Context<Self>) -> Option<Div> {
+        let (_, view) = self.view(cx)?;
+        let view = view.read(cx);
+        let theme = cx.theme();
+        let look = ButtonCustomVariant::new(cx)
+            .foreground(theme.sidebar_foreground)
+            .hover(theme.sidebar_accent)
+            .active(theme.sidebar_accent);
+        let button = |id, icon, label, back| {
+            Button::new(id)
+                .custom(look)
+                .xsmall()
+                .icon(icon)
+                .accessibility_label(label)
+                .tooltip(label)
+                .disabled(!view.can_travel(back))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.with_view(cx, |view, cx| view.travel(back, window, cx));
+                }))
+        };
+        Some(
+            h_flex()
+                .gap_1()
+                .child(button("go-back", IconName::ArrowLeft, "Back", true))
+                .child(button("go-forward", IconName::ArrowRight, "Forward", false)),
+        )
+    }
+
     /// A line across the top that stays until it is closed.
     fn notice(&self, text: SharedString, cx: &App) -> impl IntoElement {
         let accounts = self.accounts.clone();
