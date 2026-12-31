@@ -2,7 +2,8 @@
 !Cargo.toml
 !Cargo.lock
 !crates
-!services/push-relay
+!services/push-relay/Cargo.toml
+!services/push-relay/src
 !apps/desktop/Cargo.toml
 !apps/desktop/src
 !apps/desktop/build.rs

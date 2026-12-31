@@ -59,11 +59,11 @@ Write `config/relay.json`:
 
 An app that Xcode installs gets its notifications from Apple's test service, one from TestFlight or the App Store from the real one. For the first, add `"url": "https://api.sandbox.push.apple.com"` to `apns`. One relay serves only one of the two.
 
-These files are secrets. On Linux, let only the relay read them:
+These files are secrets. On Linux, let only the relay read them. Leave the folder itself readable, or Docker cannot build the next version:
 
 ```sh
-sudo chown -R 10001 config
-sudo chmod -R go= config
+sudo chown 10001 config/*
+sudo chmod 600 config/*
 ```
 
 ## 3. Start
