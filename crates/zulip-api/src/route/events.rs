@@ -51,7 +51,7 @@ mod tests {
             return;
         };
         let queue = client.register().await.unwrap().queue_id;
-        let params = Params::new().json("alert_words", &["zooslack-test"]);
+        let params = Params::new().json("alert_words", &["zooslick-test"]);
         for method in [Method::POST, Method::DELETE] {
             let params = params.clone();
             client

@@ -147,8 +147,8 @@ mod tests {
         let core = core_with(Default::default());
         let login = core.login_password(
             "zulip.localhost:8443".into(),
-            "bob@zooslack.test".into(),
-            "zooslack-dev-password".into(),
+            "bob@zooslick.test".into(),
+            "zooslick-dev-password".into(),
         );
         let bob = block_on(login).unwrap().id;
         let web = core.session.client(bob).unwrap().unwrap();

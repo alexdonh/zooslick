@@ -1,6 +1,6 @@
 //! Types shared by the `/register` snapshot, events and message routes.
 //!
-//! Only fields that Zooslack uses are listed. Types that change through `property`/`value`
+//! Only fields that Zooslick uses are listed. Types that change through `property`/`value`
 //! events also implement `Serialize`, so an update can be applied by field name.
 
 use std::collections::HashMap;

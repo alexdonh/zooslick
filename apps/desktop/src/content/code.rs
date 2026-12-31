@@ -11,7 +11,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use zooslack_core::content::CodeSpan;
+use zooslick_core::content::CodeSpan;
 
 use super::{ContentEvent, Handler, flatten, text::RichText};
 use crate::{core, icons::IconName, theme::ContentColors};

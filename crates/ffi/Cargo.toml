@@ -1,6 +1,6 @@
 [package]
-name = "zooslack-ffi"
-description = "UniFFI bindings for Zooslack iOS and Android apps"
+name = "zooslick-ffi"
+description = "UniFFI bindings for Zooslick iOS and Android apps"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -27,8 +27,8 @@ tokio.workspace = true
 tracing.workspace = true
 uniffi = { workspace = true, features = ["cli"] }
 url.workspace = true
-zooslack-api.workspace = true
-zooslack-core = { workspace = true, features = ["uniffi"] }
+zooslick-api.workspace = true
+zooslick-core = { workspace = true, features = ["uniffi"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.22"

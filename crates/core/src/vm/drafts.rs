@@ -1,5 +1,5 @@
 //! Drafts on this device and on the server. Zulip's own web app keeps its drafts to itself
-//! (as of 13.5), so the server has those of Zooslack and of other apps that do the same.
+//! (as of 13.5), so the server has those of Zooslick and of other apps that do the same.
 
 use std::{
     cmp::Reverse,
@@ -14,7 +14,7 @@ use tokio::{
     time::{sleep, timeout},
 };
 use url::Url;
-use zooslack_api::{Client, Draft as Theirs, DraftType, Effect, Error};
+use zooslick_api::{Client, Draft as Theirs, DraftType, Effect, Error};
 
 use super::{ListDiff, TimelineTarget, Title, diff::Listener, message::title, timeline};
 use crate::{

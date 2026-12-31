@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use zooslack_api::{Channel, ChannelChanges, NewChannel};
+use zooslick_api::{Channel, ChannelChanges, NewChannel};
 
 use super::fold;
 use crate::{
@@ -407,7 +407,7 @@ impl Core {
         &self,
         account_id: i64,
         channel_id: u64,
-    ) -> Result<(zooslack_api::Client, String)> {
+    ) -> Result<(zooslick_api::Client, String)> {
         let name = self.with_store(account_id, |store| {
             Ok(find(store, channel_id)?.name.clone())
         })?;

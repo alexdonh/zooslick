@@ -3,7 +3,7 @@
 use std::ops::Range;
 
 use gpui_kit::*;
-use zooslack_core::content::{CodeSpan, CodeStyle, Image, Inline, Mark, local_time};
+use zooslick_core::content::{CodeSpan, CodeStyle, Image, Inline, Mark, local_time};
 
 use crate::theme::ContentColors;
 

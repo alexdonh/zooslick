@@ -15,12 +15,12 @@ val copyDebugDevCa = tasks.register<Copy>("copyDebugDevCa") {
 }
 
 android {
-    namespace = "com.zooslack.app"
+    namespace = "com.zooslick.app"
     compileSdk = 35
     ndkVersion = "28.2.13676358"
 
     defaultConfig {
-        applicationId = "com.zooslack.app"
+        applicationId = "com.zooslick.app"
         minSdk = 28
         targetSdk = 35
         versionCode = 1

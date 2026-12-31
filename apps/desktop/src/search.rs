@@ -17,7 +17,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use zooslack_core::vm::{
+use zooslick_core::vm::{
     SearchFilter, SearchFilterKind, SearchHit, SearchQuery, SwitcherRow, TimelineStart,
     TimelineTarget, search_filters, without_search_filter,
 };
@@ -390,7 +390,7 @@ impl SearchView {
                         this.state = State::Done;
                     }
                     Err(e) => {
-                        let is_mistake = matches!(e, zooslack_core::Error::Search(_));
+                        let is_mistake = matches!(e, zooslick_core::Error::Search(_));
                         this.state = State::Failed(e.message().into(), !is_mistake);
                     }
                 }

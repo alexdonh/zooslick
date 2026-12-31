@@ -1,6 +1,6 @@
 [package]
-name = "zooslack-desktop"
-description = "Zooslack for macOS, Windows and Linux"
+name = "zooslick-desktop"
+description = "Zooslick for macOS, Windows and Linux"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -22,7 +22,7 @@ serde_json.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 tray-icon.workspace = true
-zooslack-core.workspace = true
+zooslick-core.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2.workspace = true

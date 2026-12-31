@@ -10,12 +10,12 @@ use gpui_kit::{
     *,
 };
 use tokio::runtime::Runtime;
-use zooslack_core::{
+use zooslick_core::{
     Core,
     content::plain_text,
     vm::{self, Availability, PersonRow, Row, TimelineStart, TimelineTarget},
 };
-use zooslack_desktop::accounts::Accounts;
+use zooslick_desktop::accounts::Accounts;
 
 /// Someone on a device of their own.
 struct Client {
@@ -26,7 +26,7 @@ struct Client {
 
 impl Client {
     fn new(runtime: &Runtime, core: Arc<Core>, name: &str) -> Self {
-        let email = format!("{name}@zooslack.test");
+        let email = format!("{name}@zooslick.test");
         let login = core.login_password(common::SERVER.into(), email, common::PASSWORD.into());
         let account = runtime.block_on(login).unwrap();
         core.connect(account.id).unwrap();

@@ -5,7 +5,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use zooslack_core::vm::{AccountSettings, ServerBoolSetting};
+use zooslick_core::vm::{AccountSettings, ServerBoolSetting};
 
 use crate::{core, dialog::follow, image_loader::Picture, list_page::request};
 

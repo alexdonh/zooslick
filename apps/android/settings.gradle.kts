@@ -17,5 +17,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Zooslack"
+rootProject.name = "Zooslick"
 include(":app")

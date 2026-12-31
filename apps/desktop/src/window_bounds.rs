@@ -2,7 +2,7 @@
 
 use gpui_kit::*;
 use serde_json::{Value, json};
-use zooslack_core::Core;
+use zooslick_core::Core;
 
 const KEY: &str = "window";
 

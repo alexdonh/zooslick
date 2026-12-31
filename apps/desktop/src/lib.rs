@@ -1,4 +1,4 @@
-//! Zooslack for macOS, Windows and Linux. Draws what `zooslack-core` prepares.
+//! Zooslick for macOS, Windows and Linux. Draws what `zooslick-core` prepares.
 
 mod account_view;
 pub mod accounts;
@@ -61,14 +61,14 @@ use gpui_kit::{
     },
     *,
 };
-use zooslack_core::Core;
+use zooslick_core::Core;
 
 use accounts::{Accounts, GlobalAccounts};
 use keys::Keys;
 use workspace::Workspace;
 
 actions!(
-    zooslack,
+    zooslick,
     [Quit, Hide, HideOthers, ShowAll, CloseWindow, Minimize, Zoom]
 );
 
@@ -81,7 +81,7 @@ fn core(cx: &App) -> Arc<Core> {
 }
 
 /// For what the person did not ask for and cannot help with.
-fn log_error<T>(result: zooslack_core::Result<T>) {
+fn log_error<T>(result: zooslick_core::Result<T>) {
     if let Err(e) = result {
         tracing::error!("{e}");
     }
@@ -92,7 +92,7 @@ pub fn run() {
         .with_max_level(tracing::Level::WARN)
         .init();
     if let Err(e) = start() {
-        eprintln!("Zooslack cannot start: {e}");
+        eprintln!("Zooslick cannot start: {e}");
         std::process::exit(1);
     }
 }
@@ -115,7 +115,7 @@ fn start() -> std::result::Result<(), Box<dyn std::error::Error>> {
     }
     let (keys, changes) = Keys::new();
     let keys = Arc::new(keys);
-    let core = Core::new(&dir.join("zooslack.db"), keys.clone())?;
+    let core = Core::new(&dir.join("zooslick.db"), keys.clone())?;
     let core = Arc::new(core.with_image_cache(image_dir(&dir)));
 
     let app = gpui_kit::application().with_assets(icons::Icons);
@@ -208,11 +208,11 @@ pub fn init(core: Arc<Core>, cx: &mut App) {
     platform::init(cx);
 }
 
-/// `ZOOSLACK_DATA_DIR` keeps test runs away from the real data.
+/// `ZOOSLICK_DATA_DIR` keeps test runs away from the real data.
 fn data_dir() -> std::io::Result<PathBuf> {
-    let dir = std::env::var_os("ZOOSLACK_DATA_DIR")
+    let dir = std::env::var_os("ZOOSLICK_DATA_DIR")
         .map(PathBuf::from)
-        .or_else(|| Some(dirs::data_local_dir()?.join("Zooslack")))
+        .or_else(|| Some(dirs::data_local_dir()?.join("Zooslick")))
         .ok_or_else(|| std::io::Error::other("no folder for app data"))?;
     std::fs::create_dir_all(&dir)?;
     Ok(dir)
@@ -221,7 +221,7 @@ fn data_dir() -> std::io::Result<PathBuf> {
 /// Where the system may delete, and no backup looks.
 fn image_dir(data: &Path) -> PathBuf {
     match dirs::cache_dir() {
-        Some(dir) if std::env::var_os("ZOOSLACK_DATA_DIR").is_none() => dir.join("Zooslack/images"),
+        Some(dir) if std::env::var_os("ZOOSLICK_DATA_DIR").is_none() => dir.join("Zooslick/images"),
         _ => data.join("images"),
     }
 }
@@ -237,11 +237,11 @@ fn show_window(cx: &mut App) {
         window_bounds: Some(window_bounds),
         display_id,
         window_min_size: Some(size(px(600.), px(400.))),
-        app_id: Some("com.zooslack.app".into()),
+        app_id: Some("com.zooslick.app".into()),
         ..TitleBar::window_options()
     };
     gpui_kit::open_window(options, cx, |window, cx| {
-        window.set_window_title("Zooslack");
+        window.set_window_title("Zooslick");
         cx.new(|cx| Workspace::new(window, cx))
     })
     .detach_and_log_err(cx);
@@ -266,16 +266,16 @@ fn init_menus(cx: &mut App) {
     }
     cx.bind_keys(keys);
     cx.set_menus([
-        Menu::new("Zooslack").items([
+        Menu::new("Zooslick").items([
             MenuItem::action("Settings…", keymap::OpenSettings),
             MenuItem::separator(),
             MenuItem::os_submenu("Services", SystemMenuType::Services),
             MenuItem::separator(),
-            MenuItem::action("Hide Zooslack", Hide),
+            MenuItem::action("Hide Zooslick", Hide),
             MenuItem::action("Hide Others", HideOthers),
             MenuItem::action("Show All", ShowAll),
             MenuItem::separator(),
-            MenuItem::action("Quit Zooslack", Quit),
+            MenuItem::action("Quit Zooslick", Quit),
         ]),
         Menu::new("Edit").items([
             MenuItem::os_action("Undo", Undo, OsAction::Undo),

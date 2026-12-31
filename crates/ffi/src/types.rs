@@ -1,7 +1,7 @@
-use zooslack_api::{
+use zooslick_api::{
     ExternalAuthenticationMethod, ProfileFieldType, ReactionType, Role, ServerSettings,
 };
-use zooslack_core::{
+use zooslick_core::{
     CallProvider, GifProvider,
     content::Block,
     vm::{

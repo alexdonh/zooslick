@@ -8,7 +8,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use zooslack_core::{
+use zooslick_core::{
     Result,
     content::Block,
     vm::{DraftId, ListDiff, MessageScope, SidebarKey, TimelineStart, TimelineTarget, apply},

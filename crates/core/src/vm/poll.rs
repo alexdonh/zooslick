@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
-use zooslack_api::{Message, Submessage};
+use zooslick_api::{Message, Submessage};
 
 use super::name_of;
 use crate::{Core, Error, Result, store::Store};

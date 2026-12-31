@@ -8,7 +8,7 @@ use std::{
     sync::Arc,
 };
 
-use zooslack_api::{EventData, Message, Recipient};
+use zooslick_api::{EventData, Message, Recipient};
 
 use super::{Applied, Channels, Store, TopicKey};
 
@@ -60,7 +60,7 @@ pub(crate) struct Unreads {
 }
 
 impl Unreads {
-    pub(super) fn new(unreads: zooslack_api::Unreads, self_id: u64) -> Self {
+    pub(super) fn new(unreads: zooslick_api::Unreads, self_id: u64) -> Self {
         let mut store = Self {
             by_conversation: HashMap::new(),
             places: HashMap::new(),

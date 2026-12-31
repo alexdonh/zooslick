@@ -8,7 +8,7 @@ use tokio::{
     sync::Notify,
     time::{sleep, timeout},
 };
-use zooslack_api::{
+use zooslick_api::{
     Client, Destination, Effect, Error, EventData, Message, NewMessage, SentMessage,
     VisibilityPolicy,
 };

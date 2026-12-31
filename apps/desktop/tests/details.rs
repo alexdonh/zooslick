@@ -7,11 +7,11 @@ use std::prelude::v1::test; // not the one of gpui_kit
 use common::{act, device, has, is_live, open_workspace, start, wait};
 use gpui_kit::{test::*, *};
 use tokio::runtime::Runtime;
-use zooslack_core::{
+use zooslick_core::{
     content::plain_text,
     vm::{self, MessageRow, Poll, Row, TimelineStart, TimelineTarget},
 };
-use zooslack_desktop::accounts::Accounts;
+use zooslick_desktop::accounts::Accounts;
 
 fn press_at(window: &mut Window, at: Point<Pixels>, cx: &mut App) {
     window.pointer_move(at, None, cx);
@@ -28,7 +28,7 @@ fn live_message_details(cx: &mut TestAppContext) {
     let runtime = Runtime::new().unwrap();
     let (core, phone) = (start(cx), device());
     let [bob, alice] = [(&core, "bob"), (&phone, "alice")].map(|(core, name)| {
-        let email = format!("{name}@zooslack.test");
+        let email = format!("{name}@zooslick.test");
         let login = core.login_password(common::SERVER.into(), email, common::PASSWORD.into());
         let account = runtime.block_on(login).unwrap();
         core.connect(account.id).unwrap();
@@ -189,7 +189,7 @@ fn live_todo_list_syncs_between_two_clients(cx: &mut TestAppContext) {
     let runtime = Runtime::new().unwrap();
     let (core, phone) = (start(cx), device());
     let [bob, alice] = [(&core, "bob"), (&phone, "alice")].map(|(core, name)| {
-        let email = format!("{name}@zooslack.test");
+        let email = format!("{name}@zooslick.test");
         let login = core.login_password(common::SERVER.into(), email, common::PASSWORD.into());
         let account = runtime.block_on(login).unwrap();
         core.connect(account.id).unwrap();

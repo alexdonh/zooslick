@@ -1,6 +1,6 @@
 use futures_executor::block_on;
 use serde_json::json;
-use zooslack_api::{GroupSetting, Role};
+use zooslick_api::{GroupSetting, Role};
 
 use super::*;
 use crate::{

@@ -8,7 +8,7 @@ use gpui_kit::{
     test::{TestEventExt, TestWindowExt},
     *,
 };
-use zooslack_desktop::gallery::Gallery;
+use zooslick_desktop::gallery::Gallery;
 
 /// The parts of the text that react to the pointer, with their place in the window.
 const LINK: &str = "spot-0-0";

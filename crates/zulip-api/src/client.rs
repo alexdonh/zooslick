@@ -43,7 +43,7 @@ impl Client {
             return Err(Error::InsecureRealm(realm));
         }
         let dev_ca = cfg!(debug_assertions)
-            .then(|| std::env::var_os("ZOOSLACK_DEV_CA"))
+            .then(|| std::env::var_os("ZOOSLICK_DEV_CA"))
             .flatten();
         Self::build(realm, credentials, dev_ca.as_ref().map(Path::new))
     }
@@ -60,7 +60,7 @@ impl Client {
             .https_only(realm.scheme() == "https");
         if let Some(path) = dev_ca {
             let pem = std::fs::read(path)
-                .unwrap_or_else(|e| panic!("ZOOSLACK_DEV_CA {}: {e}", path.display()));
+                .unwrap_or_else(|e| panic!("ZOOSLICK_DEV_CA {}: {e}", path.display()));
             #[cfg(target_os = "android")]
             if realm.host_str() == Some("zulip.localhost") {
                 let port = realm.port_or_known_default().unwrap_or(443);
@@ -209,7 +209,7 @@ pub async fn get_public(url: &Url, query: &[(&str, &str)]) -> Result<Vec<u8>> {
 
 fn user_agent() -> String {
     format!(
-        "Zooslack/{} ({})",
+        "Zooslick/{} ({})",
         env!("CARGO_PKG_VERSION"),
         std::env::consts::OS
     )
@@ -361,7 +361,7 @@ mod tests {
         assert_eq!(body["ok"], 1);
         let request = &server.received_requests().await.unwrap()[0];
         let agent = request.headers["user-agent"].to_str().unwrap();
-        assert!(agent.starts_with("Zooslack/"), "{agent}");
+        assert!(agent.starts_with("Zooslick/"), "{agent}");
     }
 
     #[tokio::test]

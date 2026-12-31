@@ -9,7 +9,7 @@ use gpui_kit::{
     component::{Theme, ThemeMode},
     *,
 };
-use zooslack_core::Core;
+use zooslick_core::Core;
 
 pub(crate) use view::SettingsView;
 

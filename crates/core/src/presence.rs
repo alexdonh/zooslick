@@ -6,7 +6,7 @@ use std::{
 };
 
 use tokio::sync::{Notify, watch};
-use zooslack_api::Client;
+use zooslick_api::Client;
 
 use crate::{Core, sync::Live};
 

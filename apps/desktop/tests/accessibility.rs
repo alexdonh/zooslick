@@ -7,7 +7,7 @@ use std::prelude::v1::test; // not the one of gpui_kit
 
 use common::{act, has, is_live, open_workspace, start, wait};
 use gpui_kit::{test::*, *};
-use zooslack_core::vm::TimelineTarget;
+use zooslick_core::vm::TimelineTarget;
 
 fn press(cx: &mut TestAppContext, window: AnyWindowHandle, key: &str) {
     act(cx, window, |window, cx| window.press(key, cx));
@@ -51,7 +51,7 @@ fn live_keyboard_and_a11y_login_read_react_reply(cx: &mut TestAppContext) {
     );
 
     act(cx, window, |window, cx| {
-        window.input("erin@zooslack.test", cx);
+        window.input("erin@zooslick.test", cx);
     });
     press(cx, window, "tab");
     act(cx, window, |window, cx| window.input(common::PASSWORD, cx));

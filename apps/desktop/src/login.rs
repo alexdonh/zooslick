@@ -10,7 +10,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use zooslack_core::{Account, Result, api::ServerSettings};
+use zooslick_core::{Account, Result, api::ServerSettings};
 
 use crate::{accounts::Accounts, core};
 
@@ -233,7 +233,7 @@ impl Login {
                     }))
             }))
             .when(!has_password && methods.is_empty(), |form| {
-                form.child("This server offers no way to sign in that Zooslack knows.")
+                form.child("This server offers no way to sign in that Zooslick knows.")
             })
             .when(self.waiting, |form| {
                 form.child(hint("Finish in your browser. If nothing happens here, copy the link of the button there and paste it.", cx))

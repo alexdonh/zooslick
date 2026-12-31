@@ -11,7 +11,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use zooslack_core::vm::{SwitcherRow, TimelineTarget};
+use zooslick_core::vm::{SwitcherRow, TimelineTarget};
 
 use crate::{
     accounts::Accounts,

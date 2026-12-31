@@ -452,8 +452,8 @@ fn live_drafts_follow_other_clients() {
     let core = core_with(Default::default());
     let login = core.login_password(
         "zulip.localhost:8443".into(),
-        "erin@zooslack.test".into(),
-        "zooslack-dev-password".into(),
+        "erin@zooslick.test".into(),
+        "zooslick-dev-password".into(),
     );
     let erin = block_on(login).unwrap().id;
     let web = core.session.client(erin).unwrap().unwrap();

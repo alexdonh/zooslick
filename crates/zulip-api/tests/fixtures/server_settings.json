@@ -24,7 +24,7 @@
   "email_auth_enabled": true,
   "require_email_format_usernames": true,
   "realm_url": "https://zulip.localhost:8443",
-  "realm_name": "Zooslack Dev",
+  "realm_name": "Zooslick Dev",
   "realm_icon": "https://secure.gravatar.com/avatar/d41d8cd98f00b204e9800998ecf8427e?d=identicon",
   "realm_description": "<p>The coolest place in the universe.</p>",
   "realm_web_public_access_enabled": false,

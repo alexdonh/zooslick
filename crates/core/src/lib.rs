@@ -1,4 +1,4 @@
-//! Sync, store, view models and threads shared by all Zooslack apps.
+//! Sync, store, view models and threads shared by all Zooslick apps.
 #![cfg_attr(feature = "uniffi", allow(unsafe_code))]
 
 #[cfg(feature = "uniffi")]
@@ -30,7 +30,7 @@ pub use notify::Notice;
 pub use secret::SecretStore;
 pub use session::Account;
 pub use sync::ConnectionState;
-pub use zooslack_api as api;
+pub use zooslick_api as api;
 
 use db::Db;
 use images::ImageCache;
@@ -113,7 +113,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::session::tests::MemorySecrets;
 
-    /// Call before anything that makes an API client: the documented `ZOOSLACK_DEV_CA` is
+    /// Call before anything that makes an API client: the documented `ZOOSLICK_DEV_CA` is
     /// relative to the repository, and tests start in the crate.
     pub fn enter_repository() {
         std::env::set_current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).unwrap();
@@ -128,8 +128,8 @@ pub(crate) mod tests {
     pub fn live_account(core: &Core, name: &str) -> i64 {
         let login = core.login_password(
             "zulip.localhost:8443".into(),
-            format!("{name}@zooslack.test"),
-            "zooslack-dev-password".into(),
+            format!("{name}@zooslick.test"),
+            "zooslick-dev-password".into(),
         );
         futures_executor::block_on(login).unwrap().id
     }

@@ -105,7 +105,7 @@ mod tests {
 
     #[test]
     fn a_second_process_gets_only_the_accounts() {
-        let folder = std::env::temp_dir().join(format!("zooslack-share-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("zooslick-share-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let path = folder.join("it's.sqlite");
         let app = Db::open(&path).unwrap();

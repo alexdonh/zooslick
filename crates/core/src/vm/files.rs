@@ -4,7 +4,7 @@
 use std::{cmp::Reverse, collections::HashSet};
 
 use url::Url;
-use zooslack_api::{Anchor, Message, Narrow, Range, Recipient};
+use zooslick_api::{Anchor, Message, Narrow, Range, Recipient};
 
 use super::{TimelineTarget, absolute, person, threads::split_name};
 use crate::{
@@ -564,7 +564,7 @@ mod tests {
     #[test]
     fn live_conversation_files_and_my_files_delete() {
         use futures_executor::block_on;
-        use zooslack_api::{Destination, NewMessage};
+        use zooslick_api::{Destination, NewMessage};
 
         use crate::tests::{core_with, live_account};
 

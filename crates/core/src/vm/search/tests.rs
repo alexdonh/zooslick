@@ -235,8 +235,8 @@ fn live_each_filter_finds_seeded_messages() {
     let core = core_with(Arc::default());
     let login = core.login_password(
         "zulip.localhost:8443".into(),
-        "alice@zooslack.test".into(),
-        "zooslack-dev-password".into(),
+        "alice@zooslick.test".into(),
+        "zooslick-dev-password".into(),
     );
     let alice = block_on(login).unwrap();
     core.connect(alice.id).unwrap();

@@ -15,7 +15,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use zooslack_core::{
+use zooslick_core::{
     Core, Result,
     vm::{ThreadLevel, TimelineStart, TimelineTarget},
 };

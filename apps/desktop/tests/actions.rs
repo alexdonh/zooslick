@@ -7,11 +7,11 @@ use std::prelude::v1::test; // not the one of gpui_kit
 use common::{act, device, has, is_live, open_workspace, start, wait};
 use gpui_kit::{test::*, *};
 use tokio::runtime::Runtime;
-use zooslack_core::{
+use zooslick_core::{
     content::plain_text,
     vm::{self, MessageRow, Row, TimelineStart, TimelineTarget},
 };
-use zooslack_desktop::accounts::Accounts;
+use zooslick_desktop::accounts::Accounts;
 
 fn topic(name: &str) -> TimelineTarget {
     TimelineTarget::Topic {
@@ -29,7 +29,7 @@ fn live_message_actions(cx: &mut TestAppContext) {
     let runtime = Runtime::new().unwrap();
     let (core, phone) = (start(cx), device());
     let [alice, bob] = [(&core, "alice"), (&phone, "bob")].map(|(core, name)| {
-        let email = format!("{name}@zooslack.test");
+        let email = format!("{name}@zooslick.test");
         let login = core.login_password(common::SERVER.into(), email, common::PASSWORD.into());
         let account = runtime.block_on(login).unwrap();
         core.connect(account.id).unwrap();

@@ -10,7 +10,7 @@ cert=certs/server/zulip.combined-chain.crt
 
 if [ ! -e certs/ca.crt ]; then
     openssl req -x509 -newkey rsa:2048 -nodes -sha256 -days 3650 \
-        -subj "/CN=Zooslack Dev CA" -keyout certs/ca.key -out certs/ca.crt \
+        -subj "/CN=Zooslick Dev CA" -keyout certs/ca.key -out certs/ca.crt \
         -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign" 2>/dev/null
 fi
 

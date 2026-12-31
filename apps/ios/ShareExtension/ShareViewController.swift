@@ -42,7 +42,7 @@ final class ShareModel: ObservableObject {
     @Published var problem: String?
 
     let finish: (Bool) -> Void
-    private var core: ZooslackCore?
+    private var core: ZooslickCore?
     private var connection: Subscription?
     private var composer: FfiComposer?
     private var files: [URL] = []
@@ -51,7 +51,7 @@ final class ShareModel: ObservableObject {
     init(items: [NSExtensionItem], finish: @escaping (Bool) -> Void) {
         self.finish = finish
         do {
-            let core = try ZooslackCore.forSharing(databasePath: Storage.database.path, secrets: KeychainStore())
+            let core = try ZooslickCore.forSharing(databasePath: Storage.database.path, secrets: KeychainStore())
             self.core = core
             accounts = try core.accounts()
             accountId = accounts.first?.id
@@ -123,8 +123,8 @@ final class ShareModel: ObservableObject {
             case .live:
                 isConnected = true
                 find()
-            case .loggedOut: problem = "You are signed out. Open Zooslack to sign in again."
-            case .unsupportedServer: problem = "This server is too old for Zooslack."
+            case .loggedOut: problem = "You are signed out. Open Zooslick to sign in again."
+            case .unsupportedServer: problem = "This server is too old for Zooslick."
             case .reconnecting: problem = "No connection to the server."
             case .connecting: break
             }

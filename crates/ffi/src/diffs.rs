@@ -1,4 +1,4 @@
-use zooslack_core::vm::{AccountRow, DraftRow, ListDiff, SidebarRow, ThreadsRow};
+use zooslick_core::vm::{AccountRow, DraftRow, ListDiff, SidebarRow, ThreadsRow};
 
 use crate::types::{FfiMessageListRow, FfiRecentRow, FfiReminderRow, FfiRow, FfiScheduledRow};
 
@@ -37,18 +37,18 @@ macro_rules! list_diff {
 
 list_diff!(AccountDiff, AccountRow, AccountRow);
 list_diff!(SidebarDiff, SidebarRow, SidebarRow);
-list_diff!(TimelineDiff, FfiRow, zooslack_core::vm::Row);
+list_diff!(TimelineDiff, FfiRow, zooslick_core::vm::Row);
 list_diff!(ThreadsDiff, ThreadsRow, ThreadsRow);
 list_diff!(
     MessageListDiff,
     FfiMessageListRow,
-    zooslack_core::vm::MessageListRow
+    zooslick_core::vm::MessageListRow
 );
-list_diff!(RecentDiff, FfiRecentRow, zooslack_core::vm::RecentRow);
+list_diff!(RecentDiff, FfiRecentRow, zooslick_core::vm::RecentRow);
 list_diff!(DraftDiff, DraftRow, DraftRow);
 list_diff!(
     ScheduledDiff,
     FfiScheduledRow,
-    zooslack_core::vm::ScheduledRow
+    zooslick_core::vm::ScheduledRow
 );
-list_diff!(ReminderDiff, FfiReminderRow, zooslack_core::vm::ReminderRow);
+list_diff!(ReminderDiff, FfiReminderRow, zooslick_core::vm::ReminderRow);

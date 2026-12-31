@@ -4,7 +4,7 @@ use std::sync::{
 };
 
 use tokio::{runtime::Handle, sync::Notify, task::JoinHandle};
-use zooslack_core::{ConnectionState, Notice};
+use zooslick_core::{ConnectionState, Notice};
 
 use crate::{
     diffs::{

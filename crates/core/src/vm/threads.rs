@@ -11,7 +11,7 @@ use std::{
 
 use tokio::{runtime::Runtime, sync::Notify};
 use url::Url;
-use zooslack_api::{
+use zooslick_api::{
     Anchor, Client, EventData, Message, MoveMessage, Narrow, PropagateMode, Range, VisibilityPolicy,
 };
 
@@ -551,7 +551,7 @@ async fn load(client: Client, live: Arc<Live>, id: u64, scope: ThreadScope, wake
     }
 }
 
-async fn followed(client: &Client, before: Option<u64>) -> zooslack_api::Result<Page> {
+async fn followed(client: &Client, before: Option<u64>) -> zooslick_api::Result<Page> {
     let narrow = Narrow::default().term("is", "followed");
     let mut range = Range {
         anchor: before.map_or(Anchor::Newest, Anchor::Id),
@@ -591,7 +591,7 @@ async fn in_channel(
     client: &Client,
     channel_id: u64,
     rest: Option<Vec<u64>>,
-) -> zooslack_api::Result<Page> {
+) -> zooslick_api::Result<Page> {
     let mut ids = match rest {
         Some(ids) => ids,
         None => {

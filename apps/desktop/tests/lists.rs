@@ -10,12 +10,12 @@ use gpui_kit::{
     *,
 };
 use tokio::runtime::Runtime;
-use zooslack_core::{
+use zooslick_core::{
     Account, Core,
     content::plain_text,
     vm::{self, MessageRow, Row, Timeline, TimelineStart, TimelineTarget},
 };
-use zooslack_desktop::accounts::Accounts;
+use zooslick_desktop::accounts::Accounts;
 
 /// `inherit-policy`.
 const QUIET: u64 = 4;
@@ -28,7 +28,7 @@ fn channel() -> TimelineTarget {
 }
 
 fn log_in(core: &Core, runtime: &Runtime, name: &str) -> Account {
-    let name = format!("{name}@zooslack.test");
+    let name = format!("{name}@zooslick.test");
     let login = core.login_password(common::SERVER.into(), name, common::PASSWORD.into());
     runtime.block_on(login).unwrap()
 }

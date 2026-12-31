@@ -1,3 +1,3 @@
 <resources>
-    <style name="Theme.Zooslack" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.Zooslick" parent="android:Theme.Material.Light.NoActionBar" />
 </resources>

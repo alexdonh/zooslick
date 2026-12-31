@@ -3,7 +3,7 @@
 
 use serde::Deserialize;
 use url::Url;
-use zooslack_api::GifRatingPolicy;
+use zooslick_api::GifRatingPolicy;
 
 use crate::{Core, Error, Result, store::Store};
 
@@ -156,7 +156,7 @@ async fn fetch(
 ) -> Result<GifPage> {
     let (url, params) = build_request(base, provider, key, rating, query, cursor)?;
     let refs: Vec<(&str, &str)> = params.iter().map(|(k, v)| (*k, v.as_str())).collect();
-    let body = zooslack_api::get_public(&url, &refs).await?;
+    let body = zooslick_api::get_public(&url, &refs).await?;
     parse_response(provider, &body)
 }
 
@@ -179,7 +179,7 @@ fn build_request(
                 "search"
             };
             let url = Url::parse(&format!("{base}/{endpoint}"))
-                .map_err(|e| zooslack_api::Error::InvalidUrl(e.to_string()))?;
+                .map_err(|e| zooslick_api::Error::InvalidUrl(e.to_string()))?;
             let mut params = vec![
                 ("api_key", key.to_owned()),
                 ("limit", LIMIT.to_owned()),
@@ -203,7 +203,7 @@ fn build_request(
                 "search"
             };
             let url = Url::parse(&format!("{base}/{endpoint}"))
-                .map_err(|e| zooslack_api::Error::InvalidUrl(e.to_string()))?;
+                .map_err(|e| zooslick_api::Error::InvalidUrl(e.to_string()))?;
             let mut params = vec![
                 ("key", key.to_owned()),
                 ("limit", LIMIT.to_owned()),
@@ -281,7 +281,7 @@ fn parse_giphy(body: &[u8]) -> Result<GifPage> {
         offset: usize,
     }
     let parsed: Response =
-        serde_json::from_slice(body).map_err(|e| zooslack_api::Error::Malformed {
+        serde_json::from_slice(body).map_err(|e| zooslick_api::Error::Malformed {
             status: 200,
             detail: e.to_string(),
         })?;
@@ -331,7 +331,7 @@ fn parse_tenor(body: &[u8]) -> Result<GifPage> {
         url: String,
     }
     let parsed: Response =
-        serde_json::from_slice(body).map_err(|e| zooslack_api::Error::Malformed {
+        serde_json::from_slice(body).map_err(|e| zooslick_api::Error::Malformed {
             status: 200,
             detail: e.to_string(),
         })?;

@@ -4,11 +4,11 @@ use std::prelude::v1::test; // not the one of gpui_kit
 
 use common::{act, has, is_live, open_workspace, start, wait};
 use gpui_kit::{test::TestWindowExt, *};
-use zooslack_core::{
+use zooslick_core::{
     content::{Block, Inline},
     vm::{self, MessageRow, Row, TimelineStart, TimelineTarget},
 };
-use zooslack_desktop::accounts::Accounts;
+use zooslick_desktop::accounts::Accounts;
 
 #[gpui_kit::test]
 fn live_jitsi_call_in_dm_and_composer(cx: &mut TestAppContext) {
@@ -18,7 +18,7 @@ fn live_jitsi_call_in_dm_and_composer(cx: &mut TestAppContext) {
     let core = start(cx);
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let [bob, alice] = ["bob", "alice"].map(|name| {
-        let email = format!("{name}@zooslack.test");
+        let email = format!("{name}@zooslick.test");
         runtime
             .block_on(core.login_password(common::SERVER.into(), email, common::PASSWORD.into()))
             .unwrap()

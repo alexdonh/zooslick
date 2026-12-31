@@ -9,11 +9,11 @@ use wiremock::{
     Mock, MockServer, ResponseTemplate,
     matchers::{method, path},
 };
-use zooslack_core::{
+use zooslick_core::{
     content::Block,
     vm::{self, MessageRow, Row, TimelineStart, TimelineTarget},
 };
-use zooslack_desktop::composer::Composer;
+use zooslick_desktop::composer::Composer;
 
 struct Host(Entity<Composer>);
 
@@ -38,7 +38,7 @@ fn live_no_gif_button_without_provider_key(cx: &mut TestAppContext) {
     let carol = runtime
         .block_on(core.login_password(
             common::SERVER.into(),
-            "carol@zooslack.test".into(),
+            "carol@zooslick.test".into(),
             common::PASSWORD.into(),
         ))
         .unwrap();
@@ -64,7 +64,7 @@ fn live_gif_picker_searches_inserts_and_plays(cx: &mut TestAppContext) {
     let dave = runtime
         .block_on(core.login_password(
             common::SERVER.into(),
-            "dave@zooslack.test".into(),
+            "dave@zooslick.test".into(),
             common::PASSWORD.into(),
         ))
         .unwrap();
@@ -74,7 +74,7 @@ fn live_gif_picker_searches_inserts_and_plays(cx: &mut TestAppContext) {
         .timeline(dave.id, to_self.clone(), TimelineStart::Newest)
         .unwrap();
 
-    // upload a real animated GIF so both Zooslack and Zulip 13.5 can fetch it over HTTPS
+    // upload a real animated GIF so both Zooslick and Zulip 13.5 can fetch it over HTTPS
     let gif_bytes = include_bytes!("fixtures/party.gif").to_vec();
     let pre = core.composer(dave.id, to_self.clone()).unwrap();
     pre.attach("party.gif", gif_bytes);

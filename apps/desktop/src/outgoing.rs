@@ -10,7 +10,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use zooslack_core::{
+use zooslick_core::{
     content::plain_text,
     vm::{DraftId, DraftRow, ScheduledRow, TimelineStart},
 };

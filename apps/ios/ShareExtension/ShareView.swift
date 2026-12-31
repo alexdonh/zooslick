@@ -11,7 +11,7 @@ struct ShareView: View {
                 if model.accounts.isEmpty {
                     ContentUnavailableView(
                         "Not signed in", icon: "user-question",
-                        description: Text(model.problem ?? "Open Zooslack and sign in first.")
+                        description: Text(model.problem ?? "Open Zooslick and sign in first.")
                     )
                 } else if let place = model.place {
                     message(to: place.name)
@@ -19,7 +19,7 @@ struct ShareView: View {
                     choice
                 }
             }
-            .navigationTitle("Zooslack")
+            .navigationTitle("Zooslick")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { model.end(sent: false) } }
@@ -36,7 +36,7 @@ struct ShareView: View {
                 }
             }
         }
-        .tint(ZooslackTheme.accent(scheme))
+        .tint(ZooslickTheme.accent(scheme))
     }
 
     private var choice: some View {
@@ -90,7 +90,7 @@ struct ShareView: View {
                             switch file.state {
                             case .uploading(let percent): Text("\(percent)%").foregroundStyle(.secondary)
                             case .done: Icon("check", label: "uploaded")
-                            case .failed(let error): Text(uploadErrorText(error: error)).foregroundStyle(ZooslackTheme.danger(scheme))
+                            case .failed(let error): Text(uploadErrorText(error: error)).foregroundStyle(ZooslickTheme.danger(scheme))
                             }
                         }
                         .accessibilityElement(children: .combine)
@@ -108,7 +108,7 @@ struct ShareView: View {
 
     @ViewBuilder
     private var problem: some View {
-        if let problem = model.problem { Text(problem).foregroundStyle(ZooslackTheme.danger(scheme)) }
+        if let problem = model.problem { Text(problem).foregroundStyle(ZooslickTheme.danger(scheme)) }
     }
 
     private func describe(_ row: SwitcherRow) -> (target: TimelineTarget, name: String, detail: String?, icon: String) {

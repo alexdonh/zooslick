@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds device & simulator static libraries, ZooslackFFI.xcframework, Swift bindings, and the
+# Builds device & simulator static libraries, ZooslickFFI.xcframework, Swift bindings, and the
 # Xcode project. Skips all work when Rust inputs and build script are unchanged.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -16,7 +16,7 @@ fi
 GEN_DIR="apps/ios/Generated"
 SWIFT_DIR="$GEN_DIR/Swift"
 HEADERS_DIR="$GEN_DIR/Headers"
-XCFRAMEWORK="$GEN_DIR/ZooslackFFI.xcframework"
+XCFRAMEWORK="$GEN_DIR/ZooslickFFI.xcframework"
 STAMP_FILE="$GEN_DIR/.build-stamp"
 
 compute_stamp() {
@@ -42,7 +42,7 @@ generate_project() {
 NEW_STAMP="$(compute_stamp)"
 
 if [[ -f "$STAMP_FILE" ]] && [[ "$(cat "$STAMP_FILE")" == "$NEW_STAMP" ]] \
-    && [[ -d "$XCFRAMEWORK" ]] && [[ -f "$SWIFT_DIR/ZooslackBindings.swift" ]]; then
+    && [[ -d "$XCFRAMEWORK" ]] && [[ -f "$SWIFT_DIR/ZooslickBindings.swift" ]]; then
     generate_project
     echo "build-ios: up to date, skipping."
     exit 0
@@ -50,16 +50,16 @@ fi
 
 export IPHONEOS_DEPLOYMENT_TARGET="17.0"
 
-echo "build-ios: building zooslack-ffi ($PROFILE) for iOS device and simulator..."
-cargo build --locked -p zooslack-ffi --lib $CARGO_PROFILE_FLAG \
+echo "build-ios: building zooslick-ffi ($PROFILE) for iOS device and simulator..."
+cargo build --locked -p zooslick-ffi --lib $CARGO_PROFILE_FLAG \
     --target aarch64-apple-ios --target aarch64-apple-ios-sim
 
 echo "build-ios: building host dylib and uniffi-bindgen-swift..."
-cargo build --locked -p zooslack-ffi --lib --bin uniffi-bindgen-swift
+cargo build --locked -p zooslick-ffi --lib --bin uniffi-bindgen-swift
 
-HOST_LIB="target/debug/libzooslack_ffi.dylib"
-IOS_LIB="target/aarch64-apple-ios/$TARGET_SUBDIR/libzooslack_ffi.a"
-SIM_LIB="target/aarch64-apple-ios-sim/$TARGET_SUBDIR/libzooslack_ffi.a"
+HOST_LIB="target/debug/libzooslick_ffi.dylib"
+IOS_LIB="target/aarch64-apple-ios/$TARGET_SUBDIR/libzooslick_ffi.a"
+SIM_LIB="target/aarch64-apple-ios-sim/$TARGET_SUBDIR/libzooslick_ffi.a"
 
 rm -rf "$SWIFT_DIR" "$HEADERS_DIR" "$XCFRAMEWORK"
 mkdir -p "$SWIFT_DIR" "$HEADERS_DIR"
@@ -71,11 +71,11 @@ echo "build-ios: generating Swift bindings and C headers..."
 
 ./target/debug/uniffi-bindgen-swift \
     --headers --modulemap \
-    --module-name ZooslackFFI \
+    --module-name ZooslickFFI \
     --modulemap-filename module.modulemap \
     "$HOST_LIB" "$HEADERS_DIR"
 
-echo "build-ios: assembling ZooslackFFI.xcframework..."
+echo "build-ios: assembling ZooslickFFI.xcframework..."
 xcodebuild -create-xcframework \
     -library "$IOS_LIB" -headers "$HEADERS_DIR" \
     -library "$SIM_LIB" -headers "$HEADERS_DIR" \

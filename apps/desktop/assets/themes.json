@@ -1,8 +1,8 @@
 {
-  "name": "Zooslack",
+  "name": "Zooslick",
   "themes": [
     {
-      "name": "Zooslack Light",
+      "name": "Zooslick Light",
       "mode": "light",
       "font.family": "Inter",
       "font.size": 15,
@@ -43,7 +43,7 @@
       }
     },
     {
-      "name": "Zooslack Dark",
+      "name": "Zooslick Dark",
       "mode": "dark",
       "font.family": "Inter",
       "font.size": 15,

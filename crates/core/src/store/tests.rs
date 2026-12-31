@@ -5,7 +5,7 @@ use std::{
 
 use futures_executor::block_on;
 use serde_json::json;
-use zooslack_api::{
+use zooslick_api::{
     Client, Event, GroupSetting, ReactionType, Role, TopicsPolicy, VisibilityPolicy,
 };
 
@@ -356,8 +356,8 @@ struct Person<'a> {
 impl<'a> Person<'a> {
     fn new(core: &'a Core, name: &str) -> Self {
         let address = "zulip.localhost:8443".to_owned();
-        let email = format!("{name}@zooslack.test");
-        let password = "zooslack-dev-password".to_owned();
+        let email = format!("{name}@zooslick.test");
+        let password = "zooslick-dev-password".to_owned();
         let account = block_on(core.login_password(address, email.clone(), password)).unwrap();
         let client = core.session.client(account.id).unwrap().unwrap();
         let login = format!("{email}:{}", core.session.api_key(account.id));
@@ -676,7 +676,7 @@ fn create(people: &mut [Person<'_>; 3], old: &Old, f: &mut Vec<String>) {
     let name = |what: &str| format!("{what} {now}");
 
     // slow, so it runs next to the rest
-    let email = format!("test{now}@zooslack.test");
+    let email = format!("test{now}@zooslick.test");
     let new_person = Command::new("docker")
         .args([
             "compose",
@@ -698,7 +698,7 @@ fn create(people: &mut [Person<'_>; 3], old: &Old, f: &mut Vec<String>) {
             &email,
             &name("Person"),
             "--password",
-            "zooslack-dev-password",
+            "zooslick-dev-password",
         ])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -813,8 +813,8 @@ fn create(people: &mut [Person<'_>; 3], old: &Old, f: &mut Vec<String>) {
 }
 
 struct Old {
-    realm: zooslack_api::Realm,
-    general: zooslack_api::Channel,
+    realm: zooslick_api::Realm,
+    general: zooslick_api::Channel,
     carol: u64,
 }
 

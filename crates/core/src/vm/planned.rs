@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use chrono::{DateTime, Datelike, Days, Local, NaiveDate, TimeDelta, TimeZone};
-use zooslack_api::{Effect, ScheduledTo};
+use zooslick_api::{Effect, ScheduledTo};
 
 use super::{ListDiff, TimelineTarget, Title, diff::Listener, message::title};
 use crate::{
@@ -115,7 +115,7 @@ impl Core {
 }
 
 /// The same request again could do it twice, so only the person can decide.
-pub(super) fn maybe_done(e: zooslack_api::Error) -> Error {
+pub(super) fn maybe_done(e: zooslick_api::Error) -> Error {
     match e.effect() {
         Effect::Unknown => Error::MaybeDone,
         _ => e.into(),
@@ -393,8 +393,8 @@ mod tests {
         let core = core_with(Default::default());
         let login = core.login_password(
             "zulip.localhost:8443".into(),
-            "bob@zooslack.test".into(),
-            "zooslack-dev-password".into(),
+            "bob@zooslick.test".into(),
+            "zooslick-dev-password".into(),
         );
         let bob = block_on(login).unwrap().id;
         let web = core.session.client(bob).unwrap().unwrap();
@@ -452,9 +452,9 @@ mod tests {
 
         let client = web.clone();
         let own = async move {
-            let own = zooslack_api::Narrow::default();
-            let newest = zooslack_api::Range {
-                anchor: zooslack_api::Anchor::Newest,
+            let own = zooslick_api::Narrow::default();
+            let newest = zooslick_api::Range {
+                anchor: zooslick_api::Anchor::Newest,
                 include_anchor: true,
                 num_before: 1,
                 num_after: 0,

@@ -1,6 +1,6 @@
 # Local Zulip for testing. Based on compose.yaml from github.com/zulip/docker-zulip (Apache-2.0).
 # Run setup.sh first. See README.md.
-name: zooslack-zulip
+name: zooslick-zulip
 services:
   database:
     image: "ghcr.io/zulip/zulip-postgresql:18"
@@ -79,7 +79,7 @@ services:
       - zulip__email_password
     environment:
       SETTING_EXTERNAL_HOST: "zulip.localhost:8443"
-      SETTING_ZULIP_ADMINISTRATOR: "admin@zooslack.test"
+      SETTING_ZULIP_ADMINISTRATOR: "admin@zooslick.test"
       SETTING_ZULIP_AUTH_BACKENDS: "EmailAuthBackend"
       CERTIFICATES: "manual"
       SETTING_REMOTE_POSTGRES_HOST: "database"

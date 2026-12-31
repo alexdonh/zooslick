@@ -9,7 +9,7 @@ use std::{
     time::SystemTime,
 };
 
-use zooslack_api::Client;
+use zooslick_api::Client;
 
 use crate::{Core, Error, Result};
 
@@ -220,7 +220,7 @@ mod tests {
 
     impl Folder {
         fn new(name: &str) -> Self {
-            let name = format!("zooslack-{name}-{}", std::process::id());
+            let name = format!("zooslick-{name}-{}", std::process::id());
             Self(std::env::temp_dir().join(name))
         }
 
@@ -310,8 +310,8 @@ mod tests {
         let core = crate::tests::core_with(Default::default()).with_image_cache(folder.0.clone());
         let login = core.login_password(
             "zulip.localhost:8443".into(),
-            "alice@zooslack.test".into(),
-            "zooslack-dev-password".into(),
+            "alice@zooslick.test".into(),
+            "zooslick-dev-password".into(),
         );
         let account = block_on(login).unwrap();
         let _states = core.connect(account.id).unwrap();
@@ -350,8 +350,8 @@ mod tests {
         let core = crate::tests::core_with(Default::default()).with_image_cache(folder.0.clone());
         let login = core.login_password(
             "zulip.localhost:8443".into(),
-            "alice@zooslack.test".into(),
-            "zooslack-dev-password".into(),
+            "alice@zooslick.test".into(),
+            "zooslick-dev-password".into(),
         );
         let account = block_on(login).unwrap();
         let _states = core.connect(account.id).unwrap();

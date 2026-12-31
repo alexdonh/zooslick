@@ -6,7 +6,7 @@ use gpui_kit::*;
 use crate::{composer, thread_pane};
 
 actions!(
-    zooslack,
+    zooslick,
     [
         QuickSwitcher,
         SearchHere,
@@ -31,7 +31,7 @@ actions!(
 
 /// By its place in the rail, from 0.
 #[derive(Clone, Debug, PartialEq, Action)]
-#[action(namespace = zooslack, no_json)]
+#[action(namespace = zooslick, no_json)]
 pub struct ShowAccount(pub usize);
 
 /// A text field takes some of these keys for itself unless they are bound there too.

@@ -10,7 +10,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use zooslack_core::{Error, api};
+use zooslick_core::{Error, api};
 
 use crate::accounts::Accounts;
 

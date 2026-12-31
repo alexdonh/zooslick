@@ -3,7 +3,7 @@
 // Licensed under the Apache License, Version 2.0; see NOTICE.
 // Changed: rewritten in Rust, with cases of our own.
 
-use zooslack_api::{GroupSetting, RealmEmoji};
+use zooslick_api::{GroupSetting, RealmEmoji};
 
 use super::*;
 use crate::store::tests::snapshot;
@@ -159,7 +159,7 @@ impl App {
             "can_add_members_group": may_mention, "can_join_group": may_mention,
             "can_leave_group": may_mention, "can_manage_group": may_mention,
             "can_remove_members_group": may_mention}});
-        let event = zooslack_api::Event::from_json(event).unwrap();
+        let event = zooslick_api::Event::from_json(event).unwrap();
         self.store.apply(event.data).unwrap();
     }
 }

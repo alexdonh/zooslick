@@ -5,7 +5,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use zooslack_core::{
+use zooslick_core::{
     content::{local_clock, local_day},
     vm::ThreadRow,
 };

@@ -4,8 +4,8 @@ use std::prelude::v1::test; // not the one of gpui_kit
 
 use common::{act, has, open_workspace, start};
 use gpui_kit::{test::TestWindowExt, *};
-use zooslack_core::{ConnectionState, vm::AccountRow};
-use zooslack_desktop::accounts::Accounts;
+use zooslick_core::{ConnectionState, vm::AccountRow};
+use zooslick_desktop::accounts::Accounts;
 
 fn set_state(cx: &mut TestAppContext, id: i64, state: ConnectionState) {
     cx.update(|cx| {

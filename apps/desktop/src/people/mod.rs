@@ -8,7 +8,7 @@ mod profile;
 mod status;
 
 use gpui_kit::{component::ActiveTheme, prelude::*, *};
-use zooslack_core::vm::{Availability, PersonRow, StatusEmoji};
+use zooslick_core::vm::{Availability, PersonRow, StatusEmoji};
 
 pub(crate) use browse::People;
 pub(crate) use invite::InviteDialog;
@@ -21,17 +21,17 @@ use crate::{emoji_picker::emoji_image, image_loader::Picture};
 
 /// Of the account in the window.
 #[derive(Clone, Debug, PartialEq, Action)]
-#[action(namespace = zooslack, no_json)]
+#[action(namespace = zooslick, no_json)]
 pub struct ShowPerson(pub u64);
 
 /// All messages sent by one person.
 #[derive(Clone, Debug, PartialEq, Action)]
-#[action(namespace = zooslack, no_json)]
+#[action(namespace = zooslick, no_json)]
 pub struct ShowPersonMessages(pub u64);
 
 /// Its members.
 #[derive(Clone, Debug, PartialEq, Action)]
-#[action(namespace = zooslack, no_json)]
+#[action(namespace = zooslick, no_json)]
 pub struct ShowGroup(pub u64);
 
 /// Compact badge shown next to bot names across the app.

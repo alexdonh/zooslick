@@ -12,7 +12,7 @@ use gpui_kit::{
     *,
 };
 
-use zooslack_core::{ConnectionState, vm::TimelineStart};
+use zooslick_core::{ConnectionState, vm::TimelineStart};
 
 use crate::{
     CloseWindow, Minimize, Zoom,

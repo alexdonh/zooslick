@@ -13,7 +13,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use zooslack_core::{
+use zooslick_core::{
     api::ProfileFieldType,
     vm::{AccountSettings, EditableProfileField, ServerBoolSetting, timezones},
 };

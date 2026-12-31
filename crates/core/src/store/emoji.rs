@@ -4,7 +4,7 @@ use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 use serde::Deserialize;
 use tokio::{sync::Notify, time::sleep};
-use zooslack_api::Client;
+use zooslick_api::Client;
 
 use crate::sync::Live;
 

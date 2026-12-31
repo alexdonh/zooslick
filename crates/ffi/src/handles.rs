@@ -4,7 +4,7 @@ use std::{
 };
 
 use tokio::runtime::Handle;
-use zooslack_core::{
+use zooslick_core::{
     content::Block,
     vm::{Allowed, Composer, MessageList, RecentList, ThreadList, Timeline, TimelineTarget},
 };

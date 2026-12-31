@@ -1,6 +1,6 @@
 //! The emoji to choose from, how often they are used, and those of the organization.
 
-use zooslack_api::{EventData, ReactionType};
+use zooslick_api::{EventData, ReactionType};
 
 use super::{
     Completion,

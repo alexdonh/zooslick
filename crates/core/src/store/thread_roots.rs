@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use zooslack_api::EventData;
+use zooslick_api::EventData;
 
 use super::{Conversation, TopicKey};
 use crate::vm::topic_move;

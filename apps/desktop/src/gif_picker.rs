@@ -13,7 +13,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use zooslack_core::{GifItem, GifProvider};
+use zooslick_core::{GifItem, GifProvider};
 
 use crate::{core, dialog::follow, image_loader::Picture, key};
 

@@ -10,7 +10,7 @@ use std::{
 use common::{account, core, wait};
 use futures_executor::block_on;
 use serde_json::Value;
-use zooslack_core::{
+use zooslick_core::{
     Core,
     vm::{
         Blocked, MessageRow, OutboxRow, Row, ThreadLevel, ThreadList, ThreadScope, ThreadsRow,
@@ -57,7 +57,7 @@ fn live_channel_shows_each_thread_once() {
     assert!(threads.iter().all(|t| t.is_exact));
 }
 
-/// Asks the server past Zooslack, and fails if it refuses.
+/// Asks the server past Zooslick, and fails if it refuses.
 fn api(user: &str, method: &str, path: &str, form: &[(&str, &str)]) -> Value {
     let request = |auth: &str, method: &str, path: &str, form: &[(&str, &str)]| -> Value {
         let mut curl = std::process::Command::new("curl");
@@ -72,8 +72,8 @@ fn api(user: &str, method: &str, path: &str, form: &[(&str, &str)]) -> Value {
         curl.arg(format!("https://zulip.localhost:8443/api/v1/{path}"));
         serde_json::from_slice(&curl.output().unwrap().stdout).unwrap()
     };
-    let name = format!("{user}@zooslack.test");
-    let form_ = [("username", &*name), ("password", "zooslack-dev-password")];
+    let name = format!("{user}@zooslick.test");
+    let form_ = [("username", &*name), ("password", "zooslick-dev-password")];
     let key = request("", "POST", "fetch_api_key", &form_);
     let auth = format!("{name}:{}", key["api_key"].as_str().unwrap());
     let answer = request(&auth, method, path, form);

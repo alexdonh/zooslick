@@ -11,7 +11,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use zooslack_core::{
+use zooslick_core::{
     content::local_day,
     vm::{InviteCapabilities, InviteRole, InviteRow},
 };

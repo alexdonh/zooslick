@@ -82,8 +82,8 @@ pub(super) fn set_unread(unread: u32, cx: &mut App) {
 
 fn build(unread: u32) -> std::result::Result<TrayIcon, Box<dyn std::error::Error>> {
     let menu = Menu::new();
-    menu.append(&MenuItem::with_id(OPEN, "Open Zooslack", true, None))?;
-    menu.append(&MenuItem::with_id(QUIT, "Quit Zooslack", true, None))?;
+    menu.append(&MenuItem::with_id(OPEN, "Open Zooslick", true, None))?;
+    menu.append(&MenuItem::with_id(QUIT, "Quit Zooslick", true, None))?;
     let icon = Icon::from_rgba(picture(), SIZE, SIZE)?;
     let tray = TrayIconBuilder::new()
         .with_menu(Box::new(menu))
@@ -99,8 +99,8 @@ fn build(unread: u32) -> std::result::Result<TrayIcon, Box<dyn std::error::Error
 
 fn tooltip(unread: u32) -> String {
     match unread {
-        0 => "Zooslack".into(),
-        _ => format!("Zooslack: {unread} unread"),
+        0 => "Zooslick".into(),
+        _ => format!("Zooslick: {unread} unread"),
     }
 }
 
@@ -132,7 +132,7 @@ mod tests {
     #[test]
     fn the_picture_fits() {
         assert!(Icon::from_rgba(picture(), SIZE, SIZE).is_ok());
-        assert_eq!(tooltip(0), "Zooslack");
-        assert_eq!(tooltip(3), "Zooslack: 3 unread");
+        assert_eq!(tooltip(0), "Zooslick");
+        assert_eq!(tooltip(3), "Zooslick: 3 unread");
     }
 }

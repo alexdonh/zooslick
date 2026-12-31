@@ -1,6 +1,6 @@
 [package]
-name = "zooslack-core"
-description = "Sync, store, view models and threads shared by all Zooslack apps"
+name = "zooslick-core"
+description = "Sync, store, view models and threads shared by all Zooslick apps"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -31,7 +31,7 @@ tracing.workspace = true
 uniffi = { workspace = true, optional = true }
 unicode-segmentation.workspace = true
 url.workspace = true
-zooslack-api.workspace = true
+zooslick-api.workspace = true
 
 [dev-dependencies]
 futures-executor.workspace = true

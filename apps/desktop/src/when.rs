@@ -20,7 +20,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use zooslack_core::vm::{local_timestamp, next_morning, time_choices};
+use zooslick_core::vm::{local_timestamp, next_morning, time_choices};
 
 /// Gets seconds since 1970.
 type Pick = Rc<dyn Fn(i64, &mut Window, &mut App)>;

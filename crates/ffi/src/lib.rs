@@ -1,4 +1,4 @@
-//! UniFFI bindings exposing `zooslack-core` to Swift (iOS) and Kotlin (Android).
+//! UniFFI bindings exposing `zooslick-core` to Swift (iOS) and Kotlin (Android).
 #![allow(unsafe_code)]
 
 uniffi::setup_scaffolding!();
@@ -17,7 +17,7 @@ use std::{
     task::{Context, Poll as TaskPoll},
 };
 
-use zooslack_core::{
+use zooslick_core::{
     Account, CallProvider, Core, CreatedCall, Error, GifPage, GifProvider, SecretStore,
     content::{self, Block},
     gif_markdown,
@@ -142,29 +142,29 @@ pub trait SecretStoreCallback: Send + Sync {
 struct SecretBridge(Arc<dyn SecretStoreCallback>);
 
 impl SecretStore for SecretBridge {
-    fn get(&self, key: String) -> zooslack_core::Result<Option<Vec<u8>>> {
+    fn get(&self, key: String) -> zooslick_core::Result<Option<Vec<u8>>> {
         self.0.get(key).map_err(|e| Error::Secret(e.to_string()))
     }
 
-    fn set(&self, key: String, value: Vec<u8>) -> zooslack_core::Result<()> {
+    fn set(&self, key: String, value: Vec<u8>) -> zooslick_core::Result<()> {
         self.0
             .set(key, value)
             .map_err(|e| Error::Secret(e.to_string()))
     }
 
-    fn delete(&self, key: String) -> zooslack_core::Result<()> {
+    fn delete(&self, key: String) -> zooslick_core::Result<()> {
         self.0.delete(key).map_err(|e| Error::Secret(e.to_string()))
     }
 }
 
-/// Shared Zooslack core exposed to Swift and Kotlin.
+/// Shared Zooslick core exposed to Swift and Kotlin.
 #[derive(uniffi::Object)]
-pub struct ZooslackCore {
+pub struct ZooslickCore {
     core: Arc<Core>,
 }
 
 #[uniffi::export]
-impl ZooslackCore {
+impl ZooslickCore {
     #[uniffi::constructor]
     pub fn new(
         database_path: String,
@@ -1952,7 +1952,7 @@ pub fn trigger_ffi_panic(reason: String) -> FfiResult<()> {
 /// Android JNI entrypoint to initialize `rustls-platform-verifier` before any HTTPS request.
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_zooslack_app_ZooslackApp_initTlsVerifier<'local>(
+pub extern "system" fn Java_com_zooslick_app_ZooslickApp_initTlsVerifier<'local>(
     mut env: jni::EnvUnowned<'local>,
     _class: jni::objects::JClass<'local>,
     context: jni::objects::JObject<'local>,
@@ -1968,7 +1968,7 @@ mod tests {
 
     use super::*;
     use crate::diffs::SidebarDiff;
-    use zooslack_core::vm::{ListDiff, SidebarRow};
+    use zooslick_core::vm::{ListDiff, SidebarRow};
 
     #[test]
     fn panic_becomes_error_not_crash() {

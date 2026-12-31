@@ -1,7 +1,7 @@
 //! What the server knows about one message: who read it, and how it was before.
 
 use url::Url;
-use zooslack_api::MessageVersion;
+use zooslick_api::MessageVersion;
 
 use super::{PersonRow, name_of};
 use crate::{

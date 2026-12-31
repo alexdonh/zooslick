@@ -3,7 +3,7 @@
 //! the message first shows what was done.
 
 use url::Url;
-use zooslack_api::{Client, Effect, Message, MoveMessage, PropagateMode, Result};
+use zooslick_api::{Client, Effect, Message, MoveMessage, PropagateMode, Result};
 
 use super::name::{Source, thread_name};
 use crate::{

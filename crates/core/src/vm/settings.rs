@@ -2,7 +2,7 @@
 //! desktop/phone/email notification settings, and read-receipt/typing/presence privacy.
 
 use serde_json::Value;
-use zooslack_api::{ProfileDataUpdate, ProfileField, ProfileFieldType, Role};
+use zooslick_api::{ProfileDataUpdate, ProfileField, ProfileFieldType, Role};
 
 use super::person;
 use crate::{Core, Error, Result, store::Store};
@@ -437,7 +437,7 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
-    use zooslack_api::Event;
+    use zooslick_api::Event;
 
     use super::*;
     use crate::store::tests::snapshot;

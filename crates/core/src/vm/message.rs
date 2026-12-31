@@ -3,7 +3,7 @@
 use std::{path::PathBuf, time::Duration};
 
 use url::Url;
-use zooslack_api::{
+use zooslick_api::{
     Anchor, Client, Emoji, FlagOp, MoveMessage, Narrow, PropagateMode, Range, ReactionType,
 };
 
@@ -488,7 +488,7 @@ impl Core {
         .await
     }
 
-    /// For a link from outside of the app, such as `zooslack://chat.example.com/#narrow/...`:
+    /// For a link from outside of the app, such as `zooslick://chat.example.com/#narrow/...`:
     /// the account and the conversation. `None` if we show nothing for it. Anyone can make such
     /// links, so they do nothing else. Right after the start this waits for the server.
     pub async fn open_app_link(&self, link: String) -> Result<Option<(i64, Opening)>> {
@@ -680,7 +680,7 @@ fn expand_playground_url(template: &str, code: &str) -> Option<String> {
 
 /// The account that a link with the scheme of the app is for, and the link on its server.
 fn in_realm(link: &str, accounts: &[Account]) -> Option<(i64, String)> {
-    let rest = link.strip_prefix("zooslack://")?;
+    let rest = link.strip_prefix("zooslick://")?;
     accounts.iter().find_map(|account| {
         let realm = Url::parse(&account.realm_url).ok()?;
         let url = Url::parse(&format!("{}://{rest}", realm.scheme())).ok()?;
@@ -717,15 +717,15 @@ mod tests {
         ];
         let find = |link| in_realm(link, &accounts);
         assert_eq!(
-            find("zooslack://b.example:8443/#narrow/dm/9/near/5"),
+            find("zooslick://b.example:8443/#narrow/dm/9/near/5"),
             Some((2, "https://b.example:8443/#narrow/dm/9/near/5".into()))
         );
-        assert_eq!(find("zooslack://a.example/#narrow/dm/9").unwrap().0, 1);
+        assert_eq!(find("zooslick://a.example/#narrow/dm/9").unwrap().0, 1);
         for other in [
-            "zooslack://b.example/#narrow/dm/9",
-            "zooslack://a.example@evil.example/#narrow/dm/9",
+            "zooslick://b.example/#narrow/dm/9",
+            "zooslick://a.example@evil.example/#narrow/dm/9",
             "https://a.example/#narrow/dm/9",
-            "zooslack://",
+            "zooslick://",
         ] {
             assert_eq!(find(other), None, "{other}");
         }
@@ -780,8 +780,8 @@ mod tests {
         }
         let core = core_with(Default::default());
         let sign_in = |name: &str| {
-            let (server, name) = ("zulip.localhost:8443", format!("{name}@zooslack.test"));
-            let password = "zooslack-dev-password".into();
+            let (server, name) = ("zulip.localhost:8443", format!("{name}@zooslick.test"));
+            let password = "zooslick-dev-password".into();
             block_on(core.login_password(server.into(), name, password)).unwrap()
         };
         let (alice, bob) = (sign_in("alice"), sign_in("bob"));
@@ -908,13 +908,13 @@ mod tests {
         let core = core_with(Default::default());
         let mut s = snapshot();
         s.realm_playgrounds = vec![
-            zooslack_api::RealmPlayground {
+            zooslick_api::RealmPlayground {
                 id: 1,
                 name: "Rust Playground".into(),
                 pygments_language: "rust".into(),
                 url_template: "https://play.rust-lang.org/?edition=2021&code={code}".into(),
             },
-            zooslack_api::RealmPlayground {
+            zooslick_api::RealmPlayground {
                 id: 2,
                 name: "Python Tutor".into(),
                 pygments_language: "python".into(),

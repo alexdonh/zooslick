@@ -1,6 +1,6 @@
-name: Zooslack
+name: Zooslick
 options:
-  bundleIdPrefix: com.zooslack
+  bundleIdPrefix: com.zooslick
   deploymentTarget:
     iOS: "17.0"
   xcodeVersion: "16.0"
@@ -17,25 +17,25 @@ settings:
     DEVELOPMENT_TEAM: ""
 
 targets:
-  Zooslack:
+  Zooslick:
     type: application
     platform: iOS
     deploymentTarget: "17.0"
     sources:
-      - path: Zooslack
+      - path: Zooslick
         excludes: ["*.entitlements"]
       - path: Generated/Swift
         optional: false
     dependencies:
-      - framework: Generated/ZooslackFFI.xcframework
+      - framework: Generated/ZooslickFFI.xcframework
         embed: false
       - target: ShareExtension
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.zooslack.app
-        CODE_SIGN_ENTITLEMENTS: Zooslack/Zooslack.entitlements
-        INFOPLIST_FILE: Zooslack/Info.plist
-        PRODUCT_NAME: Zooslack
+        PRODUCT_BUNDLE_IDENTIFIER: com.zooslick.app
+        CODE_SIGN_ENTITLEMENTS: Zooslick/Zooslick.entitlements
+        INFOPLIST_FILE: Zooslick/Info.plist
+        PRODUCT_NAME: Zooslick
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: ""
@@ -55,19 +55,19 @@ targets:
     sources:
       - path: ShareExtension
         excludes: ["*.entitlements"]
-      - path: Zooslack/KeychainStore.swift
-      - path: Zooslack/Theme.swift
-      - path: Zooslack/Icons.xcassets
-      - path: Zooslack/Shared/Icon.swift
-      - path: Zooslack/Shared/Storage.swift
+      - path: Zooslick/KeychainStore.swift
+      - path: Zooslick/Theme.swift
+      - path: Zooslick/Icons.xcassets
+      - path: Zooslick/Shared/Icon.swift
+      - path: Zooslick/Shared/Storage.swift
       - path: Generated/Swift
         optional: false
     dependencies:
-      - framework: Generated/ZooslackFFI.xcframework
+      - framework: Generated/ZooslickFFI.xcframework
         embed: false
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.zooslack.app.share
+        PRODUCT_BUNDLE_IDENTIFIER: com.zooslick.app.share
         CODE_SIGN_ENTITLEMENTS: ShareExtension/ShareExtension.entitlements
         INFOPLIST_FILE: ShareExtension/Info.plist
         MARKETING_VERSION: "0.1.0"
@@ -82,45 +82,45 @@ targets:
           - "-framework"
           - "SystemConfiguration"
 
-  ZooslackTests:
+  ZooslickTests:
     type: bundle.unit-test
     platform: iOS
     deploymentTarget: "17.0"
     sources:
-      - path: ZooslackTests
+      - path: ZooslickTests
     dependencies:
-      - target: Zooslack
+      - target: Zooslick
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.zooslack.app.tests
+        PRODUCT_BUNDLE_IDENTIFIER: com.zooslick.app.tests
         GENERATE_INFOPLIST_FILE: "YES"
-        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Zooslack.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Zooslack"
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Zooslick.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Zooslick"
         BUNDLE_LOADER: "$(TEST_HOST)"
 
-  ZooslackUITests:
+  ZooslickUITests:
     type: bundle.ui-testing
     platform: iOS
     deploymentTarget: "17.0"
     sources:
-      - path: ZooslackUITests
+      - path: ZooslickUITests
     dependencies:
-      - target: Zooslack
+      - target: Zooslick
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.zooslack.app.uitests
+        PRODUCT_BUNDLE_IDENTIFIER: com.zooslick.app.uitests
         GENERATE_INFOPLIST_FILE: "YES"
 
 schemes:
-  Zooslack:
+  Zooslick:
     build:
       targets:
-        Zooslack: all
-        ZooslackTests: [test]
-        ZooslackUITests: [test]
+        Zooslick: all
+        ZooslickTests: [test]
+        ZooslickUITests: [test]
     run:
       config: Debug
     test:
       config: Debug
       targets:
-        - ZooslackTests
-        - ZooslackUITests
+        - ZooslickTests
+        - ZooslickUITests

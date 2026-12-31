@@ -1,9 +1,9 @@
 //! Signs in and prints a channel as it happens:
 //!
-//! `cargo run -p zooslack-core --example tail -- chat.example.com me@example.com general [topic]`
+//! `cargo run -p zooslick-core --example tail -- chat.example.com me@example.com general [topic]`
 //!
 //! Without a topic it shows the channel's main messages. The password comes from
-//! `ZOOSLACK_PASSWORD`, else from the first line of the input. Nothing is stored.
+//! `ZOOSLICK_PASSWORD`, else from the first line of the input. Nothing is stored.
 
 use std::{
     collections::HashMap,
@@ -13,7 +13,7 @@ use std::{
 };
 
 use futures_executor::block_on;
-use zooslack_core::{
+use zooslick_core::{
     ConnectionState, Core, Result, SecretStore,
     content::{Block, Inline},
     vm::{ListDiff, Row, SwitcherRow, TimelineStart, TimelineTarget},
@@ -41,7 +41,7 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let [server, user, channel, rest @ ..] = &args[..] else {
         return Err("usage: tail <server> <email> <channel> [topic]".into());
     };
-    let password = std::env::var("ZOOSLACK_PASSWORD").or_else(|_| {
+    let password = std::env::var("ZOOSLICK_PASSWORD").or_else(|_| {
         eprint!("password (shown as you type): ");
         std::io::stdin().lines().next().unwrap_or(Ok(String::new()))
     })?;

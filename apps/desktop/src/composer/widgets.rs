@@ -14,7 +14,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use zooslack_core::vm::{format_poll, format_todo};
+use zooslick_core::vm::{format_poll, format_todo};
 
 use crate::icons::IconName;
 

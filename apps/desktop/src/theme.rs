@@ -6,7 +6,7 @@ use gpui_kit::{
     component::{Theme, ThemeRegistry},
     *,
 };
-use zooslack_core::{content::CodeStyle, vm::legible_color};
+use zooslick_core::{content::CodeStyle, vm::legible_color};
 
 const THEMES: &str = include_str!("../assets/themes.json");
 const FONTS: [&[u8]; 5] = [
@@ -26,8 +26,8 @@ pub(crate) fn init(cx: &mut App) {
     registry
         .load_themes_from_str(THEMES)
         .expect("our themes are valid");
-    let light = registry.themes()["Zooslack Light"].clone();
-    let dark = registry.themes()["Zooslack Dark"].clone();
+    let light = registry.themes()["Zooslick Light"].clone();
+    let dark = registry.themes()["Zooslick Dark"].clone();
     Theme::update(cx, |theme| {
         theme.light_theme = light;
         theme.dark_theme = dark;
@@ -151,7 +151,7 @@ pub(crate) mod tests {
     fn channels_can_be_seen() {
         for behind in [0xFFFFFF, 0x1A1D21, 0x3F0E40, 0x19171D] {
             let behind = rgb(behind).into();
-            for (hex, _) in zooslack_core::vm::CHANNEL_COLORS {
+            for (hex, _) in zooslick_core::vm::CHANNEL_COLORS {
                 let contrast = contrast(channel_color(hex, behind).unwrap(), behind);
                 assert!(contrast >= 2.95, "{contrast} for {hex} on {behind:?}");
             }

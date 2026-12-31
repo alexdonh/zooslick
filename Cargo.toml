@@ -46,5 +46,5 @@ unicode-segmentation = "1.14"
 tray-icon = { version = "0.29", default-features = false, features = ["ksni"] }
 url = { version = "2", features = ["serde"] }
 wiremock = "0.6"
-zooslack-api = { path = "crates/zulip-api" }
-zooslack-core = { path = "crates/core" }
+zooslick-api = { path = "crates/zulip-api" }
+zooslick-core = { path = "crates/core" }

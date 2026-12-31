@@ -10268,7 +10268,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "zooslack-api"
+name = "zooslick-api"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
@@ -10284,7 +10284,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "zooslack-core"
+name = "zooslick-core"
 version = "0.1.0"
 dependencies = [
  "async-channel",
@@ -10309,11 +10309,11 @@ dependencies = [
  "uniffi",
  "url",
  "wiremock",
- "zooslack-api",
+ "zooslick-api",
 ]
 
 [[package]]
-name = "zooslack-desktop"
+name = "zooslick-desktop"
 version = "0.1.0"
 dependencies = [
  "async-channel",
@@ -10329,11 +10329,11 @@ dependencies = [
  "tracing-subscriber",
  "tray-icon",
  "wiremock",
- "zooslack-core",
+ "zooslick-core",
 ]
 
 [[package]]
-name = "zooslack-ffi"
+name = "zooslick-ffi"
 version = "0.1.0"
 dependencies = [
  "async-channel",
@@ -10345,8 +10345,8 @@ dependencies = [
  "tracing",
  "uniffi",
  "url",
- "zooslack-api",
- "zooslack-core",
+ "zooslick-api",
+ "zooslick-core",
 ]
 
 [[package]]

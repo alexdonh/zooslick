@@ -1,12 +1,12 @@
-//! Banners and sounds of the system for what `zooslack-core` finds worth telling.
+//! Banners and sounds of the system for what `zooslick-core` finds worth telling.
 
 use gpui_kit::*;
-use zooslack_core::Notice;
+use zooslick_core::Notice;
 
 use crate::{accounts::Accounts, core, log_error, settings::Settings, show_window};
 
 pub fn init(cx: &mut App) {
-    cx.set_app_identity("com.zooslack.app", "Zooslack");
+    cx.set_app_identity("com.zooslick.app", "Zooslick");
     cx.on_system_notification_response(|response, cx| {
         if let Some((account, message)) = parse(&response.tag) {
             show_window(cx);

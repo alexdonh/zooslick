@@ -5,7 +5,7 @@ use std::path::Path;
 
 use crate::{Client, Credentials, Snapshot};
 
-pub const PASSWORD: &str = "zooslack-dev-password";
+pub const PASSWORD: &str = "zooslick-dev-password";
 
 fn client(credentials: Option<Credentials>) -> Option<Client> {
     if std::env::var("ZULIP_LIVE").as_deref() != Ok("1") {
@@ -23,7 +23,7 @@ pub fn anonymous() -> Option<Client> {
 /// Signs in as `alice`, `bob`, `carol` or `dave`.
 pub async fn user(name: &str) -> Option<Client> {
     let key = anonymous()?
-        .fetch_api_key(&format!("{name}@zooslack.test"), PASSWORD)
+        .fetch_api_key(&format!("{name}@zooslick.test"), PASSWORD)
         .await
         .unwrap();
     client(Some(Credentials {

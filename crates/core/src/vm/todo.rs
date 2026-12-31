@@ -2,7 +2,7 @@
 //! task state itself using the same rules as the Zulip web app (`web/src/todo_data.ts`).
 
 use serde::{Deserialize, Serialize};
-use zooslack_api::{Message, Submessage};
+use zooslick_api::{Message, Submessage};
 
 use crate::{Core, Error, Result, store::Store};
 

@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
-use zooslack_api::{
+use zooslick_api::{
     Changes, Draft, EventData, PresenceUpdate, Reminder, SavedSnippet, ScheduledMessage, Snapshot,
     UserSettings,
 };

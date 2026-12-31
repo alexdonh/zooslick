@@ -8,8 +8,8 @@ use std::{
 };
 
 use gpui_kit::{base::Root, test::TestWindowExt, *};
-use zooslack_core::{Core, Result, SecretStore};
-use zooslack_desktop::workspace::Workspace;
+use zooslick_core::{Core, Result, SecretStore};
+use zooslick_desktop::workspace::Workspace;
 
 #[derive(Default)]
 struct Keys(Mutex<HashMap<String, Vec<u8>>>);
@@ -35,12 +35,12 @@ pub fn device() -> Arc<Core> {
 
 /// Prepares the app with an empty database in memory.
 pub fn start(cx: &mut TestAppContext) -> Arc<Core> {
-    // the documented `ZOOSLACK_DEV_CA` is relative to the repository
+    // the documented `ZOOSLICK_DEV_CA` is relative to the repository
     std::env::set_current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).unwrap();
     // the core answers from its own threads
     cx.executor().allow_parking();
     let core = device();
-    cx.update(|cx| zooslack_desktop::init(core.clone(), cx));
+    cx.update(|cx| zooslick_desktop::init(core.clone(), cx));
     core
 }
 
@@ -95,7 +95,7 @@ pub fn has(id: impl Into<ElementId>) -> impl FnMut(&mut Window, &mut App) -> boo
 }
 
 pub const SERVER: &str = "https://zulip.localhost:8443";
-pub const PASSWORD: &str = "zooslack-dev-password";
+pub const PASSWORD: &str = "zooslick-dev-password";
 
 /// Live tests need the server of `dev/zulip`; without `ZULIP_LIVE=1` they do nothing.
 pub fn is_live() -> bool {

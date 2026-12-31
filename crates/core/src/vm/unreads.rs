@@ -11,7 +11,7 @@ use std::{
 
 use tokio::{runtime::Runtime, sync::Notify};
 use url::Url;
-use zooslack_api::{Anchor, Client, EventData, Message, Narrow, Range};
+use zooslick_api::{Anchor, Client, EventData, Message, Narrow, Range};
 
 use super::{
     Availability, ListDiff, StatusEmoji, TimelineTarget,
@@ -806,7 +806,7 @@ async fn fetch_recent(
     client: &Client,
     self_id: u64,
     before: Option<u64>,
-) -> zooslack_api::Result<Page> {
+) -> zooslick_api::Result<Page> {
     let narrow = Narrow::default().term("in", "home");
     let mut range = Range {
         anchor: before.map_or(Anchor::Newest, Anchor::Id),
@@ -874,7 +874,7 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use serde_json::{Value, json};
-    use zooslack_api::Event;
+    use zooslick_api::Event;
 
     use super::*;
     use crate::store::tests::snapshot;
@@ -1167,7 +1167,7 @@ mod tests {
         use std::time::{Duration, Instant};
 
         use futures_executor::block_on;
-        use zooslack_api::{Destination, NewMessage};
+        use zooslick_api::{Destination, NewMessage};
 
         use crate::tests::{core_with, live_account};
 

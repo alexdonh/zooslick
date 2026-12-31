@@ -32,10 +32,10 @@ export CARGO_TARGET_X86_64_LINUX_ANDROID_RUSTFLAGS="${CARGO_TARGET_X86_64_LINUX_
 
 JNI_DIR="apps/android/app/src/main/jniLibs"
 JAVA_DIR="apps/android/app/src/main/java"
-ARM64_SO="$JNI_DIR/arm64-v8a/libzooslack_ffi.so"
-X64_SO="$JNI_DIR/x86_64/libzooslack_ffi.so"
-CORE_KT="$JAVA_DIR/com/zooslack/core/zooslack_core.kt"
-FFI_KT="$JAVA_DIR/com/zooslack/ffi/zooslack_ffi.kt"
+ARM64_SO="$JNI_DIR/arm64-v8a/libzooslick_ffi.so"
+X64_SO="$JNI_DIR/x86_64/libzooslick_ffi.so"
+CORE_KT="$JAVA_DIR/com/zooslick/core/zooslick_core.kt"
+FFI_KT="$JAVA_DIR/com/zooslick/ffi/zooslick_ffi.kt"
 STAMP_FILE="$JNI_DIR/.build-stamp"
 
 compute_stamp() {
@@ -103,21 +103,21 @@ fi
 
 mkdir -p "$JNI_DIR" "$JAVA_DIR"
 
-echo "build-android: building zooslack-ffi ($PROFILE, dev_release=$DEV_RELEASE) for arm64-v8a and x86_64..."
+echo "build-android: building zooslick-ffi ($PROFILE, dev_release=$DEV_RELEASE) for arm64-v8a and x86_64..."
 cargo ndk --platform 28 -t arm64-v8a -t x86_64 -o "$JNI_DIR" \
-    build --locked -p zooslack-ffi --lib $CARGO_PROFILE_FLAG
+    build --locked -p zooslick-ffi --lib $CARGO_PROFILE_FLAG
 
 echo "build-android: checking 16 KB ELF page alignment..."
 check_16kb_align "$ARM64_SO"
 check_16kb_align "$X64_SO"
 
 echo "build-android: building host dylib and uniffi-bindgen..."
-cargo build --locked -p zooslack-ffi --lib --bin uniffi-bindgen
+cargo build --locked -p zooslick-ffi --lib --bin uniffi-bindgen
 
-HOST_LIB="$CARGO_TARGET_DIR/debug/libzooslack_ffi.dylib"
+HOST_LIB="$CARGO_TARGET_DIR/debug/libzooslick_ffi.dylib"
 BINDGEN="$CARGO_TARGET_DIR/debug/uniffi-bindgen"
 
-rm -rf "$JAVA_DIR/com/zooslack/core" "$JAVA_DIR/com/zooslack/ffi"
+rm -rf "$JAVA_DIR/com/zooslick/core" "$JAVA_DIR/com/zooslick/ffi"
 echo "build-android: generating Kotlin bindings..."
 "$BINDGEN" generate --library "$HOST_LIB" --language kotlin --no-format --out-dir "$JAVA_DIR"
 

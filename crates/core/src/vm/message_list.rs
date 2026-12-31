@@ -10,7 +10,7 @@ use std::{
 
 use tokio::{runtime::Runtime, sync::Notify};
 use url::Url;
-use zooslack_api::{Anchor, Client, EventData, Message, MessagePage, Narrow, Range};
+use zooslick_api::{Anchor, Client, EventData, Message, MessagePage, Narrow, Range};
 
 use super::{
     ListDiff, ReactionRow, SearchHit, ThreadLevel,
@@ -610,7 +610,7 @@ async fn page(
     scope: MessageScope,
     self_id: u64,
     before: Option<u64>,
-) -> zooslack_api::Result<Answer> {
+) -> zooslick_api::Result<Answer> {
     let narrow = Narrow::default;
     let mentions = || narrow().term("is", "mentioned");
     let followed = || narrow().term("is", "followed");

@@ -8,7 +8,7 @@ use std::{
 use rusqlite::{OptionalExtension, Row, params};
 use tokio::sync::watch;
 use url::Url;
-use zooslack_api::{Client, Credentials, ServerSettings, Snapshot};
+use zooslick_api::{Client, Credentials, ServerSettings, Snapshot};
 
 use crate::{Core, Error, Result, SecretStore, db::Db, secret};
 
@@ -113,7 +113,7 @@ impl Session {
         let initial_gif = {
             #[cfg(debug_assertions)]
             {
-                std::env::var("ZOOSLACK_DEV_GIF_URL")
+                std::env::var("ZOOSLICK_DEV_GIF_URL")
                     .ok()
                     .filter(|s| !s.is_empty())
             }
@@ -594,7 +594,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// Needs `ZOOSLACK_DEV_CA`, like the apps. Every library logs as much as it can here.
+    /// Needs `ZOOSLICK_DEV_CA`, like the apps. Every library logs as much as it can here.
     #[test]
     fn live_login_keeps_secrets_out_of_logs() {
         if std::env::var("ZULIP_LIVE").as_deref() != Ok("1") {
@@ -612,18 +612,18 @@ pub(crate) mod tests {
         let login = |password: &str| {
             futures_executor::block_on(core.login_password(
                 "zulip.localhost:8443".into(),
-                "bob@zooslack.test".into(),
+                "bob@zooslick.test".into(),
                 password.into(),
             ))
         };
         let wrong = login("wrong-password").unwrap_err();
         assert!(matches!(
             wrong,
-            Error::Api(zooslack_api::Error::Unauthorized { .. })
+            Error::Api(zooslick_api::Error::Unauthorized { .. })
         ));
-        let account = login("zooslack-dev-password").unwrap();
-        assert_eq!(account.email, "bob@zooslack.test");
-        assert_eq!(account.realm_name, "Zooslack Dev");
+        let account = login("zooslick-dev-password").unwrap();
+        assert_eq!(account.email, "bob@zooslick.test");
+        assert_eq!(account.realm_name, "Zooslick Dev");
 
         // a request that sends the key
         let key = core.session.api_key(account.id);
@@ -633,10 +633,10 @@ pub(crate) mod tests {
 
         let log = String::from_utf8_lossy(&log.0.lock().unwrap()).into_owned();
         assert!(log.contains("zulip.localhost"), "nothing was logged");
-        // `Authorization` holds base64 of `bob@zooslack.test:<key>`; its start gives it away
+        // `Authorization` holds base64 of `bob@zooslick.test:<key>`; its start gives it away
         for secret in [
             key.as_str(),
-            "zooslack-dev-password",
+            "zooslick-dev-password",
             "Ym9iQHpvb3NsYWNrLnRlc3Q6",
         ] {
             assert!(!log.contains(secret), "found {secret:.6}… in the log");

@@ -17,7 +17,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use zooslack_core::{
+use zooslick_core::{
     Core, Result,
     content::local_day,
     vm::{

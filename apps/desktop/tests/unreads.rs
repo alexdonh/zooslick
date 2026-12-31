@@ -4,8 +4,8 @@ use std::prelude::v1::test; // not the one of gpui_kit
 
 use common::{act, has, is_live, open_workspace, start, wait};
 use gpui_kit::{test::*, *};
-use zooslack_core::vm::{ChannelLevel, SidebarRow, TimelineTarget, apply};
-use zooslack_desktop::accounts::Accounts;
+use zooslick_core::vm::{ChannelLevel, SidebarRow, TimelineTarget, apply};
+use zooslick_desktop::accounts::Accounts;
 
 fn press_at(window: &mut Window, at: Point<Pixels>, cx: &mut App) {
     window.pointer_move(at, None, cx);
@@ -21,7 +21,7 @@ fn live_unreads_feed_sidebar_filter_and_context_menus(cx: &mut TestAppContext) {
     let core = start(cx);
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let [carol, alice] = ["carol", "alice"].map(|name| {
-        let email = format!("{name}@zooslack.test");
+        let email = format!("{name}@zooslick.test");
         runtime
             .block_on(core.login_password(common::SERVER.into(), email, common::PASSWORD.into()))
             .unwrap()

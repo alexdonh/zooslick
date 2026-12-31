@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use futures_executor::block_on;
 use serde_json::json;
-use zooslack_api::Snapshot;
+use zooslick_api::Snapshot;
 
 use super::*;
 use crate::{

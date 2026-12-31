@@ -1,5 +1,5 @@
 use serde_json::{Value, json};
-use zooslack_api::Event;
+use zooslick_api::Event;
 
 use super::*;
 use crate::{store::tests::snapshot, vm::diff::apply};

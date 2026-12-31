@@ -13,7 +13,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use zooslack_core::vm::ChannelItem;
+use zooslick_core::vm::ChannelItem;
 
 use super::create::Create;
 use crate::{

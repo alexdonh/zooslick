@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use futures_executor::block_on;
 use serde_json::{Value, json};
-use zooslack_api::GroupSetting;
+use zooslick_api::GroupSetting;
 
 use super::*;
 use crate::{
@@ -91,10 +91,10 @@ impl Drop for TempDir {
 #[test]
 fn a_draft_returns_after_a_restart() {
     enter_repository();
-    let name = format!("zooslack-draft-{}", std::process::id());
+    let name = format!("zooslick-draft-{}", std::process::id());
     let dir = TempDir(std::env::temp_dir().join(name));
     std::fs::create_dir_all(&dir.0).unwrap();
-    let file = dir.0.join("zooslack.db");
+    let file = dir.0.join("zooslick.db");
     let secrets = Arc::<MemorySecrets>::default();
     let core = Core::new(&file, secrets.clone()).unwrap();
     add_account(&core);
@@ -436,8 +436,8 @@ fn live_composer() {
     let sign_in = |name: &str| {
         let login = core.login_password(
             "zulip.localhost:8443".into(),
-            format!("{name}@zooslack.test"),
-            "zooslack-dev-password".into(),
+            format!("{name}@zooslick.test"),
+            "zooslick-dev-password".into(),
         );
         block_on(login).unwrap().id
     };
@@ -536,10 +536,10 @@ fn live_composer() {
     let renamed = format!("Renamed {now}");
     let (topic, id) = (renamed.clone(), message.id);
     let change = core.run(async move {
-        let to = zooslack_api::MoveMessage {
+        let to = zooslick_api::MoveMessage {
             topic: Some(&topic),
             stream_id: None,
-            propagate_mode: zooslack_api::PropagateMode::ChangeAll,
+            propagate_mode: zooslick_api::PropagateMode::ChangeAll,
             notify_old_thread: false,
             notify_new_thread: false,
         };
@@ -601,8 +601,8 @@ fn live_preview_renders_like_the_server() {
     let core = core_with(Default::default());
     let login = core.login_password(
         "zulip.localhost:8443".into(),
-        "bob@zooslack.test".into(),
-        "zooslack-dev-password".into(),
+        "bob@zooslick.test".into(),
+        "zooslick-dev-password".into(),
     );
     let bob = block_on(login).unwrap().id;
     let _states = core.connect(bob).unwrap();

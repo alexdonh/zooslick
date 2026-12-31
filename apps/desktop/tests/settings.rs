@@ -6,7 +6,7 @@ use std::prelude::v1::test; // not the one of gpui_kit
 
 use common::{act, has, open_workspace, start, wait};
 use gpui_kit::{component::Theme, test::TestWindowExt, *};
-use zooslack_desktop::settings::{Appearance, Density, Settings, SidebarColor};
+use zooslick_desktop::settings::{Appearance, Density, Settings, SidebarColor};
 
 #[gpui_kit::test]
 fn changes_apply_at_once_and_stay(cx: &mut TestAppContext) {
@@ -78,7 +78,7 @@ fn live_server_settings_sync_and_reflect_in_ui(cx: &mut TestAppContext) {
     let dave = runtime
         .block_on(core.login_password(
             common::SERVER.into(),
-            "dave@zooslack.test".into(),
+            "dave@zooslick.test".into(),
             common::PASSWORD.into(),
         ))
         .unwrap();
@@ -86,7 +86,7 @@ fn live_server_settings_sync_and_reflect_in_ui(cx: &mut TestAppContext) {
     let (window, _) = open_workspace(cx);
     cx.simulate_window_resize(window, size(px(1280.), px(900.)));
     cx.update(|cx| {
-        zooslack_desktop::accounts::Accounts::global(cx)
+        zooslick_desktop::accounts::Accounts::global(cx)
             .update(cx, |all, cx| all.signed_in(&dave, cx))
     });
     wait(cx, window, "connected", |_, _| {
@@ -177,18 +177,18 @@ fn live_server_settings_sync_and_reflect_in_ui(cx: &mut TestAppContext) {
     // Restore Dave's original server settings.
     let _ = runtime.block_on(core.set_server_bool_setting(
         dave.id,
-        zooslack_core::vm::ServerBoolSetting::TwentyFourHourTime,
+        zooslick_core::vm::ServerBoolSetting::TwentyFourHourTime,
         initial.twenty_four_hour_time,
     ));
     let _ = runtime.block_on(core.set_timezone(dave.id, initial.timezone));
     let _ = runtime.block_on(core.set_server_bool_setting(
         dave.id,
-        zooslack_core::vm::ServerBoolSetting::PushOffline,
+        zooslick_core::vm::ServerBoolSetting::PushOffline,
         initial.notifications.push_offline,
     ));
     let _ = runtime.block_on(core.set_server_bool_setting(
         dave.id,
-        zooslack_core::vm::ServerBoolSetting::SendReadReceipts,
+        zooslick_core::vm::ServerBoolSetting::SendReadReceipts,
         initial.privacy.send_read_receipts,
     ));
 }

@@ -13,7 +13,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use zooslack_core::vm::{Completion, CompletionKind, EmojiCategory, EmojiSection};
+use zooslick_core::vm::{Completion, CompletionKind, EmojiCategory, EmojiSection};
 
 use crate::{
     accounts::Accounts, add_emoji::AddEmoji, core, icons::IconName, image_loader::Picture, key,

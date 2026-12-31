@@ -30,7 +30,7 @@ MIRRORED = {"arrow-left", "chevron-right", "corner-up-right", "list", "list-chec
 
 ROOT = Path(__file__).resolve().parent.parent
 ANDROID = ROOT / "apps/android/app/src/main/res/drawable"
-IOS = ROOT / "apps/ios/Zooslack/Icons.xcassets"
+IOS = ROOT / "apps/ios/Zooslick/Icons.xcassets"
 VECTOR = """<vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"{mirror}

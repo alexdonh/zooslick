@@ -3,7 +3,7 @@
 use gpui_kit::{ClipboardEntry, ClipboardItem};
 
 /// Prefix for HTML carried in `ClipboardItem` metadata by tests.
-pub const HTML_METADATA_PREFIX: &str = "zooslack-html:";
+pub const HTML_METADATA_PREFIX: &str = "zooslick-html:";
 
 /// Returns the HTML representation of `item`, if the clipboard holds one alongside its text.
 pub(crate) fn clipboard_html(item: &ClipboardItem) -> Option<String> {

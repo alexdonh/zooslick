@@ -14,7 +14,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use zooslack_core::{
+use zooslick_core::{
     Result,
     vm::{
         ActivityKind, ListDiff, ListedMessage, MessageList, MessageListRow, MessageScope,

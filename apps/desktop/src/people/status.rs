@@ -14,7 +14,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use zooslack_core::{
+use zooslick_core::{
     Error,
     vm::{CompletionKind, MAX_STATUS, STATUS_CHOICES},
 };
