@@ -181,6 +181,8 @@ fun ComposerView(
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
             if (!isOpen) AddButton { showAdd = true }
+            Box(modifier = Modifier.weight(1f)) {
+            ImagePaste(onImage = { model.attachUri(context, it) }) {
             TextField(
                 value = model.value,
                 onValueChange = model::onValueChange,
@@ -194,10 +196,13 @@ fun ComposerView(
                     unfocusedIndicatorColor = Color.Transparent,
                 ),
                 modifier = Modifier
-                    .weight(1f)
+                    .fillMaxWidth()
                     .onFocusChanged { isFocused = it.isFocused }
                     .onPreviewKeyEvent { ev ->
                         if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        if (ev.key == Key.V && ev.isCtrlPressed && pasteImages(context) { model.attachUri(context, it) }) {
+                            return@onPreviewKeyEvent true
+                        }
                         val hasCompletions = !model.completions?.rows.isNullOrEmpty()
                         when (ev.key) {
                             Key.DirectionUp if hasCompletions -> {
@@ -223,6 +228,8 @@ fun ComposerView(
                     }
                     .testTag("composer_text"),
             )
+            }
+            }
             }
         }
 

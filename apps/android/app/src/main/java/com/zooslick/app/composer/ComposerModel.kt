@@ -3,6 +3,7 @@ package com.zooslick.app.composer
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.webkit.MimeTypeMap
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -388,7 +389,10 @@ class ComposerModel(
 
 fun copyUriToCache(context: Context, uri: Uri): File {
     val name = queryDisplayName(context, uri) ?: "attachment_${System.currentTimeMillis()}"
-    val safeName = name.replace(Regex("[/\\\\]"), "_")
+    // pictures of keyboards and the clipboard can have a bare number as name
+    val kind = MimeTypeMap.getSingleton().getExtensionFromMimeType(context.contentResolver.getType(uri))
+    val ending = if (kind == null || name.contains('.')) "" else ".$kind"
+    val safeName = name.replace(Regex("[/\\\\]"), "_") + ending
     val dir = File(context.cacheDir, "attachments/${UUID.randomUUID()}").apply { mkdirs() }
     val dest = File(dir, safeName)
     val input = context.contentResolver.openInputStream(uri)
