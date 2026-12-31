@@ -73,7 +73,8 @@ fn live_message_actions(cx: &mut TestAppContext) {
         act(cx, window, |window, cx| window.hover(("message", id), cx));
         act(cx, window, |window, cx| window.click(("more", id), cx));
         let at = act(cx, window, |window, _| {
-            window.find_by_label(entry).bounds().center()
+            let menu = window.within("popup-menu");
+            menu.find_by_label(entry).bounds().center()
         });
         press_at(cx, at);
     };
@@ -208,17 +209,39 @@ fn live_message_actions(cx: &mut TestAppContext) {
         window.try_find("move").is_none()
     });
 
-    // far away and back
-    act(cx, window, |window, cx| {
-        let day = window.elements().into_iter().rfind(|element| {
+    // far away and back; the messages of today can fill the screen
+    let day = |window: &mut Window| {
+        window.elements().into_iter().rfind(|element| {
             let last = element.path().last();
             matches!(last, Some(ElementId::NamedInteger(name, _)) if name.as_ref() == "jump")
+        })
+    };
+    for _ in 0..2000 {
+        let is_open = act(cx, window, |window, cx| {
+            let label = Some("The very beginning");
+            if window.elements().iter().any(|e| e.label() == label) {
+                return true;
+            }
+            match day(window).map(|day| day.bounds().center()) {
+                Some(at) => {
+                    window.pointer_move(at, None, cx);
+                    window.pointer_down(at, MouseButton::Left, cx);
+                    window.pointer_up(at, MouseButton::Left, cx);
+                }
+                None => {
+                    // less than what is on screen, to pass no day
+                    let up = ScrollDelta::Pixels(point(px(0.), px(550.)));
+                    window.scroll("timeline", up, cx);
+                }
+            }
+            false
         });
-        let at = day.expect("a day").bounds().center();
-        window.pointer_move(at, None, cx);
-        window.pointer_down(at, MouseButton::Left, cx);
-        window.pointer_up(at, MouseButton::Left, cx);
-    });
+        if is_open {
+            break;
+        }
+        // older ones load, and can move the day away from the pointer
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
     let at = act(cx, window, |window, _| {
         window.find_by_label("The very beginning").bounds().center()
     });

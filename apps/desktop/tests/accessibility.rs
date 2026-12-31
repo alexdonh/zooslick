@@ -6,10 +6,7 @@ mod common;
 use std::prelude::v1::test; // not the one of gpui_kit
 
 use common::{act, has, is_live, open_workspace, start, wait};
-use gpui_kit::{
-    test::{TestQueryExt, TestWindowExt},
-    *,
-};
+use gpui_kit::{test::*, *};
 use zooslack_core::vm::TimelineTarget;
 
 fn press(cx: &mut TestAppContext, window: AnyWindowHandle, key: &str) {
@@ -96,8 +93,19 @@ fn live_keyboard_and_a11y_login_read_react_reply(cx: &mut TestAppContext) {
     );
 
     // 3. Read by keyboard: focus timeline, step with Up, verify VoiceOver label & selection.
-    act(cx, window, |window, cx| window.click("timeline", cx));
+    act(cx, window, |window, cx| {
+        // at the edge, where no link or button is
+        let timeline = window.find("timeline").bounds();
+        let at = point(timeline.left() + px(12.), timeline.center().y);
+        window.pointer_move(at, None, cx);
+        window.pointer_down(at, MouseButton::Left, cx);
+        window.pointer_up(at, MouseButton::Left, cx);
+    });
     press(cx, window, "up");
+    // the click may have chosen an older message
+    for _ in 0..30 {
+        press(cx, window, "down");
+    }
     let timeline_role = act(cx, window, |window, _| window.find("timeline").role());
     assert_eq!(timeline_role, Some(Role::List));
     let active_label = act(cx, window, |window, _| {
