@@ -18,6 +18,7 @@ const MIGRATIONS: &[M<'_>] = &[
     M::up(include_str!("migrations/5_ui_state.sql")),
     M::up(include_str!("migrations/6_threads.sql")),
     M::up(include_str!("migrations/7_draft_sync.sql")),
+    M::up(include_str!("migrations/8_cache.sql")),
 ];
 
 impl Core {
@@ -101,6 +102,30 @@ mod tests {
     #[test]
     fn migrations_are_valid() {
         Migrations::from_slice(MIGRATIONS).validate().unwrap();
+    }
+
+    #[test]
+    fn an_older_database_keeps_what_was_written() {
+        let mut db = Connection::open_in_memory().unwrap();
+        let migrations = Migrations::from_slice(MIGRATIONS);
+        // as before the cache
+        migrations.to_version(&mut db, 7).unwrap();
+        db.execute_batch(
+            "INSERT INTO accounts VALUES (3, 'https://a.example/', '', '', 8, '', 517, '', 0);
+             INSERT INTO outbox (account_id, dest, content, step, created_at)
+             VALUES (3, '{}', 'waiting', 'queued', 5);
+             INSERT INTO drafts (account_id, place, dest, content, attachments, updated_at)
+             VALUES (3, 'dm:9', '{}', 'half a thought', '[]', 6);",
+        )
+        .unwrap();
+        let db = Db::prepare(db).unwrap();
+        let text = |sql| -> String { db.lock().query_row(sql, [], |row| row.get(0)).unwrap() };
+        assert_eq!(text("SELECT content || step FROM outbox"), "waitingqueued");
+        assert_eq!(
+            text("SELECT content || place FROM drafts"),
+            "half a thoughtdm:9"
+        );
+        assert_eq!(text("SELECT count(*) || '' FROM messages"), "0");
     }
 
     #[test]
