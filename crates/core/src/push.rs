@@ -26,6 +26,8 @@ const NEW_KEY_AFTER: i64 = 30 * DAY;
 const REPLACED_AFTER: i64 = 15 * DAY;
 /// Google and Apple deliver no later than this.
 const KEEP_REPLACED: i64 = 30 * DAY;
+/// For a registration that took the server too long to pass on. It allows a day.
+const RETRY_EXPIRED: u64 = 60 * 60;
 const RETRY: Duration = Duration::from_secs(60);
 
 /// What the app knows about notifications on this device.
@@ -290,10 +292,12 @@ struct Registrar {
     account_id: i64,
     /// Its event may not have come yet.
     added: Option<u64>,
-    /// What the server answered last: the ids of the key and of the token, and the relay's
-    /// key. The same again would only fail again, forever.
-    answered: Option<(Option<u32>, Option<String>, String)>,
+    /// What the server answered last, and when. The same again would only fail again, forever.
+    answered: Option<(Attempt, u64)>,
 }
+
+/// The ids of the key and of the token, as far as they were sent, and the relay's key.
+type Attempt = (Option<u32>, Option<String>, String);
 
 impl Registrar {
     fn new(session: Arc<Session>, account_id: i64) -> Self {
@@ -314,6 +318,10 @@ impl Registrar {
         now: u64,
     ) -> Result<()> {
         let stored = self.session.push_device(self.account_id)?;
+        if stored.is_some_and(|id| devices.contains_key(&id)) {
+            // when it goes now, it was removed
+            self.added = None;
+        }
         let stored = stored.filter(|id| devices.contains_key(id) || self.added == Some(*id));
         let device_id = match stored {
             Some(id) => id,
@@ -338,7 +346,11 @@ impl Registrar {
             send_token.then(|| token_id.clone()),
             setup.relay_public_key.clone(),
         );
-        if !(send_key || send_token) || self.answered.as_ref() == Some(&attempt) {
+        let has_expired = device.push_registration_error_code.as_deref() == Some("REQUEST_EXPIRED");
+        let is_answered = self.answered.as_ref().is_some_and(|(last, at)| {
+            *last == attempt && !(has_expired && now.saturating_sub(*at) > RETRY_EXPIRED)
+        });
+        if !(send_key || send_token) || is_answered {
             return Ok(());
         }
 
@@ -356,7 +368,7 @@ impl Registrar {
             .as_ref()
             .map_or_else(|e| e.effect() == Effect::Refused, |()| true)
         {
-            self.answered = Some(attempt);
+            self.answered = Some((attempt, now));
         }
         Ok(result?)
     }

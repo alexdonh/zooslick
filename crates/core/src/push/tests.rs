@@ -266,11 +266,30 @@ async fn asks_again_only_after_errors_that_pass() {
 #[tokio::test]
 async fn a_device_that_the_server_forgot_is_made_anew() {
     let (mut test, _) = Test::registered().await;
-    test.devices.clear();
     test.registrar = Registrar::new(test.session.clone(), 3);
-    let (id, key, token) = test.update("one", NOW).await.unwrap();
-    assert_eq!(id, 2);
-    assert!(key.is_some() && token.is_some());
+    for expected in [2, 3] {
+        // the second time while the app runs
+        test.devices.clear();
+        let sent = test.update("one", NOW).await.unwrap();
+        assert_eq!(sent.0, expected);
+        assert!(sent.1.is_some() && sent.2.is_some());
+        test.accept(&sent);
+        assert!(test.update("one", NOW).await.is_none());
+    }
+}
+
+#[tokio::test]
+async fn an_expired_registration_is_made_again_later() {
+    let (mut test, _) = Test::registered().await;
+    let day = DAY as u64;
+    assert!(test.update("two", NOW).await.is_some());
+    let device = test.devices.get_mut(&1).unwrap();
+    device.pending_push_token_id = Some(token_id("two"));
+    device.push_registration_error_code = Some("REQUEST_EXPIRED".into());
+    let (_, _, token) = test.update("two", NOW + day).await.unwrap();
+    let sealed = token.unwrap().encrypted_push_registration;
+    assert_eq!(test.relay.open(&sealed).unwrap().timestamp, NOW + day);
+    assert!(test.update("two", NOW + day + 1).await.is_none());
 }
 
 #[test]
