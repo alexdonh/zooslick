@@ -73,6 +73,8 @@ pub struct MyFile {
     pub url: String,
     /// Relative `/user_uploads/{path_id}` path for cache eviction.
     pub upload_path: String,
+    /// Thumbnail address when the file is an image.
+    pub preview_url: Option<String>,
     pub size: u64,
     /// Seconds since 1970.
     pub created_at: i64,
@@ -150,6 +152,8 @@ impl Core {
                 MyFile {
                     id: a.id,
                     name: a.name,
+                    preview_url: is_thumbnailed(&upload_path)
+                        .then(|| absolute(&realm, &thumbnail(&upload_path))),
                     url: absolute(&realm, &upload_path),
                     upload_path,
                     size: a.size,
@@ -179,6 +183,7 @@ impl Core {
             client.delete_attachment(attachment_id).await?;
             if let (Some(images), Some(url)) = (images, url) {
                 images.remove(account_id, &url);
+                images.remove(account_id, &thumbnail(&url));
                 if let Ok(parsed) = Url::parse(&url) {
                     images.remove(account_id, parsed.path());
                 }
@@ -229,6 +234,21 @@ fn is_realm_upload(url: &str, realm: &Url) -> bool {
     Url::parse(url)
         .ok()
         .is_some_and(|u| u.origin() == realm.origin() && u.path().starts_with("/user_uploads/"))
+}
+
+/// By name, because the server does not list the type. It makes thumbnails of these kinds.
+fn is_thumbnailed(upload: &str) -> bool {
+    let kinds = [
+        "avif", "gif", "heic", "jpeg", "jpg", "png", "tif", "tiff", "webp",
+    ];
+    let kind = upload.rsplit_once('.').map_or("", |(_, kind)| kind);
+    kinds.iter().any(|k| k.eq_ignore_ascii_case(kind))
+}
+
+/// The server answers with the closest size when it does not make this one.
+fn thumbnail(upload: &str) -> String {
+    let path = upload.replacen("/user_uploads/", "/user_uploads/thumbnail/", 1);
+    path + "/840x560.webp"
 }
 
 fn filename_from_url(url: &str) -> String {
@@ -484,6 +504,17 @@ mod tests {
         assert_eq!(format_bytes(1536), "1.5 KB");
         assert_eq!(format_bytes(5 * 1024 * 1024), "5.0 MB");
         assert_eq!(format_bytes(2 * 1024 * 1024 * 1024), "2.00 GB");
+    }
+
+    #[test]
+    fn finds_thumbnails_of_uploads() {
+        assert!(is_thumbnailed("/user_uploads/2/ab/photo.JPG"));
+        assert!(!is_thumbnailed("/user_uploads/2/ab/notes.txt"));
+        assert!(!is_thumbnailed("/user_uploads/2/ab/png"));
+        assert_eq!(
+            thumbnail("https://zulip.example/user_uploads/2/ab/photo.png"),
+            "https://zulip.example/user_uploads/thumbnail/2/ab/photo.png/840x560.webp"
+        );
     }
 
     #[test]

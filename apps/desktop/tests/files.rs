@@ -62,6 +62,7 @@ fn live_channel_thread_files_tabs_and_my_files_delete(cx: &mut TestAppContext) {
     let mut txt_file_id = 0;
     let mut txt_file_url = String::new();
     let mut png_file_id = 0;
+    let mut png_preview = None;
     let mut msg_id = 0;
     wait(cx, window, "server lists attachments", |_, _| {
         let Ok(mine) = runtime.block_on(core.my_files(bob.id)) else {
@@ -79,6 +80,7 @@ fn live_channel_thread_files_tabs_and_my_files_delete(cx: &mut TestAppContext) {
             txt_file_id = t.id;
             txt_file_url = t.url.clone();
             png_file_id = p.id;
+            png_preview = p.preview_url.clone();
             msg_id = t.message_ids[0];
             true
         } else {
@@ -124,6 +126,17 @@ fn live_channel_thread_files_tabs_and_my_files_delete(cx: &mut TestAppContext) {
     });
     wait(cx, window, "my files row", has(("my-file", txt_file_id)));
     assert!(act(cx, window, has(("my-file-msg", txt_file_id))));
+
+    let preview = runtime.block_on(core.image(bob.id, png_preview.expect("an image")));
+    assert!(preview.unwrap().starts_with(b"RIFF"), "a webp thumbnail");
+    // The image opens inside the app, as in the channel.
+    act(cx, window, |w, cx| w.click(("my-file", png_file_id), cx));
+    wait(cx, window, "image over the window", has("lightbox"));
+    assert!(act(cx, window, has("open-original")));
+    act(cx, window, |w, cx| w.click("close-image", cx));
+    wait(cx, window, "image closed", |w, _| {
+        w.try_find("lightbox").is_none()
+    });
 
     act(cx, window, |w, cx| {
         w.click(("delete-file", txt_file_id), cx)

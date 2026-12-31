@@ -41,6 +41,112 @@ pub enum FilesEvent {
     OpenMyFiles,
 }
 
+type OpenImage = (Entity<Lightbox>, Subscription);
+
+/// Shows an image over the window. `slot` is where the view keeps it until it is closed.
+fn open_image<V: Focusable + EventEmitter<FilesEvent>>(
+    account: i64,
+    name: String,
+    url: String,
+    preview_url: Option<String>,
+    slot: fn(&mut V) -> &mut Option<OpenImage>,
+    window: &mut Window,
+    cx: &mut Context<V>,
+) -> OpenImage {
+    let image = Image {
+        url: preview_url.unwrap_or_else(|| url.clone()),
+        original: Some(url),
+        width: None,
+        height: None,
+        animated: false,
+        loading: false,
+        alt: Some(name),
+    };
+    let lightbox = cx.new(|cx| Lightbox::new(Some(account), image, window, cx));
+    let events = cx.subscribe_in(&lightbox, window, move |this, _, event, window, cx| {
+        match event {
+            LightboxEvent::OpenLink(url) => {
+                open_link(account, url.clone(), FilesEvent::Open, cx);
+            }
+            LightboxEvent::Close => {
+                *slot(this) = None;
+                this.focus_handle(cx).focus(window, cx);
+            }
+        }
+        cx.notify();
+    });
+    (lightbox, events)
+}
+
+/// One file with its picture, name and a line about it. Buttons go after these.
+fn file_row(
+    id: impl Into<ElementId>,
+    account: i64,
+    name: &str,
+    preview_url: Option<&str>,
+    meta: &str,
+    about: impl IntoElement,
+    cx: &App,
+) -> Stateful<Div> {
+    let theme = cx.theme();
+    let icon = div()
+        .size_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_color(theme.muted_foreground)
+        .child(Icon::new(IconName::File).small());
+    let preview = match preview_url {
+        Some(url) => Picture::new(account, url.to_owned())
+            .round(px(6.))
+            .fallback(icon)
+            .into_any_element(),
+        None => icon.into_any_element(),
+    };
+    h_flex()
+        .id(id)
+        .role(Role::ListItem)
+        .aria_label(format!("{name}, {meta}"))
+        .w_full()
+        .px_3()
+        .py_2()
+        .gap_3()
+        .rounded(px(6.))
+        .border_1()
+        .border_color(theme.border)
+        .cursor_pointer()
+        .hover(|style| style.bg(theme.muted))
+        .child(
+            div()
+                .size(px(40.))
+                .flex_none()
+                .rounded(px(6.))
+                .overflow_hidden()
+                .bg(theme.muted)
+                .child(preview),
+        )
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .gap_0p5()
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(name.to_owned()),
+                )
+                .child(
+                    div()
+                        .min_w_0()
+                        .text_size(px(12.))
+                        .text_color(theme.muted_foreground)
+                        .child(about),
+                ),
+        )
+}
+
 /// Files and images shared in one channel, thread, or DM.
 pub struct ConversationFilesView {
     account: i64,
@@ -50,7 +156,7 @@ pub struct ConversationFilesView {
     next: Option<u64>,
     loading: bool,
     failed: Option<String>,
-    lightbox: Option<(Entity<Lightbox>, Subscription)>,
+    lightbox: Option<OpenImage>,
     focus: FocusHandle,
     scroll: ScrollHandle,
     _load: Task<()>,
@@ -119,29 +225,15 @@ impl ConversationFilesView {
 
     fn open_file(&mut self, file: &SharedFile, window: &mut Window, cx: &mut Context<Self>) {
         if file.is_image {
-            let image = Image {
-                url: file.preview_url.clone().unwrap_or_else(|| file.url.clone()),
-                original: Some(file.url.clone()),
-                width: None,
-                height: None,
-                animated: false,
-                loading: false,
-                alt: Some(file.name.clone()),
-            };
-            let lightbox = cx.new(|cx| Lightbox::new(Some(self.account), image, window, cx));
-            let sub = cx.subscribe_in(&lightbox, window, |this, _, event, window, cx| {
-                match event {
-                    LightboxEvent::OpenLink(url) => {
-                        open_link(this.account, url.clone(), FilesEvent::Open, cx);
-                    }
-                    LightboxEvent::Close => {
-                        this.lightbox = None;
-                        this.focus.focus(window, cx);
-                    }
-                }
-                cx.notify();
-            });
-            self.lightbox = Some((lightbox, sub));
+            self.lightbox = Some(open_image(
+                self.account,
+                file.name.clone(),
+                file.url.clone(),
+                file.preview_url.clone(),
+                |this: &mut Self| &mut this.lightbox,
+                window,
+                cx,
+            ));
             cx.notify();
         } else {
             open_link(self.account, file.url.clone(), FilesEvent::Open, cx);
@@ -149,27 +241,6 @@ impl ConversationFilesView {
     }
 
     fn row(&self, index: usize, file: &SharedFile, cx: &Context<Self>) -> impl IntoElement + use<> {
-        let theme = cx.theme();
-        let preview = if let Some(url) = &file.preview_url {
-            div()
-                .size(px(40.))
-                .flex_none()
-                .rounded(px(6.))
-                .overflow_hidden()
-                .bg(theme.muted)
-                .child(Picture::new(self.account, url.clone()).round(px(6.)))
-        } else {
-            div()
-                .size(px(40.))
-                .flex_none()
-                .rounded(px(6.))
-                .bg(theme.muted)
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_color(theme.muted_foreground)
-                .child(Icon::new(IconName::File).small())
-        };
         let mut meta = format!("{} · {}", file.sender_name, local_day(file.timestamp));
         if let Some(topic) = &file.topic {
             meta += &format!(" · {topic}");
@@ -177,58 +248,32 @@ impl ConversationFilesView {
         let open_item = file.clone();
         let jump_target = file.target.clone();
         let msg_id = file.message_id;
-        h_flex()
-            .id(("shared-file", index))
-            .test_support()
-            .role(Role::ListItem)
-            .aria_label(format!("{}, {meta}", file.name))
-            .w_full()
-            .px_3()
-            .py_2()
-            .gap_3()
-            .rounded(px(6.))
-            .border_1()
-            .border_color(theme.border)
-            .cursor_pointer()
-            .hover(|style| style.bg(theme.muted))
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.open_file(&open_item, window, cx);
-            }))
-            .child(preview)
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap_0p5()
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(file.name.clone()),
-                    )
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .text_size(px(12.))
-                            .text_color(theme.muted_foreground)
-                            .child(meta),
-                    ),
-            )
-            .child(
-                Button::new(("file-jump", index))
-                    .ghost()
-                    .xsmall()
-                    .label("Go to message")
-                    .on_click(cx.listener(move |_, _, _, cx| {
-                        cx.stop_propagation();
-                        cx.emit(FilesEvent::Open(
-                            jump_target.clone(),
-                            TimelineStart::Message(msg_id),
-                        ));
-                    })),
-            )
+        file_row(
+            ("shared-file", index),
+            self.account,
+            &file.name,
+            file.preview_url.as_deref(),
+            &meta,
+            div().truncate().child(meta.clone()),
+            cx,
+        )
+        .test_support()
+        .on_click(cx.listener(move |this, _, window, cx| {
+            this.open_file(&open_item, window, cx);
+        }))
+        .child(
+            Button::new(("file-jump", index))
+                .ghost()
+                .xsmall()
+                .label("Go to message")
+                .on_click(cx.listener(move |_, _, _, cx| {
+                    cx.stop_propagation();
+                    cx.emit(FilesEvent::Open(
+                        jump_target.clone(),
+                        TimelineStart::Message(msg_id),
+                    ));
+                })),
+        )
     }
 }
 
@@ -391,6 +436,7 @@ pub struct MyFilesView {
     loading: bool,
     deleting: HashSet<u64>,
     failed: Option<String>,
+    lightbox: Option<OpenImage>,
     focus: FocusHandle,
     scroll: UniformListScrollHandle,
     _load: Task<()>,
@@ -407,6 +453,7 @@ impl MyFilesView {
                 loading: false,
                 deleting: HashSet::new(),
                 failed: None,
+                lightbox: None,
                 focus: cx.focus_handle(),
                 scroll: UniformListScrollHandle::new(),
                 _load: Task::ready(()),
@@ -484,6 +531,23 @@ impl MyFilesView {
         .detach();
     }
 
+    fn open_file(&mut self, file: &MyFile, window: &mut Window, cx: &mut Context<Self>) {
+        if file.preview_url.is_some() {
+            self.lightbox = Some(open_image(
+                self.account,
+                file.name.clone(),
+                file.url.clone(),
+                file.preview_url.clone(),
+                |this: &mut Self| &mut this.lightbox,
+                window,
+                cx,
+            ));
+            cx.notify();
+        } else {
+            open_link(self.account, file.url.clone(), FilesEvent::Open, cx);
+        }
+    }
+
     fn row(&self, file: &MyFile, cx: &Context<Self>) -> impl IntoElement + use<> {
         let theme = cx.theme();
         let is_deleting = self.deleting.contains(&file.id);
@@ -513,76 +577,43 @@ impl MyFilesView {
                     .into_any_element()
             }
         };
-        let open_url = file.url.clone();
+        let about = h_flex()
+            // rows of the list must be equally high, with and without the button
+            .h_5()
+            .gap_2()
+            .child(meta.clone())
+            .child("·")
+            .child(usage);
+        let open_item = file.clone();
         let del_file = file.clone();
-        h_flex()
-            .id(("my-file", file.id))
-            .test_support()
-            .role(Role::ListItem)
-            .aria_label(format!("{}, {meta}", file.name))
-            .w_full()
-            .px_3()
-            .py_2()
-            .gap_3()
-            .rounded(px(6.))
-            .border_1()
-            .border_color(theme.border)
-            .cursor_pointer()
-            .hover(|style| style.bg(theme.muted))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                open_link(this.account, open_url.clone(), FilesEvent::Open, cx);
-            }))
-            .child(
-                div()
-                    .size(px(36.))
-                    .flex_none()
-                    .rounded(px(6.))
-                    .bg(theme.muted)
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_color(theme.muted_foreground)
-                    .child(Icon::new(IconName::File).small()),
-            )
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap_0p5()
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(file.name.clone()),
-                    )
-                    .child(
-                        h_flex()
-                            // rows of the list must be equally high, with and without the button
-                            .h_5()
-                            .gap_2()
-                            .text_size(px(12.))
-                            .text_color(theme.muted_foreground)
-                            .child(meta)
-                            .child("·")
-                            .child(usage),
-                    ),
-            )
-            .child(
-                Button::new(("delete-file", file.id))
-                    .ghost()
-                    .danger()
-                    .small()
-                    .icon(IconName::Trash)
-                    .disabled(is_deleting)
-                    .loading(is_deleting)
-                    .accessibility_label(format!("Delete {}", file.name))
-                    .tooltip("Delete file")
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        cx.stop_propagation();
-                        this.confirm_delete(&del_file, window, cx);
-                    })),
-            )
+        file_row(
+            ("my-file", file.id),
+            self.account,
+            &file.name,
+            file.preview_url.as_deref(),
+            &meta,
+            about,
+            cx,
+        )
+        .test_support()
+        .on_click(cx.listener(move |this, _, window, cx| {
+            this.open_file(&open_item, window, cx);
+        }))
+        .child(
+            Button::new(("delete-file", file.id))
+                .ghost()
+                .danger()
+                .small()
+                .icon(IconName::Trash)
+                .disabled(is_deleting)
+                .loading(is_deleting)
+                .accessibility_label(format!("Delete {}", file.name))
+                .tooltip("Delete file")
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.confirm_delete(&del_file, window, cx);
+                })),
+        )
     }
 }
 
@@ -699,7 +730,9 @@ impl Render for MyFilesView {
             .test_support()
             .track_focus(&self.focus)
             .tab_index(0)
+            .relative()
             .size_full()
+            .children(self.lightbox.as_ref().map(|(lb, _)| lb.clone()))
             .child(header)
             .child(
                 div()
@@ -732,6 +765,7 @@ mod tests {
             name: format!("{id}.txt"),
             url: String::new(),
             upload_path: String::new(),
+            preview_url: None,
             size: 1,
             created_at: 0,
             message_ids: if id.is_multiple_of(2) {
@@ -752,6 +786,7 @@ mod tests {
                 loading: false,
                 deleting: HashSet::new(),
                 failed: None,
+                lightbox: None,
                 focus: cx.focus_handle(),
                 scroll: UniformListScrollHandle::new(),
                 _load: Task::ready(()),
