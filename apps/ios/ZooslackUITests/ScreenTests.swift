@@ -116,11 +116,16 @@ final class ScreenTests: LiveTestCase {
         field.tap()
         field.typeText(name)
         app.buttons["Create"].firstMatch.tap()
+        var id: Int?
         try eventually("the group") {
             let groups = try call("bob", "GET", "user_groups")["user_groups"] as? [[String: Any]]
-            return groups?.contains { $0["name"] as? String == name } == true
+            id = groups?.first { $0["name"] as? String == name }?["id"] as? Int
+            return id != nil
         }
-        XCTAssertTrue(text(name).waitForExistence(timeout: 10), "not in the list")
+        defer { _ = try? call("bob", "POST", "user_groups/\(id ?? 0)/deactivate") }
+        // the list is sorted, so other groups can push it off the screen
+        for _ in 0..<5 where !text(name).waitForExistence(timeout: 2) { app.swipeUp() }
+        XCTAssertTrue(text(name).exists, "not in the list")
         app.buttons["People"].firstMatch.tap()
         app.buttons["Invite"].firstMatch.tap()
         XCTAssertTrue(app.navigationBars["Invite people"].waitForExistence(timeout: 5))

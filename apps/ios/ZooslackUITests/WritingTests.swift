@@ -168,7 +168,8 @@ final class WritingTests: LiveTestCase {
         let pictures = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Image attachment'"))
         XCTAssertTrue(pictures.firstMatch.waitForExistence(timeout: 15), "no GIF in the message")
         shot("gif sent")
-        assertMoves(try XCTUnwrap(pictures.allElementsBoundByIndex.last))
+        // the list also keeps pictures that are out of view
+        assertMoves(try XCTUnwrap(pictures.allElementsBoundByIndex.last(where: \.isHittable)))
     }
 
     private static let gifUrl = "ZOOSLACK_DEV_GIF_URL"
