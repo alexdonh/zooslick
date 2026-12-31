@@ -28,15 +28,21 @@ class ReplyReceiver : BroadcastReceiver() {
         app.scope.launch {
             try {
                 app.core.setSuspended(false)
-                val done = withTimeoutOrNull(TIME_LIMIT) { Result.success(app.core.reply(accountId, messageId, text)) }
-                val problem = if (done == null) "It took too long. Look into the app." else done.getOrNull()
+                val done = withTimeoutOrNull(TIME_LIMIT) {
+                    // in a list, as no problem is null too
+                    listOf(app.core.reply(accountId, messageId, text))
+                }
+                val problem = when (done) {
+                    null -> "No answer from the server. It may still go out: look into the app."
+                    else -> done.single()?.let { "Not sent. $it" }
+                }
                 if (problem == null) {
                     notifications.removeConversation(accountId, conversation)
                 } else {
                     notifications.showUnsent(conversation, text, problem)
                 }
             } catch (e: Exception) {
-                notifications.showUnsent(conversation, text, describeError(e))
+                notifications.showUnsent(conversation, text, "Not sent. ${describeError(e)}")
             } finally {
                 val state = ProcessLifecycleOwner.get().lifecycle.currentState
                 if (!state.isAtLeast(Lifecycle.State.STARTED)) app.core.setSuspended(true)

@@ -69,11 +69,11 @@ class Notifications(private val context: Context) {
         post("test", builder().setContentTitle("Zooslick").setContentText(text).build())
     }
 
-    /** Says below the messages what became of an answer that did not get there. */
+    /** Keeps the text of an answer below the messages, with what went wrong. */
     fun showUnsent(conversation: String, answer: String, problem: String) {
         val old = find(conversation) ?: return
         val style = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(old) ?: return
-        style.addMessage("$answer\n(Not sent. $problem)", System.currentTimeMillis(), null as Person?)
+        style.addMessage("$answer\n($problem)", System.currentTimeMillis(), null as Person?)
         post(conversation, NotificationCompat.Builder(context, old).setStyle(style).setOnlyAlertOnce(true).build())
     }
 
