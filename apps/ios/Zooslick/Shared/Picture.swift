@@ -53,6 +53,8 @@ struct PictureView: View {
     var body: some View {
         if image.images != nil {
             AnimatedPicture(image: image, contentMode: contentMode)
+                // or a button around it gets no taps
+                .allowsHitTesting(false)
         } else {
             Image(uiImage: image).resizable().aspectRatio(contentMode: contentMode)
         }
