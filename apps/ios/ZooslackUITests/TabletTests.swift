@@ -10,6 +10,7 @@ final class TabletTests: LiveTestCase {
 
     func testListAndConversationSideBySide() throws {
         XCTAssertTrue(app.staticTexts["general"].firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["organization_name"].isHittable)
         shot("ipad home")
         app.staticTexts["general"].firstMatch.tap()
         XCTAssertTrue(messages.firstMatch.waitForExistence(timeout: 20))

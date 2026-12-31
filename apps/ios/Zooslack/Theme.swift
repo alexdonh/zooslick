@@ -59,7 +59,7 @@ enum ZooslackTheme {
 
     static func mentionHighlight(_ scheme: ColorScheme) -> Color {
         // darker than on the desktop: links on it have to stay readable
-        scheme == .dark ? Color(hex: "#3D3416") : Color(hex: "#FCF4DA")
+        scheme == .dark ? Color(hex: "#3A3115") : Color(hex: "#FCF4DA")
     }
 
     /// A name in a message, on a tint of `accent`.

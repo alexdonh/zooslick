@@ -11,6 +11,9 @@ private struct OpenPlaceKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
+    /// The list is in a narrow column beside the content, as on a tablet.
+    @Entry var isInColumn = false
+
     /// Opens a place where the screen shows it: on top, or beside the list on a wide one.
     var openPlace: (Place) -> Void {
         get { self[OpenPlaceKey.self] }
@@ -69,6 +72,7 @@ struct PlaceStack<Root: View>: View {
             NavigationSplitView(columnVisibility: .constant(.all)) {
                 root
                     .environment(\.openPlace) { place in afterSheets { path = [place] } }
+                    .environment(\.isInColumn, true)
                     .toolbar(removing: .sidebarToggle)
             } detail: {
                 NavigationStack(path: $path) {

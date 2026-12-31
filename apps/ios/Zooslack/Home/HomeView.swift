@@ -6,6 +6,7 @@ struct HomeView: View {
     @Environment(\.colorScheme) private var scheme
 
     @Environment(\.openConversation) private var openConversation
+    @Environment(\.isInColumn) private var isInColumn
     @State private var unreadOnly = false
     @State private var showInactive = false
     @State private var showSwitcher = false
@@ -19,6 +20,11 @@ struct HomeView: View {
 
     var body: some View {
         ContentList {
+            if isInColumn {
+                // the bar has no room for it beside the buttons
+                Text(organizationName).font(.title2.weight(.bold)).lineLimit(1).listRowSeparator(.hidden)
+                    .accessibilityIdentifier("organization_name")
+            }
             if let state = app.connectionState {
                 connectionBanner(state)
             }
