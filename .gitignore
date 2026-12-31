@@ -11,6 +11,10 @@ apps/android/app/src/main/java/com/zooslick/core/
 apps/android/app/src/main/java/com/zooslick/ffi/
 apps/android/local.properties
 
+# of whoever builds the apps
+apps/android/app/google-services.json
+
 # throwaway or secret
 spikes/
 dev/zulip/certs/
+services/push-relay/config/

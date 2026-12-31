@@ -14,6 +14,8 @@ class AppLifecycleObserver(private val app: AppModel) : DefaultLifecycleObserver
     private var finishing: Job? = null
 
     fun register() {
+        // a notification starts the process too, without any screen
+        app.core.setSuspended(true)
         ProcessLifecycleOwner.get().lifecycle.addObserver(this)
     }
 
@@ -30,6 +32,7 @@ class AppLifecycleObserver(private val app: AppModel) : DefaultLifecycleObserver
         finishing = app.scope.launch {
             val accounts = runCatching { app.core.accounts() }.getOrDefault(emptyList())
             for (account in accounts) {
+                app.tidyNotifications(account.id)
                 runCatching { app.core.finishSending(account.id) }
             }
         }

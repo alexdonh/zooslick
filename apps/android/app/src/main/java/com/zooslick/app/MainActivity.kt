@@ -9,6 +9,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.lifecycleScope
 import com.zooslick.app.composer.copyUriToCache
+import com.zooslick.app.push.ACCOUNT
+import com.zooslick.app.push.MESSAGE
+import com.zooslick.app.push.OPEN_NOTICE
 import com.zooslick.app.shared.report
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -52,6 +55,7 @@ class MainActivity : ComponentActivity() {
     private fun handleIntent(intent: Intent?) {
         when (intent?.action) {
             Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> receiveShare(intent)
+            OPEN_NOTICE -> appModel.openNotice(intent.getLongExtra(ACCOUNT, 0), intent.getLongExtra(MESSAGE, 0).toULong())
             else -> intent?.data?.let(appModel::handleIncomingUri)
         }
     }

@@ -78,6 +78,7 @@ import com.zooslick.app.later.OutgoingScreen
 import com.zooslick.app.people.NewMessageSheet
 import com.zooslick.app.people.PeopleScreen
 import com.zooslick.app.people.ProfileScreen
+import com.zooslick.app.push.AskForNotifications
 import com.zooslick.app.search.SearchScreen
 import com.zooslick.app.settings.SettingsScreen
 import com.zooslick.app.shared.EmojiPickerSheet
@@ -158,7 +159,10 @@ fun ZooslickRoot(app: AppModel) {
                 )
                 // the rows of saved accounts come a moment later
                 app.accounts.isEmpty() && app.activeAccountId == null -> LoginScreen(app = app, isModal = false, onDismiss = {})
-                else -> MainTabScaffold(app = app)
+                else -> {
+                    MainTabScaffold(app = app)
+                    AskForNotifications(app)
+                }
             }
 
             if (app.showAddAccount) {

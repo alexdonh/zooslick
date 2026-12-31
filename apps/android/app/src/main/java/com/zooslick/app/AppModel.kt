@@ -10,6 +10,7 @@ import android.util.LruCache
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.zooslick.app.push.Notifications
 import com.zooslick.app.shared.describeError
 import com.zooslick.app.shared.report
 import com.zooslick.core.Account
@@ -223,6 +224,7 @@ class AppModel(
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     val core: ZooslickCore
+    private val notifications = Notifications(context.applicationContext)
 
     // ponytail: count-bounded LruCache of decoded Drawables; switch to byte-weighted cache if memory pressure appears
     private val imageCache = LruCache<String, Drawable>(128)
@@ -352,6 +354,7 @@ class AppModel(
                 accountId,
                 object : ConnectionListener {
                     override fun onState(state: ConnectionState) {
+                        if (state is ConnectionState.Live) tidyNotifications(accountId)
                         mainHandler.post {
                             if (activeAccountId == accountId) {
                                 connectionState = state
@@ -427,7 +430,31 @@ class AppModel(
         selectAccount(account.id)
     }
 
+    /** Takes away those whose messages were read, in case the server could not. */
+    fun tidyNotifications(accountId: Long) {
+        val shown = notifications.shown(accountId)
+        if (shown.isEmpty()) return
+        // not connected yet: comes again
+        val gone = runCatching { core.noLongerUnread(accountId, shown) }.getOrNull() ?: return
+        notifications.remove(accountId, gone)
+    }
+
+    fun openNotice(accountId: Long, messageId: ULong) {
+        if (core.accounts().none { it.id == accountId }) return
+        selectAccount(accountId)
+        selectedTab = AppTab.HOME
+        scope.launch {
+            try {
+                val target = core.placeOf(accountId, messageId)
+                pendingNavigation = ConversationDestination(accountId, target, nearMessageId = messageId)
+            } catch (e: Throwable) {
+                report(this@AppModel, e)
+            }
+        }
+    }
+
     fun signOut(accountId: Long) {
+        notifications.removeAll(accountId)
         connectionSubs.remove(accountId)?.stop()
         if (activeAccountId == accountId) {
             stopLists()

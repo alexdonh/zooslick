@@ -42,6 +42,7 @@ import com.zooslick.app.ZooslickTheme
 import com.zooslick.app.files.MyFilesScreen
 import com.zooslick.app.people.PersonLine
 import com.zooslick.app.people.StatusSheet
+import com.zooslick.app.push.PushStatus
 import com.zooslick.app.shared.EmptyOrErrorState
 import com.zooslick.app.shared.OnServerChange
 import com.zooslick.app.shared.describeError
@@ -275,6 +276,7 @@ private fun NotificationSettings(app: AppModel, accountId: Long, onBack: () -> U
             ServerToggle(app, accountId, title, setting, isOn)
 
         SettingsHeader("Phone")
+        PushStatus(app, accountId)
         toggle("Notify this phone when I am not active", ServerBoolSetting.PUSH_OFFLINE, on.pushOffline)
         toggle("Also while I am active on a computer", ServerBoolSetting.PUSH_ONLINE, on.pushOnline)
         toggle("All channel messages", ServerBoolSetting.PUSH_CHANNELS, on.pushChannels)

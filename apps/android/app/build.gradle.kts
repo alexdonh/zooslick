@@ -6,6 +6,9 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// from the Firebase console; without it the app works, but gets no notifications
+if (file("google-services.json").exists()) apply(plugin = "com.google.gms.google-services")
+
 val copyDebugDevCa = tasks.register<Copy>("copyDebugDevCa") {
     val devCa = rootProject.file("../../dev/zulip/certs/ca.crt")
     onlyIf { devCa.exists() }
@@ -26,6 +29,7 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         buildConfigField("boolean", "TRUSTS_DEV_SERVER", "false")
+        buildConfigField("String", "RELAY_PUBLIC_KEY", "\"${property("relayPublicKey")}\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -92,6 +96,8 @@ dependencies {
     implementation("net.java.dev.jna:jna:5.18.1@aar")
     implementation("org.rustls:rustls-platform-verifier:0.2.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    // the last one where asking for a token, which the push relay needs, is not deprecated
+    implementation("com.google.firebase:firebase-messaging:25.0.2")
 
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.activity:activity-compose:1.9.2")

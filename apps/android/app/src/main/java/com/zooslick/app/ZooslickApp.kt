@@ -5,6 +5,7 @@ import android.content.Context
 import android.system.Os
 import com.sun.jna.CallbackThreadInitializer
 import com.sun.jna.Native
+import com.zooslick.app.push.startPush
 import java.io.File
 
 class ZooslickApp : Application() {
@@ -26,6 +27,7 @@ class ZooslickApp : Application() {
         File(cacheDir, "attachments").deleteRecursively()
         appModel = AppModel(this)
         AppLifecycleObserver(appModel).register()
+        startPush(this, appModel.core)
     }
 
     private fun installDebugDevCa() {
