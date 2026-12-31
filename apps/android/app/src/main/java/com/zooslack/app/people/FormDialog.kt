@@ -28,11 +28,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.zooslack.app.AppModel
 import com.zooslack.app.R
 import com.zooslack.app.ZooslackTheme
+import com.zooslack.app.shared.FullScreenDialog
 import com.zooslack.app.shared.Icon
 import com.zooslack.app.shared.report
 import kotlinx.coroutines.launch
@@ -52,7 +51,7 @@ internal fun FormDialog(
     val colors = ZooslackTheme.colors
     val scope = rememberCoroutineScope()
     var isBusy by remember { mutableStateOf(false) }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    FullScreenDialog(onDismiss) {
         Scaffold(
             containerColor = colors.contentBackground,
             topBar = {

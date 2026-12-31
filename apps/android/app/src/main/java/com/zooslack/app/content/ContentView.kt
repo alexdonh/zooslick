@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -61,13 +62,12 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.zooslack.app.AppModel
 import com.zooslack.app.R
 import com.zooslack.app.ZooslackColors
 import com.zooslack.app.ZooslackTheme
 import com.zooslack.app.shared.EmojiView
+import com.zooslack.app.shared.FullScreenDialog
 import com.zooslack.app.shared.Icon
 import com.zooslack.app.shared.ZooslackAsyncImage
 import com.zooslack.app.shared.copyToClipboard
@@ -631,11 +631,8 @@ fun ImageLightboxDialog(
     image: ContentImage,
     onDismiss: () -> Unit,
 ) {
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.94f))) {
+    FullScreenDialog(onDismiss, background = Color.Black) {
+        Box(modifier = Modifier.fillMaxSize().systemBarsPadding()) {
             ZooslackAsyncImage(
                 app = app,
                 accountId = accountId,

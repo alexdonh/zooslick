@@ -35,7 +35,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -79,6 +78,7 @@ import com.zooslack.app.parseHexColor
 import com.zooslack.app.shared.ActionSheet
 import com.zooslack.app.shared.BadgePill
 import com.zooslack.app.shared.BotBadge
+import com.zooslack.app.shared.BottomSheet
 import com.zooslack.app.shared.EmojiView
 import com.zooslack.app.shared.Icon
 import com.zooslack.app.shared.RootBar
@@ -752,7 +752,7 @@ fun QuickSwitcherSheet(
         results = runCatching { app.core.findPlaces(accountId, query) }.getOrDefault(emptyList())
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    BottomSheet(onDismiss, rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
             Text(
                 title,

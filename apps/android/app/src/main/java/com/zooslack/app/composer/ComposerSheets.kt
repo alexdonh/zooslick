@@ -24,7 +24,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -48,6 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.zooslack.app.AppModel
 import com.zooslack.app.ZooslackTheme
+import com.zooslack.app.shared.BottomSheet
 import com.zooslack.app.shared.OnServerChange
 import com.zooslack.app.shared.ZooslackAsyncImage
 import com.zooslack.app.shared.describeError
@@ -194,7 +194,7 @@ fun SnippetsSheet(
         }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    BottomSheet(onDismiss) {
         Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Text("Saved snippets", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
@@ -332,7 +332,7 @@ fun GifPickerSheet(
         load(null)
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    BottomSheet(onDismiss) {
         Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("GIFs", style = MaterialTheme.typography.titleMedium)
             if (providers.size > 1) {

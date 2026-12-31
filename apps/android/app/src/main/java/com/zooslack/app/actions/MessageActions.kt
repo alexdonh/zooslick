@@ -18,7 +18,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -51,6 +50,7 @@ import com.zooslack.app.R
 import com.zooslack.app.ZooslackTheme
 import com.zooslack.app.home.QuickSwitcherSheet
 import com.zooslack.app.shared.ActionLine
+import com.zooslack.app.shared.BottomSheet
 import com.zooslack.app.shared.ChooseTimeDialog
 import com.zooslack.app.shared.EmojiPickerSheet
 import com.zooslack.app.shared.EmojiView
@@ -116,7 +116,7 @@ fun MessageActionsSheet(
     LaunchedEffect(row.id) { haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
 
     if (subDialog == null) {
-        ModalBottomSheet(onDismissRequest = onDismiss) {
+        BottomSheet(onDismiss) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()

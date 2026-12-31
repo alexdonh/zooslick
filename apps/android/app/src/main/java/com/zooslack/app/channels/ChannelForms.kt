@@ -36,11 +36,10 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.zooslack.app.AppModel
 import com.zooslack.app.R
 import com.zooslack.app.ZooslackTheme
+import com.zooslack.app.shared.FullScreenDialog
 import com.zooslack.app.shared.Icon
 import com.zooslack.app.shared.describeError
 import com.zooslack.app.shared.report
@@ -99,7 +98,7 @@ internal fun ChannelFormDialog(
 ) {
     val scope = rememberCoroutineScope()
     var isBusy by remember { mutableStateOf(false) }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    FullScreenDialog(onDismiss) {
         Scaffold(
             containerColor = ZooslackTheme.colors.contentBackground,
             topBar = {

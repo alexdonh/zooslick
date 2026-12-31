@@ -45,8 +45,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.zooslack.app.AppModel
 import com.zooslack.app.ConversationDestination
 import com.zooslack.app.R
@@ -55,6 +53,7 @@ import com.zooslack.app.parseHexColor
 import com.zooslack.app.people.PeoplePicker
 import com.zooslack.app.people.PersonLine
 import com.zooslack.app.shared.EmptyOrErrorState
+import com.zooslack.app.shared.FullScreenDialog
 import com.zooslack.app.shared.Icon
 import com.zooslack.app.shared.LinkedContent
 import com.zooslack.app.shared.LoadingRow
@@ -478,7 +477,7 @@ private fun EditChannelDialog(app: AppModel, accountId: Long, channel: FfiChanne
 private fun ChannelColorsDialog(app: AppModel, accountId: Long, channelId: ULong, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     val choices = remember { channelColors() }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    FullScreenDialog(onDismiss) {
         Scaffold(
             containerColor = ZooslackTheme.colors.contentBackground,
             topBar = { ChannelBar("Color", onDismiss) },

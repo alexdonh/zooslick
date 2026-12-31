@@ -44,8 +44,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import com.zooslack.app.shared.FullScreenDialog
 import com.zooslack.app.shared.Icon
 import com.zooslack.app.shared.describeError
 import com.zooslack.ffi.FfiExternalAuthMethod
@@ -54,10 +53,7 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun LoginDialog(app: AppModel, onDismiss: () -> Unit) {
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
+    FullScreenDialog(onDismiss) {
         LoginScreen(app = app, isModal = true, onDismiss = onDismiss)
     }
 }
