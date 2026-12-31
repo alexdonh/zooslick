@@ -237,7 +237,7 @@ fn is_realm_upload(url: &str, realm: &Url) -> bool {
 }
 
 /// By name, because the server does not list the type. It makes thumbnails of these kinds.
-fn is_thumbnailed(upload: &str) -> bool {
+pub(crate) fn is_thumbnailed(upload: &str) -> bool {
     let kinds = [
         "avif", "gif", "heic", "jpeg", "jpg", "png", "tif", "tiff", "webp",
     ];

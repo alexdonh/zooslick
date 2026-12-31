@@ -147,6 +147,7 @@ fn sending_leaves_no_draft_and_stops_typing() {
     // not saved yet
     composer.edit("\n hello [you]  \n");
     attach_done(&composer, "a [1].png", "/user_uploads/1/a.png");
+    attach_done(&composer, "b.txt", "/user_uploads/1/b.txt");
     assert!(composer.send(false).unwrap());
     assert!(!is_typing(&composer));
     let place = topic("a").place(8);
@@ -155,7 +156,7 @@ fn sending_leaves_no_draft_and_stops_typing() {
         let unsent = live.outbox.at(&place, 8);
         unsent.map(|m| m.text.clone()).collect()
     };
-    let sent = " hello [you]\n[a 1.png](/user_uploads/1/a.png)";
+    let sent = " hello [you]\n![a 1.png](/user_uploads/1/a.png)\n[b.txt](/user_uploads/1/b.txt)";
     assert_eq!(texts(), [sent]);
     let state = state(&composer);
     assert_eq!(
@@ -402,7 +403,7 @@ fn a_scheduled_message_is_no_draft() {
     let composer = core.composer(1, target.clone()).unwrap();
     composer.edit("later");
     attach_done(&composer, "a.png", "/a.png");
-    let body = "later\n[a.png](/a.png)";
+    let body = "later\n![a.png](/a.png)";
     let before = state_now(&composer);
     assert!(before.can_schedule);
     done("later");

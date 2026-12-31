@@ -4,7 +4,7 @@ use rusqlite::{Connection, OptionalExtension, Result, Row, params, types::Type};
 use serde::{Deserialize, Serialize};
 
 use super::{Conversation, outbox::to_json};
-use crate::vm::TimelineTarget;
+use crate::vm::{TimelineTarget, files::is_thumbnailed};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Draft {
@@ -24,13 +24,15 @@ impl Draft {
         self.text.trim().is_empty() && self.files.is_empty()
     }
 
-    /// What is sent: the text, then a link for each file.
+    /// What is sent: the text, then a link for each file. Pictures show in the message, even
+    /// where the organization has no previews of links.
     pub fn body(&self) -> String {
         let text = self.text.trim_end().trim_start_matches('\n');
         let links = self.files.iter().map(|File { name, url }| {
             // these would end the link early
             let name = name.replace(['[', ']', '\n', '\r'], "");
-            format!("[{name}]({url})")
+            let mark = if is_thumbnailed(url) { "!" } else { "" };
+            format!("{mark}[{name}]({url})")
         });
         let lines = [text.to_owned()].into_iter().chain(links);
         let lines: Vec<_> = lines.filter(|line| !line.is_empty()).collect();

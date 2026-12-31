@@ -112,6 +112,29 @@ fn live_channel_thread_files_tabs_and_my_files_delete(cx: &mut TestAppContext) {
     wait(cx, window, "thread row", has(thread_row.clone()));
     act(cx, window, |w, cx| w.click(thread_row, cx));
     wait(cx, window, "thread Files tab", has("thread-tab-files"));
+
+    // The picture is in the message, not a link to it, and opens inside the app.
+    let mut at = None;
+    wait(cx, window, "picture in the chat", |w, _| {
+        let pane = w.within("thread-pane").elements();
+        let picture = pane
+            .iter()
+            .find(|e| e.label().is_some_and(|l| l == png_name));
+        at = picture.map(|e| e.bounds().center());
+        at.is_some()
+    });
+    act(cx, window, |w, cx| {
+        let at = at.unwrap();
+        w.pointer_move(at, None, cx);
+        w.pointer_down(at, MouseButton::Left, cx);
+        w.pointer_up(at, MouseButton::Left, cx);
+    });
+    wait(cx, window, "picture over the window", has("lightbox"));
+    act(cx, window, |w, cx| w.click("close-image", cx));
+    wait(cx, window, "picture closed", |w, _| {
+        w.try_find("lightbox").is_none()
+    });
+
     act(cx, window, |w, cx| w.click("thread-tab-files", cx));
     wait(cx, window, "txt in thread files", |w, _| {
         w.within("thread-pane")

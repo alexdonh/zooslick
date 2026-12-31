@@ -7,7 +7,7 @@ mod details;
 pub(crate) mod diff;
 pub(crate) mod drafts;
 pub(crate) mod emoji;
-mod files;
+pub(crate) mod files;
 pub(crate) mod message;
 pub(crate) mod message_list;
 mod people;

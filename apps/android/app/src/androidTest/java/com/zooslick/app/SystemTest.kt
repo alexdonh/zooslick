@@ -5,7 +5,9 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -100,13 +102,27 @@ class SystemTest : LiveTest() {
         compose.waitUntil(30_000) { exists(hasText("red.png", substring = true)) }
         shot("share message")
         compose.onNode(hasTestTag("composer_send")).performClick()
+        var id = 0L
         eventually("the photo in #general", 30_000) {
-            serverMessages("").any {
+            val sent = serverMessages("").firstOrNull {
                 val content = it.getString("content")
-                content.contains(word) && content.contains("/user_uploads/")
+                content.contains(word) && content.contains("![") && content.contains("/user_uploads/")
             }
+            id = sent?.getLong("id") ?: 0
+            sent != null
         }
         compose.onNode(hasTestTag("composer_text")).performTextClearance()
+
+        // it is a picture in the message, and opens in the app
+        val picture = hasContentDescription("red.png") and hasClickAction() and hasAnyAncestor(hasTestTag("message-$id"))
+        compose.waitUntil(15_000) { exists(picture) }
+        Thread.sleep(1_000)
+        shot("photo in the chat")
+        compose.onNode(picture, useUnmergedTree = true).performClick()
+        compose.waitUntilAtLeastOneExists(hasContentDescription("Close"), 5_000)
+        Thread.sleep(1_000)
+        shot("photo opened")
+        compose.onNode(hasContentDescription("Close")).performClick()
         back()
     }
 }

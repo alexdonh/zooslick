@@ -101,14 +101,29 @@ final class SystemTests: LiveTestCase {
         wait(for: [expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: send)], timeout: 30)
         attach(photos, "share message")
         send.tap()
+        var id: Int?
         try eventually("the photo in #general", timeout: 20) {
-            try serverMessages(topic: "").contains {
+            id = try serverMessages(topic: "").first {
                 let content = $0["content"] as? String ?? ""
-                return content.contains(word) && content.contains("/user_uploads/")
-            }
+                return content.contains(word) && content.contains("![") && content.contains("/user_uploads/")
+            }?["id"] as? Int
+            return id != nil
         }
         XCTAssertTrue(send.waitForNonExistence(timeout: 10), "still open")
         photos.terminate()
         app.activate()
+
+        // it is a picture in the message, and opens in the app
+        openAtEnd("general")
+        let message = app.descendants(matching: .any)["message-\(try XCTUnwrap(id))"].firstMatch
+        XCTAssertTrue(message.waitForExistence(timeout: 15), "not in the chat")
+        Thread.sleep(forTimeInterval: 2)
+        shot("photo in the chat")
+        let picture = app.buttons.matching(NSPredicate(format: "label ENDSWITH[c] '.heic' OR label ENDSWITH[c] '.jpg' OR label ENDSWITH[c] '.jpeg' OR label ENDSWITH[c] '.png'"))
+            .allElementsBoundByIndex.last { $0.isHittable }
+        try XCTUnwrap(picture, "no picture").tap()
+        XCTAssertTrue(app.buttons["Done"].firstMatch.waitForExistence(timeout: 5), "did not open in the app")
+        shot("photo opened")
+        app.buttons["Done"].firstMatch.tap()
     }
 }
