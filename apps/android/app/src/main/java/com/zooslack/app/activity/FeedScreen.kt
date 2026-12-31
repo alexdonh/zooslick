@@ -1,12 +1,9 @@
 package com.zooslack.app.activity
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -14,7 +11,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
@@ -26,25 +22,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.zooslack.app.AppModel
 import com.zooslack.app.ConversationDestination
 import com.zooslack.app.R
 import com.zooslack.app.ZooslackTheme
 import com.zooslack.app.shared.BackButton
-import com.zooslack.app.shared.BadgePill
+import com.zooslack.app.shared.ConversationLine
 import com.zooslack.app.shared.DiffLiveList
 import com.zooslack.app.shared.EmptyOrErrorState
 import com.zooslack.app.shared.LoadMoreRow
 import com.zooslack.app.shared.LoadingRow
 import com.zooslack.app.shared.TabLabel
 import com.zooslack.app.shared.ZooslackAsyncImage
-import com.zooslack.app.shared.shortTime
 import com.zooslack.core.MessageScope
 import com.zooslack.core.RecentPlace
 import com.zooslack.core.TimelineTarget
@@ -103,39 +95,15 @@ private fun RecentListView(
                                 }
                                 is RecentPlace.Dm -> p.name to TimelineTarget.Dm(p.userIds)
                             }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onOpenConversation(ConversationDestination(accountId, target)) }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.Top,
-                            ) {
-                                ZooslackAsyncImage(app, accountId, r.avatarUrl, Modifier.size(36.dp).clip(RoundedCornerShape(6.dp)))
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            label,
-                                            fontWeight = if (r.unread > 0u) FontWeight.Bold else FontWeight.Normal,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        Text(shortTime(r.timestamp), style = MaterialTheme.typography.labelSmall, color = ZooslackTheme.colors.textMuted)
-                                    }
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            "${r.senderName}: ${r.text}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = ZooslackTheme.colors.textMuted,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        if (r.unread > 0u) BadgePill(r.unread, highlight = r.mentions > 0u)
-                                    }
-                                }
-                            }
+                            ConversationLine(
+                                r,
+                                label,
+                                isHighlighted = r.mentions > 0u,
+                                picture = {
+                                    ZooslackAsyncImage(app, accountId, r.avatarUrl, Modifier.size(36.dp).clip(RoundedCornerShape(6.dp)))
+                                },
+                                modifier = Modifier.clickable { onOpenConversation(ConversationDestination(accountId, target)) },
+                            )
                             HorizontalDivider(color = ZooslackTheme.colors.border)
                         }
                         is FfiRecentRow.Loading -> LoadingRow()

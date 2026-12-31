@@ -556,21 +556,21 @@ private fun AnnotatedString.Builder.appendInlines(
                     pushLink(
                         LinkAnnotation.Clickable(
                             tag = "$PERSON_LINK_PREFIX$uid",
-                            styles = TextLinkStyles(SpanStyle(color = colors.accent, background = bg)),
+                            styles = TextLinkStyles(SpanStyle(color = colors.mentionText, background = bg)),
                             linkInteractionListener = { onOpenLink("$PERSON_LINK_PREFIX$uid") },
                         ),
                     )
                     append(" ${node.text} ")
                     pop()
                 } else {
-                    pushStyle(SpanStyle(color = colors.accent, background = bg))
+                    pushStyle(SpanStyle(color = colors.mentionText, background = bg))
                     append(" ${node.text} ")
                     pop()
                 }
             }
             is Inline.GroupMention -> {
                 val bg = if (node.silent) colors.secondaryBackground else colors.accent.copy(alpha = 0.16f)
-                pushStyle(SpanStyle(color = colors.accent, background = bg))
+                pushStyle(SpanStyle(color = colors.mentionText, background = bg))
                 append(" ${node.text} ")
                 pop()
             }

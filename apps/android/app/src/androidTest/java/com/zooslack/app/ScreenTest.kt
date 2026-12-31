@@ -108,7 +108,9 @@ class ScreenTest : LiveTest() {
 
     @Test
     fun settingsFollowAnotherClient() {
-        moreMenu("Settings")
+        compose.onNode(hasTestTag("tab_home")).performClick()
+        compose.waitUntilAtLeastOneExists(hasTestTag("me"), 10_000)
+        compose.onNode(hasTestTag("me")).performClick()
         compose.waitUntilAtLeastOneExists(hasTestTag("settings"), 5_000)
         shot("settings")
         for (page in listOf("My files", "Profile", "Notifications", "Privacy")) {
@@ -163,6 +165,22 @@ class ScreenTest : LiveTest() {
         cleanUp += { call("bob", "DELETE", "scheduled_messages/$later") }
         waitFor(scheduled)
         shot("scheduled")
+    }
+
+    @Test
+    fun directMessagesShowTheLastOne() {
+        val people = call("bob", "GET", "users").getJSONArray("members")
+        fun id(name: String) = (0 until people.length()).map { people.getJSONObject(it) }
+            .first { it.getString("full_name") == name }.getInt("user_id")
+        compose.onNode(hasTestTag("tab_dms")).performClick()
+        compose.waitUntilAtLeastOneExists(hasTestTag("dm_list"), 10_000)
+        val hello = word("hello")
+        call("alice", "POST", "messages", mapOf("type" to "direct", "to" to "[${id("Bob")}]", "content" to hello))
+        waitFor(hello)
+        shot("dms")
+        val answer = word("answer")
+        call("bob", "POST", "messages", mapOf("type" to "direct", "to" to "[${id("Alice")}]", "content" to answer))
+        waitFor("You: $answer")
     }
 
     @Test

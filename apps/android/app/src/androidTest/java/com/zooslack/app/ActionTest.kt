@@ -1,10 +1,13 @@
 package com.zooslack.app
 
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
@@ -107,6 +110,11 @@ class ActionTest : LiveTest() {
         shot("activity")
         val live = word("live")
         send("@**Bob** $live", "")
+        waitFor(live)
+        compose.onNode(hasText("Unread") and hasClickAction()).performClick()
+        waitFor(live)
+        compose.waitUntilAtLeastOneExists(hasContentDescription("Unread"), 5_000)
+        shot("activity unread")
         waitFor(live).performClick()
         compose.waitUntilAtLeastOneExists(hasTestTag("timeline_list"), 10_000)
         waitFor(live)
@@ -122,7 +130,14 @@ class ActionTest : LiveTest() {
         compose.waitUntilAtLeastOneExists(hasSetTextAction(), 5_000)
         shot("search start")
         val search = compose.onAllNodes(hasSetTextAction()).onFirst()
-        search.performTextInput("from:alice in:#general $needle")
+        search.performTextInput(needle)
+        for ((filter, row) in listOf("From" to "Alice", "In" to "general")) {
+            compose.onNode(hasText(filter) and hasClickAction()).performClick()
+            val choice = hasText(row) and hasAnyAncestor(hasTestTag("switcher_results"))
+            compose.waitUntilAtLeastOneExists(choice, 5_000)
+            compose.onAllNodes(choice).onFirst().performClick()
+            compose.waitUntilAtLeastOneExists(hasText(filter) and isSelected(), 5_000)
+        }
         // the server indexes new messages a moment later
         for (attempt in 0 until 5) {
             search.performImeAction()
@@ -134,6 +149,10 @@ class ActionTest : LiveTest() {
         compose.waitUntilAtLeastOneExists(hasTestTag("timeline_list"), 10_000)
         waitFor(needle)
         back()
+        compose.onNode(hasContentDescription("Clear")).performClick()
+        waitFor("Recent searches")
+        waitFor(needle).performClick()
+        waitFor("Find the")
         compose.onNode(hasTestTag("tab_home")).performClick()
     }
 }

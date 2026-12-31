@@ -9,10 +9,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.zooslack.ffi.legibleColor
 
 data class SidebarColorOption(val id: String, val name: String, val hex: String)
 
@@ -30,6 +33,8 @@ data class ZooslackColors(
     /** The badge colour as text: the badge itself is too dark to read on a dark background. */
     val danger: Color,
     val mentionHighlight: Color,
+    /** A name in a message, on a tint of `accent`. */
+    val mentionText: Color,
 )
 
 private val LightContent = Color(0xFFFFFFFF)
@@ -48,7 +53,9 @@ private val DarkText = Color(0xFFD1D2D3)
 private val DarkMuted = Color(0xFFABABAD)
 private val DarkBorder = Color(0xFF35373B)
 private val DarkAccent = Color(0xFF1D9BD1)
-private val DarkMention = Color(0xFF4A3F1A)
+// darker than on the desktop: links on it have to stay readable
+private val DarkMention = Color(0xFF3D3416)
+private val DarkMentionText = Color(0xFF5CB9E9)
 private val DarkContainer = Color(0xFF17394A)
 private val DarkDanger = Color(0xFFF2738F)
 private val DarkSidebar = Color(0xFF19171D)
@@ -68,6 +75,7 @@ val LocalZooslackColors = staticCompositionLocalOf {
         badge = BadgeColor,
         danger = BadgeColor,
         mentionHighlight = LightMention,
+        mentionText = LightAccent,
     )
 }
 
@@ -115,6 +123,15 @@ fun parseHexColor(hex: String, fallback: Color = Color(0xFF616061)): Color {
     }
 }
 
+/** The colour of a channel, as it can be seen on the content. */
+@Composable
+fun channelTint(hex: String): Color {
+    val colors = ZooslackTheme.colors
+    if (hex.isEmpty()) return colors.textMuted
+    val background = String.format("#%06x", colors.contentBackground.toArgb() and 0xFFFFFF)
+    return remember(hex, background) { parseHexColor(legibleColor(hex, background), colors.textMuted) }
+}
+
 /** Messages at 15 sp as on the desktop, and nothing smaller than 12. */
 private val PhoneTypography = Typography().run {
     copy(
@@ -152,6 +169,7 @@ fun ZooslackTheme(
             badge = BadgeColor,
             danger = DarkDanger,
             mentionHighlight = DarkMention,
+            mentionText = DarkMentionText,
         )
     } else {
         ZooslackColors(
@@ -166,6 +184,7 @@ fun ZooslackTheme(
             badge = BadgeColor,
             danger = BadgeColor,
             mentionHighlight = LightMention,
+            mentionText = LightAccent,
         )
     }
 

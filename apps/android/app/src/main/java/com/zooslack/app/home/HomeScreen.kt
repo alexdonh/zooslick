@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,7 +20,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -43,6 +41,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,6 +65,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.zooslack.app.AppModel
 import com.zooslack.app.BuildConfig
@@ -74,13 +74,19 @@ import com.zooslack.app.Place
 import com.zooslack.app.R
 import com.zooslack.app.SpecialDestination
 import com.zooslack.app.ZooslackTheme
-import com.zooslack.app.parseHexColor
+import com.zooslack.app.channelTint
 import com.zooslack.app.shared.ActionSheet
 import com.zooslack.app.shared.BadgePill
 import com.zooslack.app.shared.BotBadge
 import com.zooslack.app.shared.BottomSheet
+import com.zooslack.app.shared.ConversationLine
+import com.zooslack.app.shared.DiffLiveList
 import com.zooslack.app.shared.EmojiView
+import com.zooslack.app.shared.EmptyOrErrorState
 import com.zooslack.app.shared.Icon
+import com.zooslack.app.shared.LoadMoreRow
+import com.zooslack.app.shared.LoadingRow
+import com.zooslack.app.shared.OnServerChange
 import com.zooslack.app.shared.RootBar
 import com.zooslack.app.shared.ZooslackAsyncImage
 import com.zooslack.app.shared.copyToClipboard
@@ -90,11 +96,15 @@ import com.zooslack.core.Availability
 import com.zooslack.core.ChannelRow
 import com.zooslack.core.ConnectionState
 import com.zooslack.core.DmRow
+import com.zooslack.core.PersonRow
+import com.zooslack.core.RecentConversation
+import com.zooslack.core.RecentPlace
 import com.zooslack.core.SidebarFilter
 import com.zooslack.core.SidebarRow
 import com.zooslack.core.SidebarSection
 import com.zooslack.core.SwitcherRow
 import com.zooslack.core.TimelineTarget
+import com.zooslack.ffi.FfiRecentRow
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -118,6 +128,11 @@ fun HomeScreen(
     var leavingChannel by remember { mutableStateOf<ChannelRow?>(null) }
     val scroll = TopAppBarDefaults.enterAlwaysScrollBehavior()
     val name = app.activeAccount?.let { it.name.ifBlank { it.realmUrl } } ?: "Home"
+
+    var me by remember(accountId) { mutableStateOf<PersonRow?>(null) }
+    if (accountId != null) {
+        OnServerChange(app, accountId) { me = runCatching { app.core.me(accountId) }.getOrNull() }
+    }
 
     LaunchedEffect(accountId, unreadOnly, showInactive) {
         if (accountId != null) {
@@ -156,6 +171,17 @@ fun HomeScreen(
                     actions = {
                         IconButton(onClick = { showMore = true }) {
                             Icon(R.drawable.tabler_dots, contentDescription = "More")
+                        }
+                        IconButton(
+                            onClick = onOpenSettings,
+                            modifier = Modifier.testTag("me").semantics { contentDescription = "You and your settings" },
+                        ) {
+                            val person = me
+                            if (person == null) {
+                                Icon(R.drawable.tabler_user_circle, contentDescription = null)
+                            } else {
+                                PersonPicture(app, accountId, person.avatarUrl, person.availability, 32.dp, colors.sidebarBackground)
+                            }
                         }
                     },
                 )
@@ -249,7 +275,6 @@ fun HomeScreen(
                     perform(scope, app) { app.core.markRead(accountId, null) }
                 }
             }
-            Action(R.drawable.tabler_settings, "Settings", onClick = onOpenSettings)
         }
     }
 
@@ -587,7 +612,6 @@ private fun SidebarItemView(
 @Composable
 fun ChannelSidebarRowView(channel: ChannelRow, modifier: Modifier = Modifier) {
     val colors = ZooslackTheme.colors
-    val tint = if (channel.color.isNotEmpty()) parseHexColor(channel.color, colors.textMuted) else colors.textMuted
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -599,7 +623,7 @@ fun ChannelSidebarRowView(channel: ChannelRow, modifier: Modifier = Modifier) {
         Icon(
             icon = if (channel.isPrivate) R.drawable.tabler_lock else R.drawable.tabler_hash,
             contentDescription = if (channel.isPrivate) "Private channel" else "Channel",
-            tint = tint,
+            tint = channelTint(channel.color),
             modifier = Modifier.size(18.dp),
         )
         Text(
@@ -618,6 +642,52 @@ fun ChannelSidebarRowView(channel: ChannelRow, modifier: Modifier = Modifier) {
     }
 }
 
+/** Without a url, that of a group. */
+@Composable
+private fun PersonPicture(
+    app: AppModel,
+    accountId: Long?,
+    url: String?,
+    availability: Availability?,
+    size: Dp,
+    background: Color,
+) {
+    val colors = ZooslackTheme.colors
+    Box(modifier = Modifier.size(size)) {
+        if (accountId != null && !url.isNullOrEmpty()) {
+            ZooslackAsyncImage(
+                app = app,
+                accountId = accountId,
+                url = url,
+                contentDescription = null,
+                modifier = Modifier.size(size).clip(RoundedCornerShape(6.dp)),
+            )
+        } else {
+            Box(
+                modifier = Modifier.size(size).clip(RoundedCornerShape(6.dp)).background(colors.secondaryBackground),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(R.drawable.tabler_users, contentDescription = null, tint = colors.textMuted, modifier = Modifier.size(size * 0.57f))
+            }
+        }
+        availability?.let {
+            val dotColor = when (it) {
+                Availability.ACTIVE -> Color(0xFF2E7D32)
+                Availability.IDLE -> Color(0xFFEF6C00)
+                Availability.OFFLINE -> Color.Gray
+            }
+            Box(
+                modifier = Modifier
+                    .size(size * 0.32f)
+                    .align(Alignment.BottomEnd)
+                    .clip(CircleShape)
+                    .background(dotColor)
+                    .border(1.5.dp, background, CircleShape),
+            )
+        }
+    }
+}
+
 @Composable
 fun DmSidebarRowView(app: AppModel, accountId: Long, dm: DmRow, modifier: Modifier = Modifier) {
     val colors = ZooslackTheme.colors
@@ -629,43 +699,7 @@ fun DmSidebarRowView(app: AppModel, accountId: Long, dm: DmRow, modifier: Modifi
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(modifier = Modifier.size(28.dp)) {
-            val avatar = dm.avatarUrl
-            if (!avatar.isNullOrEmpty()) {
-                ZooslackAsyncImage(
-                    app = app,
-                    accountId = accountId,
-                    url = avatar,
-                    contentDescription = null,
-                    modifier = Modifier.size(28.dp).clip(RoundedCornerShape(6.dp)),
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(colors.secondaryBackground),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(R.drawable.tabler_users, contentDescription = null, tint = colors.textMuted, modifier = Modifier.size(16.dp))
-                }
-            }
-            dm.availability?.let { avail ->
-                val dotColor = when (avail) {
-                    Availability.ACTIVE -> Color(0xFF2E7D32)
-                    Availability.IDLE -> Color(0xFFEF6C00)
-                    Availability.OFFLINE -> Color.Gray
-                }
-                Box(
-                    modifier = Modifier
-                        .size(9.dp)
-                        .align(Alignment.BottomEnd)
-                        .clip(CircleShape)
-                        .background(dotColor)
-                        .border(1.5.dp, colors.contentBackground, CircleShape),
-                )
-            }
-        }
+        PersonPicture(app, accountId, dm.avatarUrl, dm.availability, 28.dp, colors.contentBackground)
         Row(
             modifier = Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically,
@@ -696,7 +730,12 @@ fun DmsScreen(
     onOpenPlace: (Place) -> Unit,
     onOpenNewMessage: () -> Unit,
 ) {
-    val dms = app.dmRows.mapNotNull { (it as? SidebarRow.Dm)?.v1 }
+    val list = remember(app, accountId) { DiffLiveList.recentDms(app.core, app.mainHandler, accountId) }
+    DisposableEffect(list) {
+        list.start()
+        onDispose { list.stop() }
+    }
+    val rows = list.rows
     Scaffold(
         containerColor = ZooslackTheme.colors.contentBackground,
         topBar = {
@@ -710,29 +749,50 @@ fun DmsScreen(
             ) { Icon(R.drawable.tabler_edit, contentDescription = "New message") }
         },
     ) { padding ->
-        if (dms.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                Text("No direct messages yet.", color = ZooslackTheme.colors.textMuted)
-            }
+        if (rows.isNullOrEmpty()) {
+            EmptyOrErrorState(
+                rows?.isEmpty(),
+                list.problem,
+                "No direct messages yet.",
+                R.drawable.tabler_messages,
+                { list.start() },
+                Modifier.padding(padding),
+            )
         } else {
             LazyColumn(
-                state = rememberTopListState(dms),
+                state = rememberTopListState(rows),
                 modifier = Modifier.fillMaxSize().padding(padding).testTag("dm_list"),
-                contentPadding = PaddingValues(top = 8.dp, bottom = 88.dp),
+                contentPadding = PaddingValues(top = 4.dp, bottom = 88.dp),
             ) {
-                items(dms, key = { it.userIds.joinToString(",") }) { dm ->
-                    DmSidebarRowView(
-                        app = app,
-                        accountId = accountId,
-                        dm = dm,
-                        modifier = Modifier.clickable {
-                            onOpenPlace(Place.Conversation(ConversationDestination(accountId, TimelineTarget.Dm(dm.userIds))))
-                        },
-                    )
+                items(rows, key = { ((it as? FfiRecentRow.Conversation)?.row?.place as? RecentPlace.Dm)?.userIds?.joinToString(",") ?: "end" }) { row ->
+                    when (row) {
+                        is FfiRecentRow.Conversation -> (row.row.place as? RecentPlace.Dm)?.let { dm ->
+                            DmLine(app, accountId, row.row, dm) {
+                                onOpenPlace(Place.Conversation(ConversationDestination(accountId, TimelineTarget.Dm(dm.userIds))))
+                            }
+                        }
+                        is FfiRecentRow.Loading -> LoadingRow()
+                        is FfiRecentRow.LoadMore -> LoadMoreRow(row.failed, { list.loadMore() })
+                    }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun DmLine(app: AppModel, accountId: Long, row: RecentConversation, dm: RecentPlace.Dm, onOpen: () -> Unit) {
+    ConversationLine(
+        row,
+        dm.name,
+        isHighlighted = true,
+        picture = { PersonPicture(app, accountId, dm.avatarUrl, dm.availability, 40.dp, ZooslackTheme.colors.contentBackground) },
+        modifier = Modifier.clickable(onClick = onOpen),
+        besideName = {
+            dm.statusEmoji?.let { EmojiView(app, accountId, it.emoji, it.imageUrl, it.name) }
+            if (dm.isBot) BotBadge()
+        },
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -742,6 +802,10 @@ fun QuickSwitcherSheet(
     accountId: Long,
     title: String,
     onDismiss: () -> Unit,
+    hint: String = "Channel, person or thread",
+    /** `@` finds only people. */
+    prefix: String = "",
+    isWanted: (SwitcherRow) -> Boolean = { true },
     onSelect: (TimelineTarget) -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
@@ -749,7 +813,7 @@ fun QuickSwitcherSheet(
 
     val focus = remember { FocusRequester() }
     LaunchedEffect(accountId, query) {
-        results = runCatching { app.core.findPlaces(accountId, query) }.getOrDefault(emptyList())
+        results = runCatching { app.core.findPlaces(accountId, prefix + query) }.getOrDefault(emptyList()).filter(isWanted)
     }
 
     BottomSheet(onDismiss, rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -763,7 +827,7 @@ fun QuickSwitcherSheet(
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text("Channel, person or thread") },
+                placeholder = { Text(hint) },
                 leadingIcon = { Icon(R.drawable.tabler_search, contentDescription = null) },
                 shape = CircleShape,
                 singleLine = true,

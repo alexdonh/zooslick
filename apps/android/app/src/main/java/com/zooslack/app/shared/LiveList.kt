@@ -34,6 +34,7 @@ import com.zooslack.core.ThreadsRow
 import com.zooslack.ffi.DraftDiff
 import com.zooslack.ffi.DraftsListener
 import com.zooslack.ffi.FfiMessageListRow
+import com.zooslack.ffi.FfiRecentList
 import com.zooslack.ffi.FfiRecentRow
 import com.zooslack.ffi.FfiReminderRow
 import com.zooslack.ffi.FfiScheduledRow
@@ -119,10 +120,13 @@ class DiffLiveList<T>(
                 Pair({ list.stop() }, { list.loadMore() })
             }
 
-        fun recent(core: ZooslackCore, handler: Handler, accountId: Long) =
+        fun recent(core: ZooslackCore, handler: Handler, accountId: Long) = recent(handler) { core.openRecentConversations(accountId, it) }
+
+        fun recentDms(core: ZooslackCore, handler: Handler, accountId: Long) = recent(handler) { core.openRecentDms(accountId, it) }
+
+        private fun recent(handler: Handler, open: (RecentListener) -> FfiRecentList) =
             DiffLiveList<FfiRecentRow>(handler) { apply ->
-                val list = core.openRecentConversations(
-                    accountId,
+                val list = open(
                     object : RecentListener {
                         override fun onDiffs(diffs: List<RecentDiff>) {
                             apply { DiffApplier.applyRecent(diffs, it) }
