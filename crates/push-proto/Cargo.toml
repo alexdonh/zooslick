@@ -1,0 +1,20 @@
+[package]
+name = "zooslick-push-proto"
+description = "Encryption and payloads of mobile push, shared by the apps and the relay"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+base64.workspace = true
+crypto_box.workspace = true
+crypto_secretbox.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+url.workspace = true

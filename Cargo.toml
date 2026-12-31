@@ -19,6 +19,8 @@ async-channel = "2.5"
 base64 = "0.22"
 jiff = "1.1"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
+crypto_box = { version = "0.9", features = ["seal"] }
+crypto_secretbox = "0.1"
 dirs = "6"
 embed-resource = "3"
 futures-executor = "0.3"
@@ -38,6 +40,7 @@ rusqlite = { version = "0.43", features = ["bundled", "fallible_uint"] }
 rusqlite_migration = "2.9"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.11"
 thiserror = "2"
 tokio = { version = "1.55", features = ["macros", "rt-multi-thread", "sync", "time"] }
 tracing = "0.1"
@@ -49,3 +52,4 @@ url = { version = "2", features = ["serde"] }
 wiremock = "0.6"
 zooslick-api = { path = "crates/zulip-api" }
 zooslick-core = { path = "crates/core" }
+zooslick-push-proto = { path = "crates/push-proto" }
