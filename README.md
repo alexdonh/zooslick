@@ -13,9 +13,10 @@ Early development. There are no installers yet; build it from source.
 | Platform | State |
 |---|---|
 | macOS | Main development platform |
-| iOS, iPadOS | Runs in the simulator, not yet tested on a real device |
+| iOS, iPadOS | Runs in the simulator; starts on a real iPhone, not yet tested further there |
 | Android | Runs in the emulator, not yet tested on a real device |
-| Windows, Linux | Code is there, not yet tested |
+| Linux | Builds and starts on Debian; only video playback tried so far |
+| Windows | Compiles, never run |
 | Notifications on phones | Need [a relay of your own](services/push-relay/README.md); not yet tested with Apple and Google |
 
 Not there yet: offline reading, installers and automatic updates. Organization administration stays in the Zulip web app.
@@ -26,6 +27,7 @@ Not there yet: offline reading, installers and automatic updates. Organization a
 - Threads, Activity, Unreads, Later, and Drafts & sent views
 - Search with filters, and a quick switcher
 - Reactions, custom emoji, GIFs, polls, to-do lists, code blocks and math
+- Images to zoom and swipe through, and videos with playback speeds, inside the app
 - File uploads, scheduled messages, reminders and saved snippets
 - Profiles, status, presence and user groups
 - Several organizations at once
@@ -46,13 +48,33 @@ Zulip has topics, not threads. In Zooslick a channel message without a topic is 
 
 ## Build
 
-All platforms need [rustup](https://rustup.rs). Linux also needs GStreamer: on Debian and Ubuntu `libgstreamer1.0-dev` and `libgstreamer-plugins-base1.0-dev` to build, `gstreamer1.0-plugins-good` and `gstreamer1.0-libav` to play videos. The Rust version is pinned in `rust-toolchain.toml`. The phone build scripts need a Mac.
+All platforms need [rustup](https://rustup.rs). The Rust version is pinned in `rust-toolchain.toml`. The phone build scripts need a Mac.
 
 ### Desktop
+
+The same command builds and starts the app on macOS, Windows and Linux:
 
 ```sh
 cargo run --release -p zooslick-desktop
 ```
+
+The program is then `target/release/zooslick-desktop`, with `.exe` on Windows.
+
+**Windows** needs the Visual Studio Build Tools with "Desktop development with C++". Videos use Media Foundation, which is part of Windows, except in the N editions, which need the Media Feature Pack.
+
+**Linux** needs some libraries first. On Debian these are enough:
+
+```sh
+sudo apt install build-essential clang cmake pkg-config \
+  libasound2-dev libdbus-1-dev libfontconfig-dev libfreetype-dev libssl-dev libzstd-dev \
+  libwayland-dev libx11-xcb-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev \
+  libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+  gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav
+```
+
+The app does not start without GStreamer. The last three packages are what plays videos.
+
+**macOS** needs the Xcode command line tools.
 
 Single sign-on returns through a `zulip://` link, which only an installed app can receive. On macOS, build one from source and sign in from there:
 
@@ -61,7 +83,7 @@ scripts/build-macos.sh
 open target/Zooslick.app
 ```
 
-Elsewhere, paste that link into the login window. The browser shows no page for it; it is the `Location` of the last response in the network tab of the developer tools.
+On Windows and Linux there is no installed app yet, so paste that link into the login window. The browser shows no page for it; it is the `Location` of the last response in the network tab of the developer tools.
 
 ### iOS
 
@@ -113,7 +135,7 @@ ZULIP_LIVE=1 cargo nextest run
 | `crates/ffi` | UniFFI bindings for the phone apps |
 | `apps/desktop`, `apps/ios`, `apps/android` | User interfaces |
 | `dev/zulip` | Local Zulip server for testing |
-| `scripts` | Checks and phone builds |
+| `scripts` | Checks, the macOS app and phone builds |
 
 Logic belongs in `crates/core`, so that all apps share it.
 
