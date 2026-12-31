@@ -9,6 +9,7 @@ use gpui_kit::{
         button::{Button, ButtonVariants},
         h_flex,
         input::{Input, InputEvent, InputState},
+        menu::{DropdownMenu, PopupMenuItem},
         scroll::ScrollableElement,
         spinner::Spinner,
         v_flex,
@@ -16,19 +17,47 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use zooslack_core::vm::{SearchHit, SearchQuery, TimelineStart, TimelineTarget};
+use zooslack_core::vm::{
+    SearchFilter, SearchFilterKind, SearchHit, SearchQuery, SwitcherRow, TimelineStart,
+    TimelineTarget, search_filters, without_search_filter,
+};
 
 use crate::{
+    accounts::Accounts,
     content::ContentEvent,
     core,
     icons::IconName,
     key,
     message_card::{Handler, message_card},
     settings::Settings,
+    switcher::{Offer, Switcher},
     timeline::open_link,
 };
 
 actions!(search, [Previous, Next, Close]);
+
+/// The filters that a click adds.
+const KINDS: [(SearchFilterKind, &str, &str, IconName); 4] = [
+    (
+        SearchFilterKind::From,
+        "filter-from",
+        "From",
+        IconName::User,
+    ),
+    (SearchFilterKind::In, "filter-in", "In", IconName::Hash),
+    (
+        SearchFilterKind::Has,
+        "filter-has",
+        "Has",
+        IconName::Paperclip,
+    ),
+    (
+        SearchFilterKind::Date,
+        "filter-date",
+        "Date",
+        IconName::Calendar,
+    ),
+];
 
 /// What the filters are for, and an example.
 const FILTERS: [(&str, &str); 5] = [
@@ -75,6 +104,8 @@ pub struct SearchView {
     chosen: Option<usize>,
     list: ListState,
     open_spoilers: HashSet<SharedString>,
+    /// What was asked before, the latest first.
+    recents: Vec<String>,
     /// A new one takes the place of the old one, so that its answer cannot come later.
     _request: Task<()>,
     _input: Subscription,
@@ -94,6 +125,9 @@ impl SearchView {
         let events = cx.subscribe(&input, |this, _, event, cx| match event {
             InputEvent::Change => {
                 this.chosen = None;
+                if this.input.read(cx).value().is_empty() {
+                    this.search(cx);
+                }
                 cx.notify();
             }
             InputEvent::PressEnter { .. } => match this.chosen {
@@ -120,6 +154,7 @@ impl SearchView {
                 cx.notify();
             }),
             open_spoilers: HashSet::new(),
+            recents: core(cx).recent_searches(account).unwrap_or_default(),
             _request: Task::ready(()),
             _input: events,
         }
@@ -150,12 +185,193 @@ impl SearchView {
         self.open_spoilers.clear();
         if self.query.text.is_empty() {
             self.state = State::New;
+            self.recents = core(cx).recent_searches(self.account).unwrap_or_default();
             self._request = Task::ready(());
             self.count_rows();
             cx.notify();
         } else {
             self.load(cx);
         }
+    }
+
+    /// With another text.
+    fn ask(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.input
+            .update(cx, |input, cx| input.set_value(text, window, cx));
+        self.input.focus_handle(cx).focus(window, cx);
+        self.search(cx);
+    }
+
+    fn add(&mut self, filter: &SearchFilter, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.input.read(cx).value();
+        match core(cx).with_search_filter(self.account, &text, filter) {
+            // ready for the next word
+            Ok(text) => self.ask(text + " ", window, cx),
+            Err(e) => Accounts::notify(&e, cx),
+        }
+    }
+
+    /// For a person, or for a channel or person.
+    fn pick(&mut self, kind: SearchFilterKind, window: &mut Window, cx: &mut Context<Self>) {
+        fn is_person(row: &SwitcherRow) -> bool {
+            matches!(row, SwitcherRow::Dm(row) if row.user_ids.len() == 1)
+        }
+        let is_from = kind == SearchFilterKind::From;
+        let (title, offer) = match is_from {
+            true => (
+                "From",
+                Offer {
+                    placeholder: "Find a person",
+                    prefix: "@",
+                    is_wanted: is_person,
+                },
+            ),
+            false => (
+                "In",
+                Offer {
+                    placeholder: "Find a channel or person",
+                    prefix: "",
+                    is_wanted: |row| matches!(row, SwitcherRow::Channel(_)) || is_person(row),
+                },
+            ),
+        };
+        let this = cx.weak_entity();
+        let add = move |target, window: &mut Window, cx: &mut App| {
+            let filter = match target {
+                TimelineTarget::Dm { user_ids } if is_from => match user_ids.first() {
+                    Some(&user_id) => SearchFilter::From { user_id },
+                    None => return,
+                },
+                target => SearchFilter::In { target },
+            };
+            let _ = this.update(cx, |this, cx| this.add(&filter, window, cx));
+        };
+        Switcher::show_only(self.account, title, offer, add, window, cx);
+    }
+
+    /// Adds a filter, or takes it away.
+    fn filters(&self, cx: &Context<Self>) -> Div {
+        let active = search_filters(&self.input.read(cx).value());
+        let buttons = KINDS.map(|(kind, id, name, icon)| {
+            let button = Button::new(id).small().label(name);
+            if active.contains(&kind) {
+                let remove = cx.listener(move |this, _, window, cx| {
+                    let text = without_search_filter(&this.input.read(cx).value(), kind);
+                    this.ask(text, window, cx);
+                });
+                return button
+                    .primary()
+                    .icon(IconName::Close)
+                    .accessibility_label(format!("Remove the filter {name}"))
+                    .on_click(remove)
+                    .into_any_element();
+            }
+            let button = button.outline().icon(icon);
+            let choices: Vec<(&str, SearchFilter)> = match kind {
+                SearchFilterKind::From | SearchFilterKind::In => {
+                    let pick = cx.listener(move |this, _, window, cx| this.pick(kind, window, cx));
+                    return button.on_click(pick).into_any_element();
+                }
+                SearchFilterKind::Has => [
+                    ("Link", "link"),
+                    ("File", "file"),
+                    ("Image", "image"),
+                    ("Reaction", "reaction"),
+                ]
+                .map(|(name, what)| (name, SearchFilter::Has { what: what.into() }))
+                .into(),
+                SearchFilterKind::Date => [
+                    ("Today", 1),
+                    ("Past 7 days", 7),
+                    ("Past 30 days", 30),
+                    ("Past year", 365),
+                ]
+                .map(|(name, count)| (name, SearchFilter::Days { count }))
+                .into(),
+            };
+            let this = cx.weak_entity();
+            button
+                .dropdown_menu(move |menu, _, _| {
+                    choices.iter().fold(menu, |menu, (name, filter)| {
+                        let (this, filter) = (this.clone(), filter.clone());
+                        menu.item(PopupMenuItem::new(*name).on_click(move |_, window, cx| {
+                            let _ = this.update(cx, |this, cx| this.add(&filter, window, cx));
+                        }))
+                    })
+                })
+                .into_any_element()
+        });
+        h_flex()
+            .flex_none()
+            .px_5()
+            .py_2()
+            .gap_2()
+            .flex_wrap()
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .children(buttons)
+    }
+
+    /// What was asked before, to ask it again.
+    fn recents(&self, cx: &Context<Self>) -> Option<Div> {
+        if self.recents.is_empty() {
+            return None;
+        }
+        let theme = cx.theme();
+        let muted = theme.muted;
+        let line = |(index, text): (usize, &String)| {
+            let asked = text.clone();
+            h_flex()
+                .id(("recent-search", index))
+                .test_support()
+                .role(Role::Button)
+                .aria_label(format!("Search again for {text}"))
+                .tab_index(0)
+                .w_full()
+                .h(px(32.))
+                .px_2()
+                .gap_2()
+                .rounded(px(6.))
+                .cursor_pointer()
+                .text_color(theme.foreground)
+                .hover(move |style| style.bg(muted))
+                .focus_visible(move |style| style.bg(muted))
+                .child(
+                    Icon::new(IconName::Clock)
+                        .small()
+                        .text_color(theme.muted_foreground),
+                )
+                .child(div().flex_1().min_w_0().truncate().child(text.clone()))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.ask(asked.clone(), window, cx);
+                }))
+        };
+        let clear = cx.listener(|this, _, window, cx| {
+            if let Err(e) = core(cx).forget_searches(this.account) {
+                Accounts::notify(&e, cx);
+            }
+            // the button goes away
+            this.ask(String::new(), window, cx);
+        });
+        Some(
+            v_flex()
+                .w_full()
+                .max_w(px(480.))
+                .child(
+                    h_flex()
+                        .px_2()
+                        .justify_between()
+                        .child(div().font_weight(FontWeight::BOLD).child("Recent searches"))
+                        .child(
+                            Button::new("forget-searches")
+                                .ghost()
+                                .xsmall()
+                                .label("Clear")
+                                .on_click(clear),
+                        ),
+                )
+                .children(self.recents.iter().enumerate().map(line)),
+        )
     }
 
     /// The first page, or the next one.
@@ -357,6 +573,7 @@ impl SearchView {
                         .child(example)
                 };
                 place
+                    .children(self.recents(cx))
                     .child("Type words, then press Enter. Filters narrow it down:")
                     .child(v_flex().gap_1().children(FILTERS.map(line)))
             }
@@ -413,6 +630,7 @@ impl Render for SearchView {
                             .on_click(cx.listener(|_, _, _, cx| cx.emit(SearchEvent::Close))),
                     ),
             )
+            .child(self.filters(cx))
             .child(
                 div()
                     .id("hits")

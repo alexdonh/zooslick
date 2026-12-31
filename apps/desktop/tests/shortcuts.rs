@@ -60,7 +60,7 @@ fn name(label: &str) -> &str {
 }
 
 fn is_unread(label: &str) -> bool {
-    label.contains(" unread") && !["Threads", "Activity"].contains(&name(label))
+    label.contains(" unread") && !["Unreads", "Threads", "Activity"].contains(&name(label))
 }
 
 fn assert_open(cx: &mut TestAppContext, window: AnyWindowHandle, wanted: &str) {
@@ -365,7 +365,8 @@ fn live_marking_and_editing(cx: &mut TestAppContext) {
     press(cx, window, "enter");
     wait(cx, window, "end of all unread", |window, _| {
         let rows = window.within("sidebar").elements();
-        !rows.iter().filter_map(|row| row.label()).any(is_unread)
+        let mut rows = rows.iter().filter(|row| row.role() == Some(Role::TreeItem));
+        !rows.any(|row| is_unread(row.label().unwrap()))
     });
     runtime.block_on(core.delete_message(alice.id, id)).unwrap();
     for target in [thread, to_dave] {
@@ -565,6 +566,35 @@ fn live_searching(cx: &mut TestAppContext) {
 
     // both keys also work inside the search
     press(cx, window, "secondary-g");
+    // filters without typing them, and the search again later
+    input(cx, window, "meeting");
+    act(cx, window, |window, cx| window.click("filter-from", cx));
+    wait(cx, window, "people", has(("place", 0usize)));
+    input(cx, window, "alice");
+    press(cx, window, "enter");
+    let from_alice = find(dave.id, "meeting from:alice")[0].message_id;
+    wait(cx, window, "from Alice", has(("hit", from_alice)));
+    act(cx, window, |window, cx| window.click("filter-in", cx));
+    wait(cx, window, "channels", has(("place", 0usize)));
+    input(cx, window, "#inherit-policy");
+    press(cx, window, "enter");
+    let both = find(dave.id, "meeting from:alice in:#inherit-policy")[0].message_id;
+    wait(cx, window, "from Alice in the channel", has(("hit", both)));
+    // a click takes one away
+    act(cx, window, |window, cx| window.click("filter-in", cx));
+    wait(cx, window, "everywhere again", has(("hit", from_alice)));
+    press(cx, window, "secondary-a");
+    press(cx, window, "backspace");
+    wait(
+        cx,
+        window,
+        "earlier searches",
+        has(("recent-search", 0usize)),
+    );
+    act(cx, window, |window, cx| {
+        window.click(("recent-search", 0usize), cx)
+    });
+    wait(cx, window, "the last one", has(("hit", from_alice)));
     assert_eq!(scope(cx), None);
     press(cx, window, "secondary-f");
     assert_eq!(scope(cx).unwrap(), "Only in #general");
