@@ -53,7 +53,14 @@ All platforms need [rustup](https://rustup.rs). The Rust version is pinned in `r
 cargo run --release -p zooslick-desktop
 ```
 
-Single sign-on returns through a `zulip://` link, which only an installed app can receive. When running from source, paste that link into the login window instead.
+Single sign-on returns through a `zulip://` link, which only an installed app can receive. On macOS, build one from source and sign in from there:
+
+```sh
+scripts/build-macos.sh
+open target/Zooslick.app
+```
+
+Elsewhere, paste that link into the login window. The browser shows no page for it; it is the `Location` of the last response in the network tab of the developer tools.
 
 ### iOS
 
