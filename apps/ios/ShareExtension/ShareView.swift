@@ -36,6 +36,7 @@ struct ShareView: View {
                 }
             }
         }
+        .tint(ZooslackTheme.accent(scheme))
     }
 
     private var choice: some View {

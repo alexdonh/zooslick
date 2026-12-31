@@ -64,7 +64,7 @@ final class ActionTests: LiveTestCase {
         for old in all {
             let text = old["content"] as? String ?? ""
             // what this test and `testListsFollowAnotherClient` write
-            guard text.range(of: "(later|star) [0-9A-F]{8}", options: .regularExpression) != nil, !text.contains(news) else { continue }
+            guard text.range(of: "(later|star) [0-9A-Fa-f]{8}", options: .regularExpression) != nil, !text.contains(news) else { continue }
             try call("bob", "DELETE", "reminders/\(XCTUnwrap(old["reminder_id"] as? Int))")
         }
         app.alerts.buttons.firstMatch.tap()

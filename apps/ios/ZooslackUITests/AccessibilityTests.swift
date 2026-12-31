@@ -20,15 +20,16 @@ final class AccessibilityTests: LiveTestCase {
     private func checkNames(_ screen: String) throws {
         let kinds: Set<XCUIElement.ElementType> = [.button, .textField, .secureTextField, .searchField, .textView, .switch, .link]
         var nameless: [String] = []
-        func visit(_ element: XCUIElementSnapshot, _ inNamed: Bool) {
+        func visit(_ element: XCUIElementSnapshot, _ inNamed: Bool, _ path: String) {
             let isNamed = !element.label.isEmpty
             if kinds.contains(element.elementType), !isNamed, !inNamed {
-                nameless.append("\(element.elementType.rawValue) '\(element.identifier)' '\(element.placeholderValue ?? "")' \(element.frame)")
+                nameless.append("\(element.elementType.rawValue) '\(element.identifier)' '\(element.placeholderValue ?? "")' \(element.frame) in \(path)")
             }
             // a menu is a button in a button
-            for child in element.children { visit(child, isNamed && kinds.contains(element.elementType)) }
+            let inside = path + " > \(element.elementType.rawValue) \(element.identifier) \(element.label.prefix(20))"
+            for child in element.children { visit(child, isNamed && kinds.contains(element.elementType), inside) }
         }
-        visit(try app.snapshot(), false)
+        visit(try app.snapshot(), false, "")
         XCTAssertEqual(nameless, [], screen)
     }
 

@@ -58,6 +58,7 @@ struct LoginView: View {
 
                             Button("Continue") { lookupServer() }
                                 .buttonStyle(.borderedProminent)
+                                .controlSize(.large)
                                 .tint(ZooslackTheme.accent(scheme))
                                 .disabled(isLoading || serverAddress.trimmingCharacters(in: .whitespaces).isEmpty)
                                 .accessibilityIdentifier("login_continue_button")
