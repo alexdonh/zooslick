@@ -232,6 +232,26 @@ final class LiveTests: LiveTestCase {
         XCTAssertTrue(zoomOut.waitForNonExistence(timeout: 5), "a swipe down closes")
     }
 
+    func testVideoPlaysHere() throws {
+        let name = "clip-\(UUID().uuidString.prefix(6)).mp4"
+        let path = try XCTUnwrap(upload(name, as: "bob", to: "user_uploads", of: "clip.mp4")["url"] as? String)
+        openAtEnd("general")
+        try call("bob", "POST", "messages", [
+            "type": "channel", "to": "general", "topic": "", "content": "[\(name)](\(path))",
+        ])
+        let card = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Video attachment' AND label CONTAINS %@", name))
+        XCTAssertTrue(card.firstMatch.waitForExistence(timeout: 20), "no video in the message")
+        Thread.sleep(forTimeInterval: 2)
+        card.firstMatch.tap()
+        let video = app.otherElements["Video"].firstMatch
+        XCTAssertTrue(video.waitForExistence(timeout: 15), "no player")
+        shot("video")
+        if !app.buttons["Close"].isHittable { video.tap() }
+        print("VIDEO \(app.buttons.allElementsBoundByIndex.map(\.label))")
+        app.buttons["Close"].tap()
+        XCTAssertTrue(video.waitForNonExistence(timeout: 5))
+    }
+
     func testGallery() {
         app.buttons["Switch organization"].tap()
         app.buttons["Content gallery"].tap()

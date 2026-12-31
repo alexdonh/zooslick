@@ -200,9 +200,9 @@ class LiveTestCase: XCTestCase {
 
     /// A moving picture of the desktop tests. A new emoji if the path is that of one.
     @discardableResult
-    func upload(_ name: String, as user: String, to path: String) throws -> [String: Any] {
+    func upload(_ name: String, as user: String, to path: String, of fixture: String = "party.gif") throws -> [String: Any] {
         let file = URL(fileURLWithPath: #filePath)
-            .appendingPathComponent("../../../desktop/tests/fixtures/party.gif").standardized
+            .appendingPathComponent("../../../desktop/tests/fixtures/\(fixture)").standardized
         var body = Data("--part\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(name)\"\r\n".utf8)
         body += Data("Content-Type: image/gif\r\n\r\n".utf8)
         body += try Data(contentsOf: file) + Data("\r\n--part--\r\n".utf8)

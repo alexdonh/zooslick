@@ -16,7 +16,8 @@ func openLink(
                 await UIApplication.shared.open(page)
             }
         case .file(let path):
-            file(URL(fileURLWithPath: path))
+            let url = URL(fileURLWithPath: path)
+            if await !playVideo(url) { file(url) }
         }
     }
 }
