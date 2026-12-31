@@ -15,7 +15,7 @@ struct ThreadsView: View {
     }
 
     var body: some View {
-        List(list.rows ?? [], id: \.key) { row in
+        ContentList(list.rows ?? [], id: \.key) { row in
             switch row {
             case .thread(let thread):
                 Button {
@@ -33,7 +33,6 @@ struct ThreadsView: View {
             case .loadMore(let failed): LoadMoreRow(failed: failed, load: list.loadMore)
             }
         }
-        .listStyle(.plain)
         .overlay {
             ListState(
                 isEmpty: list.rows?.isEmpty, problem: list.problem,

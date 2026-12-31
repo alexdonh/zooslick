@@ -34,13 +34,17 @@ private struct RecentView: View {
     }
 
     var body: some View {
-        List(list.rows ?? [], id: \.key) { row in
+        ContentList(list.rows ?? [], id: \.key) { row in
             switch row {
             case .conversation(let row):
                 Button {
                     openConversation(ConversationDestination(accountId: accountId, target: row.target))
                 } label: {
-                    RecentLine(accountId: accountId, row: row)
+                    ConversationLine(row: row, name: row.name, isHighlighted: row.mentions > 0) {
+                        ZooslackAsyncImage(accountId: accountId, url: row.avatarUrl, placeholder: "user")
+                            .frame(width: 36, height: 36)
+                            .clipShape(RoundedRectangle(cornerRadius: 6))
+                    } besideName: {}
                 }
                 .buttonStyle(.plain)
                 .swipeActions {
@@ -53,7 +57,6 @@ private struct RecentView: View {
             case .loadMore(let failed): LoadMoreRow(failed: failed, load: list.loadMore)
             }
         }
-        .listStyle(.plain)
         .overlay {
             ListState(
                 isEmpty: list.rows?.isEmpty, problem: list.problem, nothing: "No recent conversations yet.",
@@ -74,43 +77,15 @@ private struct RecentView: View {
     }
 }
 
-private struct RecentLine: View {
-    let accountId: Int64
-    let row: RecentConversation
-
-    private var name: String {
-        switch row.place {
+extension RecentConversation {
+    var name: String {
+        switch place {
         case .topic(_, let channel, _, _, _, let name, let isEmpty, let isResolved):
             isEmpty ? "#\(channel)" : "#\(channel) › \(isResolved ? "✔ " : "")\(name)"
         case .dm(_, let name, _, _, _, _): name
         }
     }
 
-    var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            ZooslackAsyncImage(accountId: accountId, url: row.avatarUrl, placeholder: "user")
-                .frame(width: 36, height: 36)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack {
-                    Text(name).fontWeight(row.unread > 0 ? .bold : .regular).lineLimit(1)
-                    Spacer(minLength: 4)
-                    Text(shortTime(row.timestamp)).font(.caption).foregroundStyle(.secondary)
-                }
-                HStack {
-                    Text("\(row.senderName): \(row.text)").font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
-                    Spacer(minLength: 4)
-                    if row.unread > 0 { BadgePill(count: row.unread, highlight: row.mentions > 0) }
-                }
-            }
-        }
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-    }
-}
-
-private extension RecentConversation {
     var target: TimelineTarget {
         switch place {
         case .topic(let channel, _, _, _, let topic, _, _, _): .topic(channelId: channel, topic: topic)
@@ -119,7 +94,7 @@ private extension RecentConversation {
     }
 }
 
-private extension FfiRecentRow {
+extension FfiRecentRow {
     var key: String {
         switch self {
         case .conversation(let row):

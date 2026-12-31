@@ -15,9 +15,10 @@ struct HomeView: View {
     @State private var showNewMessage = false
     @State private var detailsOf: UInt64?
     @State private var leaving: ChannelRow?
+    @State private var me: PersonRow?
 
     var body: some View {
-        List {
+        ContentList {
             if let state = app.connectionState {
                 connectionBanner(state)
             }
@@ -45,12 +46,12 @@ struct HomeView: View {
                 }
             }
         }
-        .listStyle(.plain)
         .environment(\.defaultMinListRowHeight, 48)
         .animation(.default, value: app.sidebarRows.map(\.id))
         .onChange(of: unreadOnly) { _, _ in applyFilter() }
         .onChange(of: showInactive) { _, _ in applyFilter() }
         .navigationTitle(app.activeAccount?.name.isEmpty == false ? app.activeAccount!.name : "Home")
+        .rootBar()
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Menu {
@@ -88,7 +89,6 @@ struct HomeView: View {
                 Menu {
                     Button { showBrowseChannels = true } label: { Label("Browse channels", icon: "hash") }
                     Button { showPeople = true } label: { Label("People and groups", icon: "users") }
-                    Button { showSettings = true } label: { Label("Settings", icon: "settings") }
                     if let accountId = app.activeAccountId {
                         Divider()
                         Button {
@@ -99,6 +99,17 @@ struct HomeView: View {
                     }
                 } label: {
                     Icon("dots", label: "More")
+                }
+                if let accountId = app.activeAccountId {
+                    Button { showSettings = true } label: {
+                        PersonPicture(
+                            accountId: accountId, url: me?.avatarUrl, availability: me?.availability, size: 30, ring: sidebarColor
+                        )
+                    }
+                    .accessibilityLabel("You and your settings")
+                    .accessibilityIdentifier("me")
+                    .onServerChange(accountId) { me = try? app.core.me(accountId: accountId) }
+                    .id(accountId)
                 }
             }
         }
@@ -153,15 +164,14 @@ struct HomeView: View {
         return account.name.isEmpty ? account.realmUrl : account.name
     }
 
-    /// In the colour that the person chose for the sidebar.
+    private var sidebarColor: Color { ZooslackTheme.sidebarBackground(scheme, customHex: app.sidebarColorHex) }
+
     private var organizationMark: some View {
         Text(organizationName.prefix(1).uppercased())
             .font(.subheadline.weight(.bold))
             .foregroundStyle(.white)
             .frame(width: 30, height: 30)
-            .background(
-                ZooslackTheme.sidebarBackground(scheme, customHex: app.sidebarColorHex), in: RoundedRectangle(cornerRadius: 8)
-            )
+            .background(.white.opacity(0.2), in: RoundedRectangle(cornerRadius: 8))
             .dynamicTypeSize(...DynamicTypeSize.xxLarge)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Switch organization")
@@ -185,22 +195,7 @@ struct HomeView: View {
     }
 
     private var unreadFilter: some View {
-        Button { unreadOnly.toggle() } label: {
-            HStack(spacing: 6) {
-                Icon(unreadOnly ? "check" : "filter", size: 16)
-                Text("Unread only")
-            }
-            .font(.footnote.weight(.semibold))
-            .foregroundStyle(unreadOnly ? ZooslackTheme.onAccent(scheme) : ZooslackTheme.textPrimary(scheme))
-            .padding(.horizontal, 12)
-            .frame(minHeight: 32)
-            .background(unreadOnly ? ZooslackTheme.accent(scheme) : ZooslackTheme.secondaryBackground(scheme), in: Capsule())
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(unreadOnly ? .isSelected : [])
-        .sensoryFeedback(.selection, trigger: unreadOnly)
+        ChoiceChip(name: "Unread only", isOn: unreadOnly, icon: unreadOnly ? "check" : "filter") { unreadOnly.toggle() }
     }
 
     private func applyFilter() {
@@ -386,7 +381,7 @@ struct ChannelSidebarRowView: View {
     var body: some View {
         HStack(spacing: 8) {
             Icon(channel.isPrivate ? "lock" : "hash", size: 15)
-                .foregroundStyle(channel.color.isEmpty ? ZooslackTheme.textMuted(scheme) : Color(hex: channel.color))
+                .foregroundStyle(ZooslackTheme.channelTint(channel.color, scheme))
                 .frame(minWidth: 18)
             Text(channel.name)
                 .fontWeight(channel.unread > 0 && !channel.isMuted ? .semibold : .regular)
@@ -409,25 +404,7 @@ struct DmSidebarRowView: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            ZStack(alignment: .bottomTrailing) {
-                if let avatar = dm.avatarUrl, !avatar.isEmpty {
-                    ZooslackAsyncImage(accountId: accountId, url: avatar, placeholder: "user")
-                        .frame(width: 28, height: 28)
-                        .clipShape(RoundedRectangle(cornerRadius: 6))
-                } else {
-                    RoundedRectangle(cornerRadius: 6)
-                        .fill(ZooslackTheme.secondaryBackground(scheme))
-                        .frame(width: 28, height: 28)
-                        .overlay(Icon("users", size: 16).foregroundStyle(.secondary).dynamicTypeSize(.large))
-                }
-                if let availability = dm.availability {
-                    Circle()
-                        .fill(availabilityColor(availability))
-                        .frame(width: 9, height: 9)
-                        .overlay(Circle().stroke(ZooslackTheme.contentBackground(scheme), lineWidth: 1.5))
-                        .offset(x: 2, y: 2)
-                }
-            }
+            PersonPicture(accountId: accountId, url: dm.avatarUrl, availability: dm.availability)
             Text(dm.name)
                 .fontWeight(dm.unread > 0 ? .semibold : .regular)
                 .foregroundStyle(ZooslackTheme.textPrimary(scheme))
@@ -437,25 +414,12 @@ struct DmSidebarRowView: View {
                     .font(.caption)
             }
             if dm.isBot {
-                Text("BOT")
-                    .font(.caption2.weight(.bold))
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 1)
-                    .background(ZooslackTheme.secondaryBackground(scheme))
-                    .clipShape(RoundedRectangle(cornerRadius: 3))
+                BotBadge()
             }
             Spacer()
             if dm.unread > 0 {
                 BadgePill(count: dm.unread, highlight: true)
             }
-        }
-    }
-
-    private func availabilityColor(_ a: Availability) -> Color {
-        switch a {
-        case .active: return .green
-        case .idle: return .orange
-        case .offline: return .gray
         }
     }
 }
@@ -480,35 +444,46 @@ struct BadgePill: View {
 
 /// Direct messages by the last one, whatever the sidebar hides.
 struct DmsView: View {
-    @EnvironmentObject private var app: AppModel
     @Environment(\.openConversation) private var openConversation
     let accountId: Int64
+    @StateObject private var list: LiveList<FfiRecentRow>
     @State private var showNewDm = false
 
-    private var dms: [DmRow] {
-        app.dmRows.compactMap { row in
-            if case .dm(let dm) = row { return dm }
-            return nil
-        }
+    init(core: ZooslackCore, accountId: Int64) {
+        self.accountId = accountId
+        _list = StateObject(wrappedValue: .recentDms(core, accountId))
     }
 
     var body: some View {
-        List(dms, id: \.userIds) { dm in
-            PlaceLink(.conversation(ConversationDestination(accountId: accountId, target: .dm(userIds: dm.userIds)))) {
-                DmSidebarRowView(accountId: accountId, dm: dm)
+        ContentList(list.rows ?? [], id: \.key) { row in
+            switch row {
+            case .conversation(let row):
+                if case .dm(let users, let name, let avatar, let isBot, let availability, let status) = row.place {
+                    PlaceLink(.conversation(ConversationDestination(accountId: accountId, target: .dm(userIds: users)))) {
+                        ConversationLine(row: row, name: name, isHighlighted: true) {
+                            PersonPicture(accountId: accountId, url: avatar, availability: availability, size: 40)
+                        } besideName: {
+                            if let status {
+                                EmojiView(accountId: accountId, emoji: status.emoji, imageUrl: status.imageUrl, name: status.name)
+                                    .font(.caption)
+                            }
+                            if isBot { BotBadge() }
+                        }
+                    }
+                    .contextMenu { DmMenu(accountId: accountId, userIds: users) }
+                }
+            case .loading: LoadingRow()
+            case .loadMore(let failed): LoadMoreRow(failed: failed, load: list.loadMore)
             }
-            .contextMenu { DmMenu(accountId: accountId, userIds: dm.userIds) }
         }
-        .listStyle(.plain)
         .accessibilityIdentifier("dm_list")
         .overlay {
-            if dms.isEmpty {
-                ContentUnavailableView(
-                    "No direct messages", icon: "messages",
-                    description: Text("Start a conversation with teammates.")
-                )
-            }
+            ListState(
+                isEmpty: list.rows?.isEmpty, problem: list.problem, nothing: "No direct messages yet.",
+                icon: "messages", retry: list.start
+            )
         }
+        .rootBar()
         .navigationTitle("DMs")
         .toolbar {
             Button { showNewDm = true } label: { Icon("edit") }
@@ -571,6 +546,10 @@ struct QuickSwitcherSheet: View {
 
     let accountId: Int64
     var title = "Jump to"
+    var prompt = "Channel, person or thread"
+    /// `@` finds only people.
+    var prefix = ""
+    var isWanted: (SwitcherRow) -> Bool = { _ in true }
     let onSelect: (TimelineTarget) -> Void
 
     @State private var query = ""
@@ -602,7 +581,7 @@ struct QuickSwitcherSheet: View {
                     }
                 }
             }
-            .searchable(text: $query, isPresented: $isSearching, placement: .navigationBarDrawer(displayMode: .always), prompt: "Channel, person or thread")
+            .searchable(text: $query, isPresented: $isSearching, placement: .navigationBarDrawer(displayMode: .always), prompt: prompt)
             .onChange(of: query) { _, next in refresh(next) }
             .onAppear { refresh("") }
             .navigationTitle(title)
@@ -616,6 +595,6 @@ struct QuickSwitcherSheet: View {
     }
 
     private func refresh(_ q: String) {
-        results = (try? app.core.findPlaces(accountId: accountId, query: q)) ?? []
+        results = ((try? app.core.findPlaces(accountId: accountId, query: prefix + q)) ?? []).filter(isWanted)
     }
 }

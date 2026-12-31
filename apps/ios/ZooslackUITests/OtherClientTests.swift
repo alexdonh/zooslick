@@ -194,7 +194,7 @@ final class OtherClientTests: LiveTestCase {
     func testDeleteFile() throws {
         let name = "phone-\(UUID().uuidString.prefix(6)).gif"
         let path = try uploadFile(name)
-        moreMenu("Settings")
+        openSettings()
         app.buttons["My files"].firstMatch.tap()
         XCTAssertTrue(text(name).waitForExistence(timeout: 10), "not in the list")
         text(name).press(forDuration: 1)
@@ -209,7 +209,7 @@ final class OtherClientTests: LiveTestCase {
     }
 
     func testSettingsBothWays() throws {
-        moreMenu("Settings")
+        openSettings()
         app.buttons["Notifications"].firstMatch.tap()
         let word = "alert\(UUID().uuidString.prefix(6).lowercased())"
         let other = "other\(UUID().uuidString.prefix(6).lowercased())"

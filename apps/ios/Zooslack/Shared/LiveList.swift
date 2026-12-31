@@ -63,8 +63,16 @@ extension LiveList where Row == FfiMessageListRow {
 
 extension LiveList where Row == FfiRecentRow {
     static func recent(_ core: ZooslackCore, _ account: Int64) -> LiveList {
+        recent { try core.openRecentConversations(accountId: account, listener: $0) }
+    }
+
+    static func recentDms(_ core: ZooslackCore, _ account: Int64) -> LiveList {
+        recent { try core.openRecentDms(accountId: account, listener: $0) }
+    }
+
+    private static func recent(_ open: @escaping (RecentListener) throws -> FfiRecentList) -> LiveList {
         LiveList { change in
-            let list = try core.openRecentConversations(accountId: account, listener: RecentRelay { diffs in
+            let list = try open(RecentRelay { diffs in
                 change { DiffApplier.applyRecent(diffs, to: &$0) }
             })
             return (list.loadMore, list.stop)

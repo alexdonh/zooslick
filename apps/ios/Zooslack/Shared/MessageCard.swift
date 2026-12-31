@@ -13,6 +13,7 @@ struct MessageCard<Footer: View>: View {
     let accountId: Int64
     let hit: FfiSearchHit
     var isUnread = false
+    var kind: ActivityKind?
     let open: (ConversationDestination) -> Void
     @ViewBuilder var footer: Footer
 
@@ -25,9 +26,10 @@ struct MessageCard<Footer: View>: View {
                     if isUnread {
                         Circle().fill(ZooslackTheme.badge).frame(width: 8, height: 8).accessibilityLabel("Unread")
                     }
+                    if let kind { Icon(kind.icon, size: 14, label: kind.name) }
                     Text(placeName(hit.place)).lineLimit(1)
                     Spacer(minLength: 4)
-                    Text(shortTime(hit.timestamp))
+                    Text(shortTime(hit.timestamp)).lineLimit(1).layoutPriority(1)
                 }
                 .font(.caption)
                 .foregroundStyle(ZooslackTheme.textMuted(scheme))
@@ -78,6 +80,7 @@ struct BotBadge: View {
     var body: some View {
         Text("BOT")
             .font(.caption2.weight(.bold))
+            .fixedSize()
             .padding(.horizontal, 4)
             .padding(.vertical, 1)
             .background(ZooslackTheme.secondaryBackground(scheme))
@@ -104,6 +107,9 @@ struct MessagesView: View {
         case .all: "No messages yet."
         case .mentions: "Messages that mention you show up here."
         case .reactions: "Reactions to your messages show up here."
+        case .followed: "New messages in threads that you follow show up here."
+        case .activity: "Mentions, followed threads and reactions show up here."
+        case .unreadActivity: "You are all caught up."
         case .saved: "Save a message with a long press to find it here."
         case .sent: "Messages you send show up here."
         case .sender: "No messages from this person yet."
@@ -111,11 +117,11 @@ struct MessagesView: View {
     }
 
     var body: some View {
-        List(list.rows ?? [], id: \.key) { row in
+        ContentList(list.rows ?? [], id: \.key) { row in
             switch row {
             case .message(let item):
-                MessageCard(accountId: accountId, hit: item.message, isUnread: item.isUnread, open: openConversation) {
-                    if scope == .reactions {
+                MessageCard(accountId: accountId, hit: item.message, isUnread: item.isUnread, kind: item.kind, open: openConversation) {
+                    if scope == .reactions || item.kind == .reaction {
                         ForEach(Array(item.reactions.enumerated()), id: \.offset) { _, reaction in
                             HStack(spacing: 6) {
                                 EmojiView(accountId: accountId, emoji: reaction.emoji, imageUrl: reaction.imageUrl, name: reaction.name)
@@ -139,7 +145,6 @@ struct MessagesView: View {
             case .loadMore(let failed): LoadMoreRow(failed: failed, load: list.loadMore)
             }
         }
-        .listStyle(.plain)
         .overlay {
             ListState(
                 isEmpty: list.rows?.isEmpty, problem: list.problem, nothing: nothing, icon: "inbox", retry: list.start
@@ -150,6 +155,24 @@ struct MessagesView: View {
 
     private func unsave(_ id: UInt64) {
         perform { [app, accountId] in try await app.core.starMessage(accountId: accountId, messageId: id, star: false) }
+    }
+}
+
+private extension ActivityKind {
+    var icon: String {
+        switch self {
+        case .mention: "at"
+        case .thread: "messages"
+        case .reaction: "mood-smile"
+        }
+    }
+
+    var name: String {
+        switch self {
+        case .mention: "Mention"
+        case .thread: "Thread"
+        case .reaction: "Reaction"
+        }
     }
 }
 

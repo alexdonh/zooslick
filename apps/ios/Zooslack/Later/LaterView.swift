@@ -34,7 +34,7 @@ private struct RemindersView: View {
     }
 
     var body: some View {
-        List(list.rows ?? [], id: \.id) { row in
+        ContentList(list.rows ?? [], id: \.id) { row in
             let time = localTimeText(seconds: row.deliverAt)
             PlannedCard(time: row.failed ? "Zulip could not remind you: \(time)" : time, isProblem: row.failed) {
                 perform { [app, accountId, openConversation] in
@@ -49,7 +49,6 @@ private struct RemindersView: View {
             .swipeActions { Button("Delete") { delete(row.id) }.tint(.red) }
             .contextMenu { Button("Delete reminder", role: .destructive) { delete(row.id) } }
         }
-        .listStyle(.plain)
         .overlay {
             ListState(
                 isEmpty: list.rows?.isEmpty, problem: list.problem,
@@ -127,7 +126,7 @@ private struct DraftsView: View {
     }
 
     var body: some View {
-        List(list.rows ?? [], id: \.id) { row in
+        ContentList(list.rows ?? [], id: \.id) { row in
             PlannedCard(time: "\(row.place.map(placeName) ?? "To nobody yet") · \(shortTime(row.updatedAt))") {
                 guard let target = row.target else { return }
                 // the text field has those of this phone already
@@ -145,7 +144,6 @@ private struct DraftsView: View {
                 Button("Delete draft", role: .destructive) { deleting = row.id }
             }
         }
-        .listStyle(.plain)
         .overlay {
             ListState(
                 isEmpty: list.rows?.isEmpty, problem: list.problem,
@@ -172,7 +170,7 @@ private struct ScheduledView: View {
     }
 
     var body: some View {
-        List(list.rows ?? [], id: \.id) { row in
+        ContentList(list.rows ?? [], id: \.id) { row in
             let time = localTimeText(seconds: row.deliverAt)
             PlannedCard(
                 time: "\(row.failed ? "Could not be sent: " : "")\(time) · \(placeName(row.place))", isProblem: row.failed
@@ -195,7 +193,6 @@ private struct ScheduledView: View {
                 Button("Delete", role: .destructive) { deleting = row.id }
             }
         }
-        .listStyle(.plain)
         .overlay {
             ListState(
                 isEmpty: list.rows?.isEmpty, problem: list.problem,

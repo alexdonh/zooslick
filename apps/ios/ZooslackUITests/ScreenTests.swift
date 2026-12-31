@@ -68,7 +68,7 @@ final class ScreenTests: LiveTestCase {
     }
 
     func testSettings() throws {
-        moreMenu("Settings")
+        openSettings()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
         shot("settings")
         for page in ["My files", "Profile", "Notifications", "Privacy"] {

@@ -65,6 +65,12 @@ struct MainTabView: View {
         return 0
     }
 
+    private var unreadDms: Int {
+        app.dmRows.reduce(0) { sum, row in
+            if case .dm(let dm) = row { sum + Int(dm.unread) } else { sum }
+        }
+    }
+
     var body: some View {
         tabs
             .tint(ZooslackTheme.accent(scheme))
@@ -83,6 +89,7 @@ struct MainTabView: View {
             TabView(selection: $app.selectedTab) {
                 Tab(value: AppTab.home) { home } label: { label(.home) }
                 Tab(value: AppTab.dms) { dms } label: { label(.dms) }
+                    .badge(unreadDms)
                 Tab(value: AppTab.activity) { activity } label: { label(.activity) }
                     .badge(mentions)
                 Tab(value: AppTab.search, role: .search) { search } label: { label(.search) }
@@ -91,7 +98,7 @@ struct MainTabView: View {
         } else {
             TabView(selection: $app.selectedTab) {
                 home.tabItem { label(.home) }.tag(AppTab.home)
-                dms.tabItem { label(.dms) }.tag(AppTab.dms)
+                dms.tabItem { label(.dms) }.tag(AppTab.dms).badge(unreadDms)
                 activity.tabItem { label(.activity) }.tag(AppTab.activity).badge(mentions)
                 search.tabItem { label(.search) }.tag(AppTab.search)
             }
@@ -99,9 +106,9 @@ struct MainTabView: View {
     }
 
     private var home: some View { PlaceStack(path: $homePath) { HomeView() } }
-    private var dms: some View { AccountTab { DmsView(accountId: $0) } }
+    private var dms: some View { AccountTab { DmsView(core: app.core, accountId: $0) } }
     private var activity: some View { AccountTab { ActivityView(accountId: $0) } }
-    private var search: some View { AccountTab { SearchView(accountId: $0) } }
+    private var search: some View { AccountTab { SearchView(accountId: $0).rootBar() } }
 
     private func label(_ tab: AppTab) -> some View {
         let isOn = app.selectedTab == tab

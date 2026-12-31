@@ -58,7 +58,13 @@ enum ZooslackTheme {
     }
 
     static func mentionHighlight(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(hex: "#4A3F1A") : Color(hex: "#FCF4DA")
+        // darker than on the desktop: links on it have to stay readable
+        scheme == .dark ? Color(hex: "#3D3416") : Color(hex: "#FCF4DA")
+    }
+
+    /// A name in a message, on a tint of `accent`.
+    static func mentionText(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color(hex: "#5CB9E9") : accent(scheme)
     }
 
     static let avatarSize: CGFloat = 36

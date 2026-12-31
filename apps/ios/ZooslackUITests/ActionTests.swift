@@ -91,6 +91,9 @@ final class ActionTests: LiveTestCase {
         let live = word("live")
         try send("@**Bob** \(live)", topic: "")
         XCTAssertTrue(text(live).waitForExistence(timeout: 10), "not live")
+        app.buttons["Unread"].firstMatch.tap()
+        XCTAssertTrue(text(live).waitForExistence(timeout: 10), "not in Unread")
+        shot("activity unread")
         text(live).tap()
         XCTAssertTrue(app.navigationBars["#general"].waitForExistence(timeout: 10))
         XCTAssertTrue(text(live).waitForExistence(timeout: 10))
@@ -105,7 +108,12 @@ final class ActionTests: LiveTestCase {
         XCTAssertTrue(search.waitForExistence(timeout: 5))
         shot("search start")
         search.tap()
-        search.typeText("from:alice in:#general \(needle)\n")
+        search.typeText("in:#general \(needle)")
+        app.buttons["From"].firstMatch.tap()
+        let alice = app.collectionViews.buttons.containing(NSPredicate(format: "label CONTAINS 'Alice'")).firstMatch
+        XCTAssertTrue(alice.waitForExistence(timeout: 5))
+        shot("search from")
+        alice.tap()
         let hit = text(needle)
         // the server indexes new messages a moment later
         for _ in 0..<5 where !hit.waitForExistence(timeout: 3) {
@@ -113,9 +121,17 @@ final class ActionTests: LiveTestCase {
             search.typeText("\n")
         }
         XCTAssertTrue(hit.exists, "nothing found")
+        XCTAssertTrue(app.buttons["From"].firstMatch.isSelected)
         shot("search")
         hit.tap()
         XCTAssertTrue(app.navigationBars["#general"].waitForExistence(timeout: 10))
         XCTAssertTrue(text(needle).waitForExistence(timeout: 10))
+        app.navigationBars.buttons["BackButton"].tap()
+        search.tap()
+        search.buttons["Clear text"].tap()
+        XCTAssertTrue(app.staticTexts["Recent searches"].waitForExistence(timeout: 5))
+        shot("search recent")
+        text(needle).tap()
+        XCTAssertTrue(text("Find the \(needle)").waitForExistence(timeout: 10), "not asked again")
     }
 }

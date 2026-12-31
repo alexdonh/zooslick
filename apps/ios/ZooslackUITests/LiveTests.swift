@@ -172,9 +172,14 @@ final class LiveTests: LiveTestCase {
         shot("sent files")
     }
 
-    func testDirectMessages() {
+    func testDirectMessages() throws {
         app.tabBars.buttons["DMs"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["dm_list"].waitForExistence(timeout: 20))
+        let people = try XCTUnwrap(call("alice", "GET", "users")["members"] as? [[String: Any]])
+        let bob = try XCTUnwrap(people.first { $0["full_name"] as? String == "Bob" }?["user_id"] as? Int)
+        let hello = word("hello")
+        try call("alice", "POST", "messages", ["type": "direct", "to": "[\(bob)]", "content": hello])
+        XCTAssertTrue(text(hello).waitForExistence(timeout: 10), "no last message")
         shot("dms")
         open("Alice")
         shot("dm")

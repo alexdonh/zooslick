@@ -248,6 +248,12 @@ class LiveTestCase: XCTestCase {
         tab.tap()
     }
 
+    func openSettings() {
+        let me = app.buttons["me"].firstMatch
+        XCTAssertTrue(me.waitForExistence(timeout: 10))
+        me.tap()
+    }
+
     func moreMenu(_ item: String) {
         app.buttons["More"].firstMatch.tap()
         let button = app.buttons[item]

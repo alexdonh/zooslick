@@ -21,7 +21,7 @@ struct UnreadsView: View {
     }
 
     var body: some View {
-        List {
+        ContentList {
             if let overview, overview.total > 0 {
                 Text(total).font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("unreads_total")
                 if overview.oldMissing {
@@ -49,7 +49,6 @@ struct UnreadsView: View {
                 }
             }
         }
-        .listStyle(.plain)
         .overlay {
             ListState(
                 isEmpty: overview.map { $0.total == 0 }, problem: nil, nothing: "All caught up",

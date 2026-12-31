@@ -17,7 +17,7 @@ struct ConversationFilesView: View {
     @State private var opened: URL?
 
     var body: some View {
-        List {
+        ContentList {
             Picker("Kind", selection: $filter) {
                 Text("Files").tag(FileFilter.attachments)
                 Text("Images").tag(FileFilter.images)
@@ -30,7 +30,6 @@ struct ConversationFilesView: View {
                 LoadMoreRow(failed: problem != nil) { Task { await load(before: next) } }
             }
         }
-        .listStyle(.plain)
         .overlay {
             if files.isEmpty, !isLoading {
                 ListState(

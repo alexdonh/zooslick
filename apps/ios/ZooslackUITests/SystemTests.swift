@@ -3,8 +3,7 @@ import XCTest
 /// What involves the system: signing in, the background, links and sharing from other apps.
 final class SystemTests: LiveTestCase {
     func testSignInStaysAfterRelaunch() {
-        app.buttons["More"].firstMatch.tap()
-        app.buttons["Settings"].tap()
+        openSettings()
         let signOut = app.buttons["Sign out"].firstMatch
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
         for _ in 0..<5 where !(signOut.exists && signOut.isHittable) { app.swipeUp() }

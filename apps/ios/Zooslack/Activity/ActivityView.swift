@@ -1,20 +1,28 @@
 import SwiftUI
 
-/// Mentions, and reactions to the person's own messages.
+/// Mentions, threads and reactions in one list, or only some of them.
 struct ActivityView: View {
+    private static let filters: [(name: String, scope: MessageScope)] = [
+        ("All", .activity), ("Unread", .unreadActivity), ("Mentions", .mentions), ("Threads", .followed),
+        ("Reactions", .reactions),
+    ]
+
     @EnvironmentObject private var app: AppModel
     let accountId: Int64
-    @State private var scope = MessageScope.mentions
+    @State private var scope = MessageScope.activity
 
     var body: some View {
         MessagesView(core: app.core, accountId: accountId, scope: scope)
             .id(scope)
             .safeAreaInset(edge: .top, spacing: 0) {
-                TabPicker(title: "Kind", choices: [("Mentions", .mentions), ("Reactions", .reactions)], selection: $scope)
+                ChipRow {
+                    ForEach(Self.filters, id: \.scope) { filter in
+                        ChoiceChip(name: filter.name, isOn: scope == filter.scope) { scope = filter.scope }
+                    }
+                }
             }
             .navigationTitle("Activity")
-            // a large title would lie under the tabs
-            .navigationBarTitleDisplayMode(.inline)
+            .rootBar()
     }
 }
 

@@ -542,13 +542,13 @@ struct InlineTextView: View {
                 var seg = AttributedString(" \(text) ")
                 seg.link = userId.flatMap { URL(string: "\(personLink)\($0)") }
                 seg.backgroundColor = silent ? ZooslackTheme.secondaryBackground(scheme) : ZooslackTheme.accent(scheme).opacity(0.15)
-                seg.foregroundColor = ZooslackTheme.accent(scheme)
+                seg.foregroundColor = ZooslackTheme.mentionText(scheme)
                 out.append(seg)
 
             case .groupMention(_, let silent, let text):
                 var seg = AttributedString(" \(text) ")
                 seg.backgroundColor = silent ? ZooslackTheme.secondaryBackground(scheme) : ZooslackTheme.accent(scheme).opacity(0.15)
-                seg.foregroundColor = ZooslackTheme.accent(scheme)
+                seg.foregroundColor = ZooslackTheme.mentionText(scheme)
                 out.append(seg)
 
             case .wildcardMention(let text):
@@ -684,8 +684,7 @@ struct PollCardView: View {
             HStack(spacing: 8) {
                 TextField("Add option…", text: $newOption)
                     .accessibilityLabel("Add option")
-                    .textFieldStyle(.roundedBorder)
-                    .font(.footnote)
+                    .smallField()
                 Button("Add") {
                     let trimmed = newOption.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !trimmed.isEmpty else { return }
@@ -775,8 +774,7 @@ struct TodoCardView: View {
             HStack(spacing: 8) {
                 TextField("New task…", text: $newTask)
                     .accessibilityLabel("New task")
-                    .textFieldStyle(.roundedBorder)
-                    .font(.footnote)
+                    .smallField()
                 Button("Add") {
                     let trimmed = newTask.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !trimmed.isEmpty else { return }
