@@ -44,6 +44,8 @@ final class TimelineListController: NSObject, UITableViewDelegate {
 
     /// Where to go once there are messages.
     private var start: TimelineStart?
+    /// Where to go again when the server's messages take the place of saved ones.
+    private var startAgain: TimelineStart?
     private var toNewest = false
     /// The message to go to once it is loaded.
     private var wanted: UInt64?
@@ -114,7 +116,14 @@ final class TimelineListController: NSObject, UITableViewDelegate {
         return true
     }
 
-    func show(_ next: [FfiRow]) {
+    /// `isOutdated` for saved rows, and nothing if that did not change.
+    func show(_ next: [FfiRow], isOutdated: Bool? = nil) {
+        if isOutdated == true {
+            startAgain = startAgain ?? start
+        } else if isOutdated == false, let again = startAgain {
+            start = again
+            startAgain = nil
+        }
         if table.isDragging, !table.isDecelerating {
             waiting = next
             return
@@ -160,6 +169,7 @@ final class TimelineListController: NSObject, UITableViewDelegate {
     /// True if the timeline has to load the message first.
     func goToMessage(_ id: UInt64) -> Bool {
         start = nil
+        startAgain = nil
         toNewest = false
         wanted = nil
         guard byKey[.message(id)] == nil else {
@@ -185,6 +195,9 @@ final class TimelineListController: NSObject, UITableViewDelegate {
         wanted = nil
         if start != nil {
             start = .newest
+        }
+        if startAgain != nil {
+            startAgain = .newest
         }
         let mustLoad = start != nil || !hasNewest
         toNewest = mustLoad

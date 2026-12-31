@@ -194,11 +194,12 @@ fun TimelineScreen(
     }
 
     // once, when the conversation opens with something unread; other rows can come before the
-    // messages, and it must not be left over for the way back from a thread
+    // messages, and it must not be left over for the way back from a thread; saved messages do
+    // not know what is unread
     val hasMessages = model.rows.any { it is FfiRow.Message }
-    LaunchedEffect(hasMessages) {
+    LaunchedEffect(hasMessages, model.isOutdated) {
         val rows = model.rows
-        if (!hasMessages || !model.startsAtUnread) return@LaunchedEffect
+        if (!hasMessages || model.isOutdated || !model.startsAtUnread) return@LaunchedEffect
         model.startsAtUnread = false
         val idx = rows.indexOfFirst { it is FfiRow.UnreadMarker }
         if (idx >= 0) listState.scrollToItem(rows.lastIndex - idx, -listState.layoutInfo.viewportSize.height * 3 / 4)
@@ -361,6 +362,18 @@ fun TimelineScreen(
                                 .background(colors.mentionHighlight)
                                 .padding(horizontal = 12.dp, vertical = 6.dp)
                                 .testTag("linked_thread"),
+                        )
+                    }
+                    if (model.isOutdated) {
+                        Text(
+                            "Saved messages, which may be outdated.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textMuted,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(colors.secondaryBackground)
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                .testTag("outdated"),
                         )
                     }
                     if (model.newReplies > 0u) {

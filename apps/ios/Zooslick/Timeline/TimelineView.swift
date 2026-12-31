@@ -12,6 +12,8 @@ final class TimelineModel: ObservableObject {
     @Published var typingNames: [String] = []
     @Published var newReplies: UInt32 = 0
     @Published var isLinked: Bool = false
+    /// Saved messages, until the server answers.
+    @Published private(set) var isOutdated = false
     @Published var threadLevel: ThreadLevel = .default
     @Published var errorMessage: String?
 
@@ -56,11 +58,12 @@ final class TimelineModel: ObservableObject {
             self.isLinked = update.isLinked
             self.threadLevel = update.level
             self.newReplies = update.newReplies
+            self.isOutdated = update.isOutdated
             self.title = try? self.core.title(accountId: self.accountId, target: update.target)
             DiffApplier.applyTimeline(update.diffs, to: &self.rows)
             self.isEmpty = self.rows.isEmpty
             self.newThreadName = self.handle?.newThreadName()
-            self.list.show(self.rows)
+            self.list.show(self.rows, isOutdated: update.isOutdated)
         }
         let typing = MainTypingListener { [weak self] names in
             self?.typingNames = names
@@ -272,6 +275,17 @@ struct TimelineScreen: View {
                 .padding(.vertical, 6)
                 .background(ZooslickTheme.mentionHighlight(scheme))
                 .accessibilityIdentifier("linked_thread")
+        }
+
+        if model.isOutdated {
+            Text("Saved messages, which may be outdated.")
+                .font(.caption)
+                .foregroundStyle(ZooslickTheme.textMuted(scheme))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(ZooslickTheme.secondaryBackground(scheme))
+                .accessibilityIdentifier("outdated")
         }
 
         // old threads stay high up in the channel, so nobody would see that something is new

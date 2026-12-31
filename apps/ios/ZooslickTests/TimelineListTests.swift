@@ -57,6 +57,19 @@ final class TimelineListTests: XCTestCase {
         abs(list.table.contentOffset.y - (list.table.contentSize.height - list.table.bounds.height)) < 1
     }
 
+    func testSavedMessagesDoNotUseUpTheStart() {
+        let list = list(.firstUnread)
+        let old = (1...40).map { message($0) }
+        list.show([.loading], isOutdated: false)
+        list.show(old, isOutdated: true)
+        window.layoutIfNeeded()
+        XCTAssertTrue(isAtEnd(list))
+        list.show(old + [.unreadMarker] + (41...90).map { message($0, unread: true) }, isOutdated: false)
+        window.layoutIfNeeded()
+        XCTAssertFalse(isAtEnd(list))
+        XCTAssertEqual(top(list, 40), 24, accuracy: 1)
+    }
+
     func testOlderMessagesDoNotMoveWhatIsInView() {
         let list = list(.newest)
         var rows = [FfiRow.loadOlder(failed: false, paused: false)] + (1000..<1100).map { message($0) }

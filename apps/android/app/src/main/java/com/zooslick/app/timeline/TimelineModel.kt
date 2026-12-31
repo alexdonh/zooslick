@@ -41,6 +41,9 @@ class TimelineModel(
         private set
     var isLinked by mutableStateOf(false)
         private set
+    /** Saved messages, until the server answers. */
+    var isOutdated by mutableStateOf(false)
+        private set
     var threadLevel by mutableStateOf(ThreadLevel.DEFAULT)
         private set
     var errorMessage by mutableStateOf<String?>(null)
@@ -69,6 +72,7 @@ class TimelineModel(
                     isLinked = update.isLinked
                     threadLevel = update.level
                     newReplies = update.newReplies
+                    isOutdated = update.isOutdated
                     title = runCatching { app.core.title(accountId, update.target) }.getOrNull()
                     // the list keeps the row it shows in place, so at the end it has to be told to follow
                     val isAtEnd = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
