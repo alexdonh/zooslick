@@ -411,6 +411,11 @@ fn searches_are_remembered() {
         core.remember_search(account, text).unwrap();
     }
     assert_eq!(core.recent_searches(account).unwrap(), ["a", "b"]);
+    for text in ["a from:Bob", "a from:Bob in:#general", "ab"] {
+        core.remember_search(account, text).unwrap();
+    }
+    let all = core.recent_searches(account).unwrap();
+    assert_eq!(all, ["ab", "a from:Bob in:#general", "b"]);
     for n in 0..20 {
         core.remember_search(account, &n.to_string()).unwrap();
     }

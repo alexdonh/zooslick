@@ -114,6 +114,13 @@ impl Core {
 
     fn remember_search(&self, account_id: i64, text: &str) -> crate::Result<()> {
         let mut all = self.recent_searches(account_id)?;
+        // each filter that is added searches again; only the last of these is worth a place
+        if all
+            .first()
+            .is_some_and(|last| text.starts_with(&format!("{last} ")))
+        {
+            all.remove(0);
+        }
         all.retain(|old| old != text);
         all.insert(0, text.to_owned());
         all.truncate(RECENT);
