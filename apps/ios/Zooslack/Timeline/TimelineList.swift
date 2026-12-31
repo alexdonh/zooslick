@@ -222,6 +222,7 @@ final class TimelineListController: NSObject, UITableViewDelegate {
             table.layoutIfNeeded()
             if table.contentOffset.y >= maxOffset - 0.5 { break }
         }
+        stopAnimation()
         isMoving = false
         lastSize = size
         isPinned = hasNewest
@@ -232,14 +233,19 @@ final class TimelineListController: NSObject, UITableViewDelegate {
     private func go(to key: RowKey, offset: CGFloat) {
         guard let path = dataSource.indexPath(for: key) else { return }
         isMoving = true
+        var hasMoved = false
         for round in 0..<Self.rounds {
             let wanted = min(max(table.rectForRow(at: path).minY - offset, 0), max(maxOffset, 0))
             if abs(table.contentOffset.y - wanted) >= 0.5 {
                 table.contentOffset.y = wanted
+                hasMoved = true
             } else if round > 0 {
                 break
             }
             table.layoutIfNeeded()
+        }
+        if hasMoved {
+            stopAnimation()
         }
         isMoving = false
         // rows below can grow in the last round, and then what was the end is not any more
@@ -250,6 +256,13 @@ final class TimelineListController: NSObject, UITableViewDelegate {
         lastSize = size
         isPinned = isAtEnd && hasNewest
         chooseAnchor()
+    }
+
+    /// When the content gets shorter, UIKit scrolls back to its end by itself, and goes on with that
+    /// after we have moved the table elsewhere.
+    private func stopAnimation() {
+        guard !table.isDecelerating else { return }
+        table.setContentOffset(table.contentOffset, animated: false)
     }
 
     private func chooseAnchor() {
