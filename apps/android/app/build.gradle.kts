@@ -78,6 +78,7 @@ android {
     }
 
     sourceSets {
+        getByName("androidTest").assets.srcDir("../../desktop/tests/fixtures")
         getByName("debug").assets.srcDir(layout.buildDirectory.dir("generated/debugAssets"))
         getByName("releaseCheck").assets.srcDir(layout.buildDirectory.dir("generated/debugAssets"))
     }
@@ -105,6 +106,9 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-process:2.8.3")
     implementation("androidx.browser:browser:1.8.0")
     implementation("androidx.window:window:1.3.0")
+    // the last one for compileSdk 35
+    implementation("androidx.media3:media3-exoplayer:1.9.2")
+    implementation("androidx.media3:media3-ui:1.9.2")
 
     implementation("androidx.compose.ui:ui:1.7.3")
     implementation("androidx.compose.ui:ui-graphics:1.7.3")

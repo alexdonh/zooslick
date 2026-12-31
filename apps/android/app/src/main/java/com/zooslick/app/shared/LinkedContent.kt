@@ -74,7 +74,11 @@ fun openLink(
                 ),
             )
             is FfiOpening.Browser -> openExternalUrl(context, result.url)
-            is FfiOpening.File -> openLocalFile(context, result.path)
+            is FfiOpening.File -> if (VideoActivity.isVideo(result.path)) {
+                VideoActivity.open(context, result.path)
+            } else {
+                openLocalFile(context, result.path)
+            }
         }
     }
 }

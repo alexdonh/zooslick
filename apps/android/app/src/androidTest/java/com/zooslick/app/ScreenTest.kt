@@ -1,7 +1,9 @@
 package com.zooslick.app
 
+import android.accessibilityservice.AccessibilityService
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -24,6 +26,7 @@ import androidx.compose.ui.test.pinch
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import java.io.ByteArrayOutputStream
 import org.json.JSONArray
 import org.json.JSONObject
@@ -222,6 +225,51 @@ class ScreenTest : LiveTest() {
         shot("image")
         pager.performTouchInput { swipeDown() }
         compose.waitUntil(5_000) { !exists(zoomOut) }
+    }
+
+    @Test
+    fun videoPlaysHereAtOtherSpeeds() {
+        val name = "clip-${java.util.UUID.randomUUID().toString().take(6)}.mp4"
+        val clip = InstrumentationRegistry.getInstrumentation().context.assets.open("clip.mp4").use { it.readBytes() }
+        val path = upload("bob", name, clip).getString("url")
+        openGeneral()
+        call("bob", "POST", "messages", mapOf("type" to "channel", "to" to "general", "topic" to "", "content" to "[$name]($path)"))
+        compose.waitUntilAtLeastOneExists(hasText("Video attachment"), 20_000)
+        val card = hasClickAction() and hasText(name) and hasText("Video attachment")
+        compose.waitUntilAtLeastOneExists(card, 20_000)
+        compose.onAllNodes(card).onFirst().performClick()
+
+        val device = InstrumentationRegistry.getInstrumentation().uiAutomation
+        fun find(text: String): AccessibilityNodeInfo? {
+            fun search(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? = node?.let {
+                if (it.text?.toString() == text || it.contentDescription?.toString() == text) return it
+                (0 until it.childCount).firstNotNullOfOrNull { i -> search(it.getChild(i)) }
+            }
+            return search(device.rootInActiveWindow)
+        }
+        fun press(text: String) {
+            eventually("there is $text") { find(text) != null }
+            var node = find(text)
+            while (node != null && !node.isClickable) node = node.parent
+            node!!.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        }
+        eventually("the player opens") { find("Close") != null }
+        // the controls hide while it plays
+        Thread.sleep(1_000)
+        val screen = compose.activity.resources.displayMetrics
+        device.executeShellCommand("input tap ${screen.widthPixels / 2} ${screen.heightPixels / 3}").close()
+        press("Pause")
+        eventually("it can go on") { find("Play") != null }
+        shot("video")
+        press("Settings")
+        press("Speed")
+        shot("video speeds")
+        press("1.5x")
+        press("Settings")
+        eventually("the speed is kept") { find("1.5x") != null }
+        device.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+        press("Close")
+        compose.waitUntilAtLeastOneExists(hasTestTag("composer_text"), 10_000)
     }
 
     @Test
