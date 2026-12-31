@@ -62,6 +62,7 @@ import com.zooslick.app.shared.describeError
 import com.zooslick.app.shared.openLink
 import com.zooslick.app.shared.perform
 import com.zooslick.app.shared.report
+import com.zooslick.core.Album
 import com.zooslick.core.ContentImage
 import com.zooslick.core.FileFilter
 import com.zooslick.core.MyFile
@@ -183,7 +184,7 @@ fun ConversationFiles(
         }
     }
 
-    image?.let { ImageLightboxDialog(app, accountId, it) { image = null } }
+    image?.let { ImageLightboxDialog(app, accountId, Album(listOf(it), 0u)) { image = null } }
 }
 
 @Composable
@@ -375,7 +376,7 @@ fun MyFilesScreen(
         }
     }
 
-    image?.let { ImageLightboxDialog(app, accountId, it) { image = null } }
+    image?.let { ImageLightboxDialog(app, accountId, Album(listOf(it), 0u)) { image = null } }
 
     deleting?.let { file ->
         AlertDialog(

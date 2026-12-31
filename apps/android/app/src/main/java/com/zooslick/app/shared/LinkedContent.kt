@@ -20,9 +20,10 @@ import com.zooslick.app.ConversationDestination
 import com.zooslick.app.content.ImageLightboxDialog
 import com.zooslick.app.content.MessageContentView
 import com.zooslick.app.content.PERSON_LINK_PREFIX
+import com.zooslick.core.Album
 import com.zooslick.core.Block
-import com.zooslick.core.ContentImage
 import com.zooslick.ffi.FfiOpening
+import com.zooslick.ffi.albumOf
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 
@@ -88,7 +89,7 @@ fun LinkedContent(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var openedImage by remember { mutableStateOf<ContentImage?>(null) }
+    var openedImage by remember { mutableStateOf<Album?>(null) }
 
     MessageContentView(
         app = app,
@@ -101,10 +102,10 @@ fun LinkedContent(
                 openLink(url, context, scope, app, accountId, onOpenConversation)
             }
         },
-        onOpenImage = { openedImage = it },
+        onOpenImage = { openedImage = albumOf(blocks, it) },
     )
 
-    openedImage?.let { img ->
-        ImageLightboxDialog(app = app, accountId = accountId, image = img, onDismiss = { openedImage = null })
+    openedImage?.let { album ->
+        ImageLightboxDialog(app = app, accountId = accountId, album = album, onDismiss = { openedImage = null })
     }
 }

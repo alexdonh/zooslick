@@ -89,8 +89,8 @@ import com.zooslick.app.shared.shortTime
 import com.zooslick.app.threads.NewThreadNameBar
 import com.zooslick.app.threads.ThreadMenuItems
 import com.zooslick.app.threads.ThreadsScreen
+import com.zooslick.core.Album
 import com.zooslick.core.Block
-import com.zooslick.core.ContentImage
 import com.zooslick.core.Inline
 import com.zooslick.core.OutboxRow
 import com.zooslick.core.OutboxState
@@ -100,6 +100,7 @@ import com.zooslick.core.TimelineTarget
 import com.zooslick.ffi.FfiMessageRow
 import com.zooslick.ffi.FfiReactionRow
 import com.zooslick.ffi.FfiRow
+import com.zooslick.ffi.albumOf
 import com.zooslick.ffi.localClockText
 import com.zooslick.ffi.localDayText
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -131,7 +132,7 @@ fun TimelineScreen(
     var showDayPicker by remember { mutableStateOf(false) }
     var isRenaming by remember { mutableStateOf(false) }
     var renameText by remember { mutableStateOf("") }
-    var openedImage by remember { mutableStateOf<ContentImage?>(null) }
+    var openedImage by remember { mutableStateOf<Album?>(null) }
 
     val channelId = (model.target as? TimelineTarget.Topic)?.takeIf { it.topic.isEmpty() }?.channelId
     val threadInfo = (model.target as? TimelineTarget.Topic)?.takeIf { it.topic.isNotEmpty() }
@@ -489,8 +490,8 @@ fun TimelineScreen(
         }
     }
 
-    openedImage?.let { img ->
-        ImageLightboxDialog(app = app, accountId = accountId, image = img, onDismiss = { openedImage = null })
+    openedImage?.let { album ->
+        ImageLightboxDialog(app = app, accountId = accountId, album = album, onDismiss = { openedImage = null })
     }
 
     if (showDayPicker) {
@@ -532,7 +533,7 @@ private fun TimelineRowView(
     model: TimelineModel,
     row: FfiRow,
     onOpenLink: (String) -> Unit,
-    onOpenImage: (ContentImage) -> Unit,
+    onOpenImage: (Album) -> Unit,
     onOpenThread: (ULong) -> Unit,
     onActions: (FfiMessageRow) -> Unit,
     onOpenProfile: (ULong) -> Unit,
@@ -603,7 +604,7 @@ private fun MessageRowView(
     message: FfiMessageRow,
     isLinked: Boolean,
     onOpenLink: (String) -> Unit,
-    onOpenImage: (ContentImage) -> Unit,
+    onOpenImage: (Album) -> Unit,
     onOpenThread: () -> Unit,
     onLongPress: () -> Unit,
     onOpenProfile: (ULong) -> Unit,
@@ -693,7 +694,7 @@ private fun MessageRowView(
                         accountId = accountId,
                         blocks = blocks,
                         onOpenLink = onOpenLink,
-                        onOpenImage = onOpenImage,
+                        onOpenImage = { onOpenImage(albumOf(message.content, it)) },
                     )
                     if (message.collapsed) {
                         TextButton(onClick = { perform(scope, app) { app.core.collapseMessage(accountId, message.id, false) } }) {

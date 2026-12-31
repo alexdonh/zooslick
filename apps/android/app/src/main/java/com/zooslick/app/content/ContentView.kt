@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -27,7 +26,6 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -67,7 +65,6 @@ import com.zooslick.app.R
 import com.zooslick.app.ZooslickColors
 import com.zooslick.app.ZooslickTheme
 import com.zooslick.app.shared.EmojiView
-import com.zooslick.app.shared.FullScreenDialog
 import com.zooslick.app.shared.Icon
 import com.zooslick.app.shared.ZooslickAsyncImage
 import com.zooslick.app.shared.copyToClipboard
@@ -81,7 +78,6 @@ import com.zooslick.core.Inline
 import com.zooslick.core.Mark
 import com.zooslick.core.Poll
 import com.zooslick.core.TodoList
-import com.zooslick.ffi.imageFullUrl
 import com.zooslick.ffi.localTimeText
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -621,33 +617,6 @@ private fun buildCodeAnnotated(spans: List<CodeSpan>, colors: ZooslickColors): A
         pushStyle(SpanStyle(color = fg, background = bg))
         append(span.text)
         pop()
-    }
-}
-
-@Composable
-fun ImageLightboxDialog(
-    app: AppModel,
-    accountId: Long,
-    image: ContentImage,
-    onDismiss: () -> Unit,
-) {
-    FullScreenDialog(onDismiss, background = Color.Black) {
-        Box(modifier = Modifier.fillMaxSize().systemBarsPadding()) {
-            ZooslickAsyncImage(
-                app = app,
-                accountId = accountId,
-                url = imageFullUrl(image),
-                contentDescription = image.alt ?: "Image",
-                scaleType = ImageView.ScaleType.FIT_CENTER,
-                modifier = Modifier.fillMaxSize().padding(16.dp),
-            )
-            IconButton(
-                onClick = onDismiss,
-                modifier = Modifier.align(Alignment.TopEnd).padding(16.dp),
-            ) {
-                Icon(R.drawable.tabler_x, contentDescription = "Close", tint = Color.White)
-            }
-        }
     }
 }
 

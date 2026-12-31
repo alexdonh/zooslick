@@ -508,7 +508,11 @@ class AppModel(
         return withContext(Dispatchers.IO) {
             try {
                 val bytes = core.image(accountId, url)
-                val drawable = ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(bytes)))
+                val drawable = ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
+                    // Android refuses to draw bitmaps of more than 100 MB
+                    val side = maxOf(info.size.width, info.size.height)
+                    if (side > 4096) decoder.setTargetSampleSize((side + 4095) / 4096)
+                }
                 imageCache.put(key, drawable)
                 drawable
             } catch (_: Throwable) {

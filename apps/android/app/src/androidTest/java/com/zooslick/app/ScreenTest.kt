@@ -2,19 +2,27 @@ package com.zooslick.app
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pinch
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeLeft
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.ByteArrayOutputStream
 import org.json.JSONArray
@@ -159,6 +167,61 @@ class ScreenTest : LiveTest() {
         shot("my file")
         compose.onNode(hasContentDescription("Close")).performClick()
         waitFor(name)
+    }
+
+    /** Swipes stay among the images of one message, without the quoted one. */
+    @Test
+    fun imagesTurnZoomAndClose() {
+        val names = listOf("first", "second", "quoted").map { "$it-${java.util.UUID.randomUUID().toString().take(6)}.png" }
+        val links = names.mapIndexed { i, name ->
+            val picture = ByteArrayOutputStream().also {
+                val bitmap = Bitmap.createBitmap(600, 400, Bitmap.Config.ARGB_8888)
+                bitmap.eraseColor(listOf(Color.BLUE, Color.RED, Color.GREEN)[i])
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+            }
+            "![$name](${upload("bob", name, picture.toByteArray()).getString("url")})"
+        }
+        openGeneral()
+        val content = "```quote\n${links[2]}\n```\n${links[0]}\n${links[1]}"
+        call("bob", "POST", "messages", mapOf("type" to "channel", "to" to "general", "topic" to "", "content" to content))
+        val first = hasContentDescription(names[0]) and hasClickAction()
+        compose.waitUntilAtLeastOneExists(first, 20_000)
+        compose.onAllNodes(first).onFirst().performClick()
+        waitFor("1 of 2")
+        val zoomOut = hasContentDescription("Zoom out")
+        fun isZoomed() = exists(zoomOut and isEnabled(), merged = true)
+        val pager = compose.onNode(hasTestTag("image_pager"))
+        compose.onNode(zoomOut).assertIsNotEnabled()
+        // loaded, or there is nothing to zoom
+        Thread.sleep(2_000)
+
+        pager.performTouchInput { swipeLeft() }
+        waitFor("2 of 2")
+        compose.onNode(hasContentDescription("Next image")).assertIsNotEnabled()
+        compose.onNode(hasContentDescription("Previous image")).performClick()
+        waitFor("1 of 2")
+        compose.waitForIdle()
+        pager.performTouchInput {
+            pinch(center - Offset(50f, 0f), center - Offset(250f, 0f), center + Offset(50f, 0f), center + Offset(250f, 0f))
+        }
+        compose.waitUntil(5_000) { isZoomed() }
+        shot("image zoomed")
+        pager.performTouchInput { swipeDown() }
+        pager.performTouchInput { swipeLeft() }
+        waitFor("1 of 2")
+        compose.onNode(hasContentDescription("Fit to screen")).performClick()
+        compose.waitUntil(5_000) { !isZoomed() }
+        pager.performTouchInput { doubleClick() }
+        compose.waitUntil(5_000) { isZoomed() }
+        pager.performTouchInput { doubleClick() }
+        compose.waitUntil(5_000) { !isZoomed() }
+        compose.onNode(hasContentDescription("Zoom in")).performClick()
+        compose.waitUntil(5_000) { isZoomed() }
+        compose.onNode(hasContentDescription("Fit to screen")).performClick()
+        compose.waitUntil(5_000) { !isZoomed() }
+        shot("image")
+        pager.performTouchInput { swipeDown() }
+        compose.waitUntil(5_000) { !exists(zoomOut) }
     }
 
     @Test
