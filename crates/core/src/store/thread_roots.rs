@@ -39,6 +39,21 @@ impl ThreadRoots {
         self.0.entry(channel_id).or_default().insert(topic, root);
     }
 
+    /// `id` is in the topic, so the first message is that one or an older one.
+    pub fn guess(&mut self, channel_id: u64, topic: TopicKey, id: u64) {
+        let guess = Root { id, certain: false };
+        let roots = self.0.entry(channel_id).or_default();
+        let root = roots.entry(topic).or_insert(guess);
+        if id < root.id {
+            *root = guess;
+        }
+    }
+
+    pub fn of(&self, channel_id: u64) -> impl Iterator<Item = (&TopicKey, u64)> {
+        let roots = self.0.get(&channel_id).into_iter().flatten();
+        roots.map(|(topic, root)| (topic, root.id))
+    }
+
     /// For a new snapshot, as anything can have happened before it.
     pub fn doubted(mut self) -> Self {
         let roots = self.0.values_mut().flat_map(HashMap::values_mut);
@@ -71,14 +86,6 @@ impl ThreadRoots {
             return;
         };
         // it can be one that we may not see
-        let guess = Root {
-            id: first,
-            certain: false,
-        };
-        let root = self.0.entry(channel).or_default().entry(topic);
-        let root = root.or_insert(guess);
-        if first < root.id {
-            *root = guess;
-        }
+        self.guess(channel, topic, first);
     }
 }

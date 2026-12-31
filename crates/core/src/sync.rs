@@ -19,7 +19,9 @@ use crate::{
     AbortOnDrop, Core, content, presence,
     session::Session,
     store::{
-        Conversation, EmojiNames, Store, TopicKey, emoji,
+        Conversation, EmojiNames, Store, TopicKey,
+        cache::{self, Cache},
+        emoji,
         outbox::{self, Outbox, Unsent},
     },
     thread::reply::Thread,
@@ -103,6 +105,9 @@ pub(crate) struct Live(Mutex<LiveData>);
 pub(crate) struct LiveData {
     /// `None` until the first snapshot. Keeps the last state while offline.
     pub store: Option<Store>,
+    /// The store is from an earlier run, as the server did not answer yet.
+    pub is_saved: bool,
+    pub cache: Cache,
     /// Belongs to the snapshot in `store`.
     queue_id: String,
     state: Option<ConnectionState>,
@@ -155,6 +160,8 @@ impl Live {
     ) -> Self {
         Self(Mutex::new(LiveData {
             store: None,
+            is_saved: false,
+            cache: Cache::new(composers.session().clone(), account_id),
             queue_id: String::new(),
             state: None,
             account_id,
@@ -226,6 +233,7 @@ impl LiveData {
                 let mut new = Store::new((**snapshot).clone());
                 new.thread_roots = old.unwrap_or_default().doubted();
                 *store = Some(new);
+                self.is_saved = false;
                 self.queue_id.clone_from(&snapshot.queue_id);
                 self.emoji_url.clone_from(&snapshot.server_emoji_data_url);
                 self.emoji_wanted.notify_one();
@@ -256,6 +264,7 @@ impl LiveData {
                 for list in recent_lists.values_mut() {
                     list.apply(&event.data, store);
                 }
+                self.cache.event(&event.data, store);
                 self.notify(&event.data);
                 self.look_for_ours(&event.data);
                 if emoji_depend_on(&event.data) {
@@ -293,6 +302,22 @@ impl LiveData {
         }
         self.publish();
         Ok(())
+    }
+
+    /// Shows what an earlier run knew until the server answers.
+    fn start_from(&mut self, saved: Store) {
+        self.store = Some(saved);
+        self.is_saved = true;
+        // not in step with the server's, which could be older than what was written here since
+        self.read_drafts();
+        self.emoji_changed();
+        tell(&mut self.watchers);
+        self.publish();
+    }
+
+    /// To ask the server for more: events tell what changes only after a snapshot of now.
+    pub fn current_store(&self) -> Option<&Store> {
+        self.store.as_ref().filter(|_| !self.is_saved)
     }
 
     pub fn set_presences(&mut self, update: PresenceUpdate) {
@@ -602,8 +627,14 @@ impl Core {
         let accounts = self.accounts.clone();
         let poller = client.clone();
         let mut suspended_sync = self.suspended.subscribe();
+        // a share extension has a database of its own, which goes with it
+        let has_cache = self.has_drafts;
         let task = self.rt.spawn(async move {
+            if has_cache && let Some(saved) = cache::saved_store(&session, account_id) {
+                writer.lock().start_from(saved);
+            }
             let on_update = |update| {
+                let mut generation = None;
                 match &update {
                     // fails only when nobody listens
                     Update::State(state) => drop(states.try_send(*state)),
@@ -612,10 +643,18 @@ impl Core {
                             tracing::error!("cannot update the account: {e}");
                         }
                         accounts.changed();
+                        if has_cache {
+                            generation = cache::save_snapshot(&session, account_id, snapshot);
+                        }
                     }
                     Update::Event(_) => {}
                 }
-                writer.lock().update(&update)
+                let live = &mut *writer.lock();
+                live.update(&update)?;
+                if let (Update::Snapshot(_), Some(store)) = (&update, &live.store) {
+                    live.cache.begin(generation, store);
+                }
+                Ok(())
             };
             run(&poller, &waker, &mut suspended_sync, on_update).await;
         });

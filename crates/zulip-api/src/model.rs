@@ -1,7 +1,8 @@
 //! Types shared by the `/register` snapshot, events and message routes.
 //!
 //! Only fields that Zooslick uses are listed. Types that change through `property`/`value`
-//! events also implement `Serialize`, so an update can be applied by field name.
+//! events implement `Serialize`, so an update can be applied by field name. The others do so for
+//! the copy on the device.
 
 use std::collections::HashMap;
 
@@ -188,6 +189,7 @@ pub struct Channel {
     pub is_archived: bool,
     pub is_recently_active: bool,
     pub history_public_to_subscribers: bool,
+    /// `None` means as in the organization, -1 for ever.
     pub message_retention_days: Option<i64>,
     pub stream_weekly_traffic: Option<u64>,
     pub subscriber_count: u32,
@@ -205,7 +207,7 @@ pub struct Channel {
     pub can_subscribe_group: GroupSetting,
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 pub struct Subscription {
     #[serde(flatten)]
     pub channel: Channel,
@@ -258,7 +260,7 @@ pub struct UserGroup {
     pub can_remove_members_group: GroupSetting,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct ProfileField {
     pub id: u64,
     #[serde(rename = "type")]
@@ -276,7 +278,7 @@ pub struct ProfileField {
     pub editable_by_user: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct MutedUser {
     pub id: u64,
     pub timestamp: i64,
@@ -296,7 +298,7 @@ pub struct RealmEmoji {
 }
 
 /// A missing field did not change; an empty one was cleared.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct UserStatus {
     pub status_text: Option<String>,
     pub emoji_name: Option<String>,
@@ -305,14 +307,14 @@ pub struct UserStatus {
 }
 
 /// Seconds since 1970, or 0 when never seen.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Presence {
     pub active_timestamp: i64,
     pub idle_timestamp: i64,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct UserTopic {
     pub stream_id: u64,
     pub topic_name: String,
@@ -320,14 +322,14 @@ pub struct UserTopic {
     pub last_updated: i64,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct RecentDm {
     /// Everyone except us; empty for messages to self.
     pub user_ids: Vec<u64>,
     pub max_message_id: u64,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Unreads {
     pub pms: Vec<UnreadDm>,
     pub streams: Vec<UnreadTopic>,
@@ -338,20 +340,20 @@ pub struct Unreads {
     pub old_unreads_missing: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct UnreadDm {
     pub other_user_id: u64,
     pub unread_message_ids: Vec<u64>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct UnreadTopic {
     pub stream_id: u64,
     pub topic: String,
     pub unread_message_ids: Vec<u64>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct UnreadGroupDm {
     /// All members including us, sorted and comma-separated.
     pub user_ids_string: String,
@@ -369,7 +371,7 @@ pub struct Device {
     pub push_registration_error_code: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct SavedSnippet {
     pub id: u64,
     pub title: String,
@@ -406,14 +408,14 @@ pub struct Draft {
     pub timestamp: Option<f64>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(untagged)]
 pub enum ScheduledTo {
     Channel(u64),
     Direct(Vec<u64>),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct ScheduledMessage {
     pub scheduled_message_id: u64,
     pub to: ScheduledTo,
@@ -425,7 +427,7 @@ pub struct ScheduledMessage {
     pub failed: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Reminder {
     pub reminder_id: u64,
     pub reminder_target_message_id: u64,
@@ -505,6 +507,9 @@ pub struct Realm {
     pub realm_allow_message_editing: bool,
     pub realm_message_edit_history_visibility_policy: String,
     pub realm_enable_read_receipts: bool,
+    /// Days; `None` and -1 mean for ever. Channels can differ.
+    #[serde(default)]
+    pub realm_message_retention_days: Option<i64>,
     pub realm_presence_disabled: bool,
     #[serde(default)]
     pub realm_name_changes_disabled: bool,
@@ -543,7 +548,7 @@ pub struct Realm {
 }
 
 /// Why someone reports a message.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct ReportReason {
     /// `other` needs an explanation.
     pub key: String,
@@ -559,7 +564,7 @@ pub struct RealmPlayground {
     pub url_template: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct ExternalAccount {
     pub name: String,
     pub text: String,
@@ -567,7 +572,7 @@ pub struct ExternalAccount {
     pub url_pattern: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct ThumbnailFormat {
     pub name: String,
     pub max_width: u32,
@@ -576,7 +581,7 @@ pub struct ThumbnailFormat {
     pub animated: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
 pub enum MessageType {
     #[serde(rename = "stream", alias = "channel")]
     Channel,
@@ -586,7 +591,7 @@ pub enum MessageType {
     Unknown,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Message {
     pub id: u64,
     #[serde(rename = "type")]
@@ -616,7 +621,7 @@ pub struct Message {
     pub match_subject: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(untagged)]
 pub enum Recipient {
     /// The channel's name when the message was sent to us; look up the id instead.
@@ -625,13 +630,13 @@ pub enum Recipient {
     Users(Vec<RecipientUser>),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct RecipientUser {
     pub id: u64,
     pub full_name: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Reaction {
     pub user_id: u64,
     pub emoji_name: String,
@@ -640,7 +645,7 @@ pub struct Reaction {
 }
 
 /// One step of a poll or to-do list.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Submessage {
     pub id: u64,
     pub message_id: u64,

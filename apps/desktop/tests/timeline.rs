@@ -62,12 +62,17 @@ fn topic(name: &str) -> TimelineTarget {
 }
 
 fn send(updates: &Sender<TimelineUpdate>, diffs: Vec<ListDiff<Row>>) {
+    send_saved(updates, diffs, false);
+}
+
+fn send_saved(updates: &Sender<TimelineUpdate>, diffs: Vec<ListDiff<Row>>, is_outdated: bool) {
     let target = topic("a");
     updates
         .try_send(TimelineUpdate {
             is_linked: false,
             level: Default::default(),
             new_replies: 0,
+            is_outdated,
             target,
             diffs,
         })
@@ -374,6 +379,40 @@ fn shows_and_hides(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn saved_messages_do_not_use_up_the_place_to_start_at(cx: &mut TestAppContext) {
+    start(cx);
+    let (updates, received) = async_channel::unbounded();
+    let (_typing, names) = async_channel::unbounded();
+    let from = TimelineStart::FirstUnread;
+    let (window, _view) = open(cx, |window, cx| {
+        TimelineView::new(1, topic("a"), from, received, names, window, cx)
+    });
+    let saved = vec![ListDiff::Reset(messages(100..150))];
+    send_saved(&updates, saved, true);
+    settle(cx, window);
+    assert!(is_there(cx, window, "outdated"));
+    assert!(top(cx, window, 149).is_some(), "starts at the end");
+
+    // an update without the server's answer does not take the person away
+    scroll(cx, window, 900.);
+    assert!(top(cx, window, 149).is_none());
+    send_saved(&updates, vec![], true);
+    settle(cx, window);
+    assert!(top(cx, window, 149).is_none());
+
+    let new = [vec![Row::UnreadMarker], messages(150..200)].concat();
+    let new = ListDiff::Insert {
+        index: 50,
+        items: new,
+    };
+    send(&updates, vec![new]);
+    settle(cx, window);
+    assert!(!is_there(cx, window, "outdated"));
+    assert!(top(cx, window, 150).is_some(), "at the first unread one");
+    assert!(top(cx, window, 199).is_none());
+}
+
+#[gpui_kit::test]
 fn follows_a_renamed_topic(cx: &mut TestAppContext) {
     let s = open_with(cx, TimelineStart::Newest, messages(0..3));
     let moved = std::rc::Rc::new(std::cell::RefCell::new(None));
@@ -392,6 +431,7 @@ fn follows_a_renamed_topic(cx: &mut TestAppContext) {
             is_linked: false,
             level: Default::default(),
             new_replies: 0,
+            is_outdated: false,
             target,
             diffs,
         })

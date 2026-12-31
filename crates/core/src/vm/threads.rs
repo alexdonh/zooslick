@@ -518,7 +518,8 @@ async fn load(client: Client, live: Arc<Live>, id: u64, scope: ThreadScope, wake
                 return;
             };
             // events tell what changes only once there is a store
-            live.store.as_ref().and_then(|_| state.next_load())
+            let store = live.store.as_ref().filter(|_| !live.is_saved);
+            store.and_then(|_| state.next_load())
         };
         let Some((part, rest)) = next else {
             wake.notified().await;

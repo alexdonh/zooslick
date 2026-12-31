@@ -55,7 +55,7 @@ pub(crate) async fn keep(
             }
             continue;
         }
-        let known = live.lock().store.as_ref().map(|store| {
+        let known = live.lock().current_store().map(|store| {
             let is_off = store.realm.settings.realm_presence_disabled;
             let every = Duration::from_secs(store.realm.presence_ping_seconds.max(1));
             (is_off, every, store.presences.last_update_id)

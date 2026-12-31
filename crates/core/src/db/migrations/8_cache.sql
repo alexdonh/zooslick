@@ -19,9 +19,7 @@ CREATE TABLE messages (
     generation INTEGER NOT NULL, -- the queue that kept it current last
     PRIMARY KEY (account_id, id)
 ) STRICT, WITHOUT ROWID;
-CREATE INDEX messages_topic ON messages (account_id, channel_id, topic_key, id);
 CREATE INDEX messages_channel ON messages (account_id, channel_id, id);
-CREATE INDEX messages_dm ON messages (account_id, dm_key, id);
 
 -- The conversations of which `messages` has everything between two ids. Without this, gaps
 -- between them would not show.
@@ -29,7 +27,7 @@ CREATE TABLE cached_range (
     account_id INTEGER NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
     place TEXT NOT NULL,
     channel_id INTEGER,
-    oldest INTEGER NOT NULL,
+    oldest INTEGER NOT NULL, -- 0 for everything from the start
     newest INTEGER NOT NULL,
     generation INTEGER NOT NULL,
     PRIMARY KEY (account_id, place)

@@ -8,8 +8,10 @@ use zooslick_api::{
 
 use super::*;
 use crate::{
+    session::Session,
     store::{
         ThreadRoots,
+        cache::{Cache, save_snapshot, saved_store},
         outbox::tests::{echo, session},
         tests::snapshot,
     },
@@ -281,6 +283,8 @@ impl Server {
 struct App {
     store: Store,
     outbox: Outbox,
+    session: Arc<Session>,
+    cache: Cache,
     state: TimelineState,
     updates: async_channel::Receiver<TimelineUpdate>,
     rows: Vec<Row>,
@@ -292,17 +296,108 @@ impl App {
         let (sender, updates) = async_channel::unbounded();
         let mut state = TimelineState::new(realm(), target, start, sender);
         state.day = |timestamp| (timestamp / DAY) as i32;
+        let session = session();
         let mut app = Self {
             store: Store::new(snapshot()),
-            outbox: Outbox::load(session(), 1).unwrap(),
+            outbox: Outbox::load(session.clone(), 1).unwrap(),
+            cache: Cache::new(session.clone(), 1),
+            session,
             state,
             updates,
             rows: vec![],
             last: vec![],
         };
         app.state.start(None);
+        app.new_generation();
         app.show();
         app
+    }
+
+    fn new_generation(&mut self) {
+        let next = self.cache.generation.map(|generation| generation + 1);
+        // the same each time, and slow
+        let generation = next.or_else(|| save_snapshot(&self.session, 1, &snapshot()));
+        self.cache.begin(generation, &self.store);
+        assert!(self.cache.generation.is_some());
+    }
+
+    fn connect_again(&mut self) {
+        self.outbox.new_queue();
+        let old = std::mem::replace(&mut self.store, Store::new(snapshot()));
+        self.store.thread_roots = old.thread_roots.doubted();
+        self.state.reload();
+        self.new_generation();
+        self.show();
+    }
+
+    /// The answer to a request, as [`super::load`] handles it.
+    fn done(&mut self, part: Part, page: Option<Page>) {
+        let is_ok = page.is_some();
+        self.state.finish(part, page, &mut self.store);
+        if is_ok && self.state.is_complete() {
+            let messages = self.state.items.iter().map(|item| &item.message);
+            let place = self.state.place(&self.store);
+            let found_oldest = self.state.found_oldest;
+            self.cache.save(&place, messages, found_oldest, &self.store);
+        }
+        self.show();
+    }
+
+    /// Closes the timeline and opens it again without a connection.
+    fn reopen_offline(&mut self) {
+        let saved = saved_store(&self.session, 1).unwrap();
+        self.store.thread_roots = saved.thread_roots;
+        let (sender, updates) = async_channel::unbounded();
+        let target = self.state.target.clone();
+        let mut state = TimelineState::new(realm(), target, TimelineStart::Newest, sender);
+        state.day = self.state.day;
+        let place = state.place(&self.store);
+        let messages = saved_messages(&self.session, 1, &place, 0).into_iter();
+        let items = messages.map(|m| Item::new(m, &realm(), ME, &[])).collect();
+        state.show_saved(items, &mut self.store);
+        state.oldest = state.items.first().map(|item| item.message.id);
+        (self.state, self.updates, self.rows) = (state, updates, vec![]);
+    }
+
+    /// The saved messages are those of the server, as far as they go back.
+    fn check_saved_messages(&mut self, server: &Server) {
+        assert!(self.cache.generation.is_some(), "writing failed");
+        self.reopen_offline();
+        let place = self.state.place(&self.store);
+        let wanted = server
+            .place(&place)
+            .filter(|m| Some(m.id) >= self.state.oldest);
+        let shown = self.state.items.iter().map(|item| &item.message);
+        if self.state.oldest.is_some() {
+            assert_eq!(shown.collect::<Vec<_>>(), wanted.collect::<Vec<_>>());
+        }
+    }
+
+    /// And so are the rows, once the first messages of threads were asked for.
+    fn check_saved(&mut self, server: &Server) {
+        self.check_saved_messages(server);
+        let messages = |rows: Vec<Row>| {
+            let is_message = |row: &Row| matches!(row, Row::Message(_));
+            rows.into_iter().filter(is_message).collect::<Vec<_>>()
+        };
+        let shown = messages(rows(&self.state, &self.store, &self.outbox));
+        // `truth` stops where the state does, so it must reach the end by itself
+        self.state.found_newest = true;
+        let mut wanted = messages(truth(self, server));
+        self.state.found_newest = false;
+        for row in &mut wanted {
+            if let Row::Message(MessageRow {
+                thread: Some(thread),
+                ..
+            }) = row
+            {
+                (thread.is_exact, thread.last_reply) = (false, None);
+            }
+        }
+        let place = self.state.place(&self.store);
+        let is_empty = server.place(&place).next().is_none();
+        assert_eq!(self.state.items.is_empty(), is_empty);
+        assert_eq!(shown, wanted);
     }
 
     fn show(&mut self) {
@@ -323,6 +418,7 @@ impl App {
             self.outbox.event(&event);
             self.store.apply(event.clone()).unwrap();
             self.state.apply(&event, &mut self.store);
+            self.cache.event(&event, &self.store);
             self.show();
         }
     }
@@ -334,8 +430,7 @@ impl App {
             let page = server.page(&self.state.place(&self.store), &load.range);
             let mut page = load.parse(page, &realm());
             self.look_up(server, &load, &mut page);
-            self.state.finish(load.part, Some(page), &mut self.store);
-            self.show();
+            self.done(load.part, Some(page));
         }
     }
 
@@ -350,8 +445,7 @@ impl App {
 
     fn finish(&mut self, load: &Load, page: Option<MessagePage>) {
         let page = page.map(|page| load.parse(page, &realm()));
-        self.state.finish(load.part, page, &mut self.store);
-        self.show();
+        self.done(load.part, page);
     }
 
     /// One character per row, or the message's number; `+` marks a header.
@@ -426,7 +520,23 @@ type Answer = Result<u64, Effect>;
 /// Events and pages come in any order that a real connection allows.
 #[test]
 fn random_changes_end_as_the_server_has_it() {
-    let mut below = random(0x9E37_79B9_7F4A_7C15);
+    random_changes(0x9E37_79B9_7F4A_7C15);
+}
+
+// the same with other numbers, so that they run side by side
+
+#[test]
+fn random_changes_end_as_the_server_has_it_2() {
+    random_changes(0xBF58_476D_1CE4_E5B9);
+}
+
+#[test]
+fn random_changes_end_as_the_server_has_it_3() {
+    random_changes(0x94D0_49BB_1331_11EB);
+}
+
+fn random_changes(seed: u64) {
+    let mut below = random(seed);
     let targets = [
         topic(GENERAL, "aaa"),
         topic(GENERAL, "AAA"),
@@ -438,7 +548,7 @@ fn random_changes_end_as_the_server_has_it() {
         topic(GENERAL, ""),
     ];
     let (mut pages, mut reloads) = (0, 0);
-    for round in 0..600 {
+    for round in 0..200 {
         let mut server = Server::default();
         let (last_id, time) = (Cell::new(100), Cell::new(0));
         let target = targets[[0, 0, 4, 6, 7, 7, 7][below(7)]].clone();
@@ -541,8 +651,7 @@ fn random_changes_end_as_the_server_has_it() {
                     if let Some((load, _, page, _)) = running.take_if(|r| r.3) {
                         pages += 1;
                         let page = page.filter(|_| below(8) > 0);
-                        app.state.finish(load.part, page, &mut app.store);
-                        app.show();
+                        app.done(load.part, page);
                     }
                 }
                 20 => {
@@ -601,14 +710,9 @@ fn random_changes_end_as_the_server_has_it() {
                 19 if below(6) == 0 => {
                     // the queue expired
                     queue += 1;
-                    app.outbox.new_queue();
                     reloads += 1;
                     server.events.clear();
-                    let new = Store::new(snapshot());
-                    let old = std::mem::replace(&mut app.store, new);
-                    app.store.thread_roots = old.thread_roots.doubted();
-                    app.state.reload();
-                    app.show();
+                    app.connect_again();
                 }
                 _ => {}
             }
@@ -621,8 +725,7 @@ fn random_changes_end_as_the_server_has_it() {
             if !is_complete {
                 app.look_up(&server, &load, &mut page);
             }
-            app.state.finish(load.part, Some(page), &mut app.store);
-            app.show();
+            app.done(load.part, Some(page));
         }
         if let Some((message, _, answer)) = sending {
             let answer = answer.unwrap_or(Err(Effect::Refused));
@@ -676,8 +779,114 @@ fn random_changes_end_as_the_server_has_it() {
             "round {round}: {}",
             app.shown()
         );
+        app.check_saved(&server);
     }
-    assert!(pages > 1000 && reloads > 100, "{pages} {reloads}");
+    assert!(pages > 333 && reloads > 33, "{pages} {reloads}");
+}
+
+/// One that any person could make.
+fn change(server: &mut Server, last_id: &mut u64, below: &mut impl FnMut(usize) -> usize) {
+    let count = server.messages.len();
+    let at = below(count.max(1));
+    let name = ["aaa", "AAA", "bbb", "ccc", ""][below(5)];
+    match below(8) {
+        _ if count < 5 => {}
+        0 => return server.edit(at, &below(99).to_string(), below(3) == 0),
+        1 => return server.delete(at),
+        2 => return server.flag(at, ["read", "starred", "mentioned"][below(3)]),
+        3 => return server.react(at, [ME, BOB, CAROL][below(3)], "2764"),
+        4 | 5 if server.messages[at].stream_id.is_some() => {
+            let mode = ["change_one", "change_later", "change_all"][below(3)];
+            let channel = [GENERAL, GENERAL, SANDBOX][below(3)];
+            return server.move_to(at, channel, name, mode);
+        }
+        _ => {}
+    }
+    *last_id += 1;
+    let to = [topic(GENERAL, name), topic(SANDBOX, name), dm(&[BOB])];
+    server.send(
+        *last_id,
+        &to[[0, 0, 0, 1, 2][below(5)]],
+        [ME, BOB, CAROL][below(3)],
+        *last_id as i64,
+    );
+}
+
+#[test]
+fn a_hundred_changes_while_offline_are_all_seen() {
+    let mut below = random(0x2545_F491_4F6C_DD1D);
+    let targets = [topic(GENERAL, ""), topic(GENERAL, "aaa"), dm(&[BOB])];
+    for round in 0..150 {
+        let (mut server, mut last_id) = (Server::default(), 100);
+        for _ in 0..60 {
+            change(&mut server, &mut last_id, &mut below);
+        }
+        server.events.clear();
+        let target = targets[round % 3].clone();
+        let mut app = App::new(target.clone(), TimelineStart::Newest);
+        app.settle(&mut server);
+        // some are seen, with the timeline open
+        for _ in 0..20 {
+            change(&mut server, &mut last_id, &mut below);
+        }
+        app.settle(&mut server);
+        // and some closed
+        for _ in 0..below(20) {
+            change(&mut server, &mut last_id, &mut below);
+        }
+        for event in server.events.drain(..) {
+            app.store.apply(event.clone()).unwrap();
+            app.cache.event(&event, &app.store);
+        }
+        app.state.target = target.clone();
+        // where a thread starts is only a guess if its first message changed meanwhile
+        app.check_saved_messages(&server);
+
+        for _ in 0..100 {
+            change(&mut server, &mut last_id, &mut below);
+        }
+        server.events.clear();
+        app.state.all = Wanted;
+        app.connect_again();
+        app.settle(&mut server);
+        assert!(app.state.loaded && !app.state.is_outdated());
+        assert!(truth(&mut app, &server) == app.rows, "round {round}");
+        app.check_saved(&server);
+    }
+}
+
+#[test]
+fn saved_messages_make_place_for_those_of_the_server() {
+    let (mut server, mut app) = channel(&["old", "", "", "", "", "old", ""]);
+    app.reopen_offline();
+    app.show();
+    assert!(app.state.is_outdated());
+    // the first message of the thread is known, so its reply is not taken for one
+    assert_eq!(app.shown(), "... day +3 4 5 7");
+    app.outbox
+        .add(topic(GENERAL, ""), "mine".into(), false, 0, |_| Ok(()))
+        .unwrap();
+    app.show();
+    assert_eq!(app.shown(), "... day +3 4 5 7 +mine");
+
+    // not there any more while we were away
+    server.delete(4);
+    server.events.clear();
+    let load = app.state.next_load(&app.store).unwrap();
+    app.finish(&load, None);
+    assert_eq!(app.shown(), "failed day +3 4 5 7 +mine");
+    app.state.retry();
+    app.settle(&mut server);
+    assert!(!app.state.is_outdated());
+    assert_eq!(app.shown(), "more day +2 3 4 7 +mine");
+
+    // a link to a message that is not saved
+    let (sender, _updates) = async_channel::unbounded();
+    let start = TimelineStart::Message(99);
+    let mut state = TimelineState::new(realm(), topic(GENERAL, ""), start, sender);
+    let items = std::mem::take(&mut app.state.items);
+    state.show_saved(items, &mut app.store);
+    assert!(state.items.is_empty());
 }
 
 #[test]

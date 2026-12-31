@@ -65,7 +65,7 @@ pub use timeline::{
     Allowed, MessageRow, OutboxRow, OutboxState, ReactionRow, Row, ThreadPerson, ThreadRow,
     Timeline, TimelineStart, TimelineTarget, TimelineUpdate,
 };
-pub(crate) use timeline::{TimelineState, renames, topic_move};
+pub(crate) use timeline::{TimelineState, amend, renames, topic_move};
 pub use todo::{TodoList, TodoTask};
 pub use unreads::{
     RecentConversation, RecentKey, RecentList, RecentPlace, RecentRow, UnreadChannel, UnreadDm,

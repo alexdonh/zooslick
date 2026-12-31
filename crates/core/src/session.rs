@@ -301,6 +301,8 @@ impl Session {
         self.secrets.delete(secret::api_key(id))?;
         let db = self.db.lock();
         db.execute("DELETE FROM accounts WHERE id = ?1", [id])?;
+        // nor in the log beside it
+        db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
         Ok(())
     }
 }

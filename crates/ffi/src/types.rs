@@ -223,6 +223,8 @@ pub struct FfiTimelineUpdate {
     pub is_linked: bool,
     pub level: ThreadLevel,
     pub new_replies: u32,
+    /// These messages were saved on this device, and the server did not answer yet.
+    pub is_outdated: bool,
     pub target: TimelineTarget,
     pub diffs: Vec<crate::diffs::TimelineDiff>,
 }
@@ -233,6 +235,7 @@ impl From<TimelineUpdate> for FfiTimelineUpdate {
             is_linked: u.is_linked,
             level: u.level,
             new_replies: u.new_replies,
+            is_outdated: u.is_outdated,
             target: u.target,
             diffs: u.diffs.into_iter().map(Into::into).collect(),
         }

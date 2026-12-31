@@ -1,6 +1,7 @@
 //! What we know about one organization. Made from a snapshot and kept current by events, so
 //! that it always equals a snapshot taken now.
 
+pub(crate) mod cache;
 mod channels;
 pub(crate) mod drafts;
 pub(crate) mod emoji;

@@ -151,6 +151,8 @@ pub struct TimelineView {
     /// The thread was made with a quote.
     pub(crate) is_linked: bool,
     pub(crate) new_replies: u32,
+    /// Saved messages, until the server answers.
+    is_outdated: bool,
     /// Shown in place of the messages.
     pub(crate) tab: TimelineTab,
     lightbox: Option<(Entity<Lightbox>, Subscription)>,
@@ -268,6 +270,7 @@ impl TimelineView {
             is_pane: false,
             is_linked: false,
             new_replies: 0,
+            is_outdated: false,
             tab: TimelineTab::Messages,
             lightbox: None,
             is_calling: false,
@@ -330,15 +333,20 @@ impl TimelineView {
         }
         self.is_linked = update.is_linked;
         self.new_replies = update.new_replies;
+        let was_outdated = std::mem::replace(&mut self.is_outdated, update.is_outdated);
         if update.target != self.target {
             self.target = update.target.clone();
             cx.emit(TimelineEvent::Moved(update.target));
         }
 
         let has_newest = !matches!(self.rows.last(), Some(Row::LoadNewer { .. }));
-        if let Some(start) = self.start {
+        // saved messages leave the person where they are, until the real ones come
+        let start = self.start.filter(|_| !(was_outdated && self.is_outdated));
+        if let Some(start) = start {
             if self.rows.iter().any(|row| matches!(row, Row::Message(_))) {
-                self.start = None;
+                if !self.is_outdated {
+                    self.start = None;
+                }
                 self.go_to_start(start);
                 self.to_newest &= !has_newest;
             }
@@ -1300,18 +1308,34 @@ impl Render for TimelineView {
             }
             TimelineTab::Messages => {}
         }
-        view.child(
+        let theme = cx.theme();
+        let outdated = self.is_outdated.then(|| {
+            let notice = "Saved messages, which may be outdated.";
             div()
-                .relative()
-                .flex_1()
-                .min_h_0()
-                .child(content)
-                .vertical_scrollbar(&self.list)
-                .when(!is_at_end, |div| {
-                    let place = h_flex().absolute().bottom_3().left_0().w_full();
-                    div.child(place.justify_center().child(newest))
-                }),
-        )
-        .child(self.typing(cx))
+                .id("outdated")
+                .test_support()
+                .role(Role::Status)
+                .aria_label(notice)
+                .flex_none()
+                .px_5()
+                .py_2()
+                .text_size(px(13.))
+                .bg(theme.muted)
+                .child(notice)
+        });
+        view.children(outdated)
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(content)
+                    .vertical_scrollbar(&self.list)
+                    .when(!is_at_end, |div| {
+                        let place = h_flex().absolute().bottom_3().left_0().w_full();
+                        div.child(place.justify_center().child(newest))
+                    }),
+            )
+            .child(self.typing(cx))
     }
 }

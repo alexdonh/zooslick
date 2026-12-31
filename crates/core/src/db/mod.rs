@@ -77,6 +77,8 @@ impl Db {
     fn prepare(mut connection: Connection) -> Result<Self> {
         connection.pragma_update(None, "journal_mode", "WAL")?;
         connection.pragma_update(None, "foreign_keys", true)?;
+        // messages must not stay in the file after signing out
+        connection.pragma_update(None, "secure_delete", true)?;
         Migrations::from_slice(MIGRATIONS).to_latest(&mut connection)?;
         Ok(Self(Mutex::new(connection)))
     }

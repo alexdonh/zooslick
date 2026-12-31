@@ -577,7 +577,8 @@ async fn load(client: Client, live: Arc<Live>, id: u64, wake: Arc<Notify>) {
                 return;
             };
             // events tell what changes only once there is a store
-            let job = live.store.as_ref().and_then(|store| state.start(store));
+            let store = live.store.as_ref().filter(|_| !live.is_saved);
+            let job = store.and_then(|store| state.start(store));
             job.map(|job| (job, state.scope, state.self_id))
         };
         let Some((job, scope, self_id)) = next else {

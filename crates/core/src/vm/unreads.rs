@@ -765,7 +765,8 @@ async fn load(client: Client, live: Arc<Live>, id: u64, self_id: u64, wake: Arc<
             let Some(state) = live.recent_lists.get_mut(&id) else {
                 return;
             };
-            live.store.as_ref().and_then(|store| {
+            let store = live.store.as_ref().filter(|_| !live.is_saved);
+            store.and_then(|store| {
                 let (part, before) = state.next_load()?;
                 let is_dms = state.scope == RecentScope::Dms;
                 Some((before, is_dms.then(|| state.missing(store, part))))

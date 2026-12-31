@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use reqwest::Method;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::{
@@ -12,7 +12,7 @@ use crate::{
 };
 
 /// Everything the server knows that matters to us, and the event queue that keeps it current.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Snapshot {
     pub queue_id: String,
     /// -1 for a new queue.

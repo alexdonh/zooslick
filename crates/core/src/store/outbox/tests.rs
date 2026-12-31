@@ -218,6 +218,40 @@ fn never_sent_is_sent_after_a_restart() {
 }
 
 #[test]
+fn written_offline_goes_out_in_order() {
+    let session = session();
+    let mut o = Outbox::load(session.clone(), 1).unwrap();
+    for i in 0..5 {
+        let target = if i % 2 == 0 {
+            topic("a")
+        } else {
+            TimelineTarget::Dm { user_ids: vec![9] }
+        };
+        o.add(target, i.to_string(), false, 0, |_| Ok(())).unwrap();
+    }
+    drop(o);
+    let mut o = Outbox::load(session.clone(), 1).unwrap();
+    let mut sent = vec![];
+    for step in 0.. {
+        let Some(message) = o.next(true, "q", 1) else {
+            break;
+        };
+        // the connection comes and goes
+        let answer = if step % 3 == 0 {
+            Err((Effect::None { retry_after: None }, String::new()))
+        } else if step % 3 == 1 {
+            Err((Effect::Unknown, String::new()))
+        } else {
+            sent.push(message.text);
+            Ok(step)
+        };
+        let _ = o.answered(message.local_id, answer, "q", true);
+    }
+    assert_eq!(sent, ["0", "1", "2", "3", "4"]);
+    assert_eq!(rows(&session), 0);
+}
+
+#[test]
 fn refused_waits_for_the_person() {
     let session = session();
     let mut o = one(&session);

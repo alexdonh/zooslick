@@ -43,6 +43,7 @@ use crate::{
     content::{Block, emoji_from_code, mark_alert_words, parse},
     store::{
         Conversation, Store, TopicKey,
+        cache::saved_messages,
         outbox::{self, Outbox, Step, Unsent},
     },
     sync::Live,
@@ -138,6 +139,8 @@ pub struct TimelineUpdate {
     pub level: ThreadLevel,
     /// In a channel: threads with replies that are unread.
     pub new_replies: u32,
+    /// These messages were saved on this device, and the server did not answer yet.
+    pub is_outdated: bool,
     /// Changes when the whole topic is renamed or moved.
     pub target: TimelineTarget,
     pub diffs: Vec<ListDiff<Row>>,
@@ -357,6 +360,10 @@ impl Timeline {
         let Some(state) = live.timelines.get_mut(&self.id) else {
             return;
         };
+        // they may be somewhere else, or gone
+        if state.is_outdated() {
+            return;
+        }
         for id in ids {
             let unread = |at: usize| !state.items[at].has("read");
             if state.find(id).is_ok_and(unread) && state.seen.insert(id) {
@@ -501,12 +508,14 @@ impl Drop for Timeline {
 /// Makes the requests that a timeline wants, one at a time.
 async fn load(client: Client, live: Arc<Live>, id: u64, wanted: Arc<Notify>) {
     loop {
+        show_saved(&live, id, client.realm());
         let load = {
             let live = &mut *live.lock();
             let Some(state) = live.timelines.get_mut(&id) else {
                 return;
             };
-            live.store.as_ref().and_then(|store| state.next_load(store))
+            let store = live.store.as_ref().filter(|_| !live.is_saved);
+            store.and_then(|store| state.next_load(store))
         };
         let Some(load) = load else {
             wanted.notified().await;
@@ -537,9 +546,54 @@ async fn load(client: Client, live: Arc<Live>, id: u64, wanted: Arc<Notify>) {
         }
         let live = &mut *live.lock();
         if let (Some(state), Some(store)) = (live.timelines.get_mut(&id), &mut live.store) {
+            let is_ok = page.is_ok();
             state.finish(load.part, page.ok(), store);
             state.publish(store, &live.outbox);
+            if is_ok && state.is_complete() {
+                let messages = state.items.iter().map(|item| &item.message);
+                let place = state.place(store);
+                live.cache.save(&place, messages, state.found_oldest, store);
+            }
         }
+    }
+}
+
+/// What an earlier run or connection left, while the server does not answer.
+fn show_saved(live: &Live, id: u64, realm: &Url) {
+    let (session, account_id, place, since, self_id, words) = {
+        let live = &mut *live.lock();
+        let is_live = live.is_live();
+        let (Some(state), Some(store)) = (live.timelines.get_mut(&id), &live.store) else {
+            return;
+        };
+        if state.loaded || state.asked_saved || is_live && state.all != Failed {
+            return;
+        }
+        state.asked_saved = true;
+        let place = state.place(store);
+        let channel = match place {
+            Conversation::Topic(channel, _) => Some(channel),
+            _ => None,
+        };
+        (
+            live.cache.session().clone(),
+            live.cache.account_id(),
+            place,
+            store.kept_since(channel, outbox::now()),
+            store.user_id,
+            store.alert_words.clone(),
+        )
+    };
+    // reading and parsing take a while, so they come between the locks
+    let messages = saved_messages(&session, account_id, &place, since).into_iter();
+    let items = messages.map(|message| Item::new(message, realm, self_id, &words));
+    let items = items.collect();
+    let live = &mut *live.lock();
+    if let (Some(state), Some(store)) = (live.timelines.get_mut(&id), &mut live.store)
+        && state.place(store) == place
+    {
+        state.show_saved(items, store);
+        state.publish(store, &live.outbox);
     }
 }
 
@@ -888,6 +942,8 @@ pub(crate) struct TimelineState {
     thin_older: u32,
     thin_newer: u32,
     during_load: Vec<EventData>,
+    /// Whether there are saved messages is known.
+    asked_saved: bool,
 
     first_unread: Option<u64>,
     /// Those that need no marking as read: it is under way, or the person made them unread.
@@ -899,8 +955,8 @@ pub(crate) struct TimelineState {
     day: fn(i64) -> i32,
 
     entries: Vec<Entry>,
-    /// With [`TimelineUpdate::level`] and `new_replies`.
-    sent: Option<(TimelineTarget, ThreadLevel, u32)>,
+    /// With [`TimelineUpdate::level`], `new_replies` and `is_outdated`.
+    sent: Option<(TimelineTarget, ThreadLevel, u32, bool)>,
     updates: async_channel::Sender<TimelineUpdate>,
     wanted: Arc<Notify>,
 }
@@ -934,6 +990,7 @@ impl TimelineState {
             thin_older: 0,
             thin_newer: 0,
             during_load: vec![],
+            asked_saved: false,
             first_unread: None,
             seen: HashSet::new(),
             typing: vec![],
@@ -953,12 +1010,13 @@ impl TimelineState {
             return self.publish(store, outbox);
         }
         self.entries = vec![Entry::Top(End::Loading)];
-        self.sent = Some((self.target.clone(), ThreadLevel::Default, 0));
+        self.sent = Some((self.target.clone(), ThreadLevel::Default, 0, false));
         // fails only when nobody listens
         let _ = self.updates.try_send(TimelineUpdate {
             is_linked: self.is_linked,
             level: ThreadLevel::Default,
             new_replies: 0,
+            is_outdated: false,
             target: self.target.clone(),
             diffs: vec![ListDiff::Reset(vec![Row::Loading])],
         });
@@ -982,6 +1040,31 @@ impl TimelineState {
             };
         }
         self.all = Wanted;
+    }
+
+    /// Until the first page comes. What is there then is replaced.
+    fn show_saved(&mut self, items: Vec<Item>, store: &mut Store) {
+        let is_there = |id| items.iter().any(|item| item.message.id == id);
+        if self.loaded || matches!(self.anchor, Anchor::Id(id) if !is_there(id)) {
+            return;
+        }
+        if let Some(channel) = self.target.channel() {
+            for item in items.iter().filter(|item| !item.topic.name.is_empty()) {
+                let topic = item.topic.clone();
+                store.thread_roots.guess(channel, topic, item.message.id);
+            }
+        }
+        self.items.clear();
+        items.into_iter().for_each(|item| self.insert(item));
+    }
+
+    fn is_outdated(&self) -> bool {
+        !self.loaded && !self.items.is_empty()
+    }
+
+    /// Everything from the first message here to the newest one is there.
+    fn is_complete(&self) -> bool {
+        self.loaded && self.all == Idle && self.found_newest
     }
 
     /// Tries again what failed.
@@ -1196,9 +1279,15 @@ impl TimelineState {
             return vec![];
         }
         let new = brought.map_or(&[][..], |(_, page)| &page.items);
+        // a page does not wait for those that can be guessed; they are asked for after it
+        let can_wait = brought.is_some_and(|(part, _)| part != Part::Roots);
+        let roots = &store.thread_roots;
+        let is_known = |topic: &TopicKey| {
+            roots.is_certain(channel, topic) || can_wait && roots.get(channel, topic).is_some()
+        };
         let topics = items.iter().chain(new).map(|item| &item.topic);
         let topics: HashSet<_> = topics
-            .filter(|t| !t.name.is_empty() && !store.thread_roots.is_certain(channel, t))
+            .filter(|topic| !topic.name.is_empty() && !is_known(topic))
             .collect();
         topics.into_iter().cloned().collect()
     }
@@ -1376,36 +1465,20 @@ impl TimelineState {
             }
             EventData::UpdateMessage {
                 message_id,
-                rendering_only,
-                flags,
-                edit_timestamp,
-                content,
                 rendered_content,
-                is_me_message,
                 ..
             } => {
                 let realm = self.realm.clone();
                 self.each(&[*message_id], |item| {
-                    item.message.flags = flags.clone();
-                    if let Some(is_me) = is_me_message {
-                        item.message.is_me_message = *is_me;
-                    }
-                    if content.is_some() && !rendering_only {
-                        item.message.last_edit_timestamp = Some(*edit_timestamp);
-                    }
-                    if let Some(html) = rendered_content {
-                        item.message.content = html.clone();
+                    amend(&mut item.message, event);
+                    if rendered_content.is_some() {
                         item.parse(&realm, store.user_id, &store.alert_words);
                     }
                 });
                 self.follow_move(event, store);
             }
             EventData::DeleteMessage { message_ids, .. } => self.remove(message_ids),
-            EventData::FlagsAdded {
-                flag,
-                messages,
-                all,
-            } => {
+            EventData::FlagsAdded { messages, all, .. } => {
                 let everything: Vec<_>;
                 let ids = if *all {
                     everything = self.items.iter().map(|i| i.message.id).collect();
@@ -1413,14 +1486,10 @@ impl TimelineState {
                 } else {
                     messages
                 };
-                self.each(ids, |item| {
-                    if !item.has(flag) {
-                        item.message.flags.push(flag.clone());
-                    }
-                });
+                self.each(ids, |item| amend(&mut item.message, event));
             }
             EventData::FlagsRemoved { flag, messages, .. } => {
-                self.each(messages, |item| item.message.flags.retain(|f| f != flag));
+                self.each(messages, |item| amend(&mut item.message, event));
                 // "mark as unread from here"
                 if flag == "read" {
                     self.seen.extend(messages);
@@ -1428,38 +1497,11 @@ impl TimelineState {
                     self.first_unread = ours.min().copied().or(self.first_unread);
                 }
             }
-            EventData::ReactionAdded {
-                message_id,
-                reaction,
-            } => self.each(&[*message_id], |item| {
-                if !item.message.reactions.iter().any(|r| same(r, reaction)) {
-                    item.message.reactions.push(reaction.clone());
-                }
-            }),
-            EventData::ReactionRemoved {
-                message_id,
-                reaction,
-            } => self.each(&[*message_id], |item| {
-                item.message.reactions.retain(|r| !same(r, reaction));
-            }),
-            EventData::Submessage {
-                message_id,
-                submessage_id,
-                sender_id,
-                msg_type,
-                content,
-            } => self.each(&[*message_id], |item| {
-                let steps = &mut item.message.submessages;
-                if !steps.iter().any(|step| step.id == *submessage_id) {
-                    steps.push(Submessage {
-                        id: *submessage_id,
-                        message_id: *message_id,
-                        sender_id: *sender_id,
-                        msg_type: msg_type.clone(),
-                        content: content.clone(),
-                    });
-                }
-            }),
+            EventData::ReactionAdded { message_id, .. }
+            | EventData::ReactionRemoved { message_id, .. }
+            | EventData::Submessage { message_id, .. } => {
+                self.each(&[*message_id], |item| amend(&mut item.message, event));
+            }
             // names, pictures, and who is muted
             EventData::UserChanged { person } => {
                 let theirs = self.items.iter().map(|i| &i.message);
@@ -1801,7 +1843,8 @@ impl TimelineState {
         };
         let channel = self.target.channel();
         let new_replies = channel.map_or(0, |id| threads::with_new_replies(store, id));
-        let now = Some((self.target.clone(), level, new_replies));
+        let is_outdated = self.is_outdated();
+        let now = Some((self.target.clone(), level, new_replies, is_outdated));
         if diffs.is_empty() && self.sent == now {
             return;
         }
@@ -1811,6 +1854,7 @@ impl TimelineState {
             is_linked: self.is_linked,
             level,
             new_replies,
+            is_outdated,
             target: self.target.clone(),
             diffs,
         });
@@ -1851,6 +1895,65 @@ pub(crate) fn topic_move(event: &EventData) -> Option<TopicMove<'_>> {
         ),
         message_ids,
     })
+}
+
+/// What an event does to a message that it is about, except for moving it.
+pub(crate) fn amend(message: &mut Message, event: &EventData) {
+    match event {
+        EventData::UpdateMessage {
+            rendering_only,
+            flags,
+            edit_timestamp,
+            content,
+            rendered_content,
+            is_me_message,
+            ..
+        } => {
+            message.flags.clone_from(flags);
+            if let Some(is_me) = is_me_message {
+                message.is_me_message = *is_me;
+            }
+            if content.is_some() && !rendering_only {
+                message.last_edit_timestamp = Some(*edit_timestamp);
+            }
+            if let Some(html) = rendered_content {
+                message.content.clone_from(html);
+            }
+        }
+        EventData::FlagsAdded { flag, .. } => {
+            if !message.flags.contains(flag) {
+                message.flags.push(flag.clone());
+            }
+        }
+        EventData::FlagsRemoved { flag, .. } => message.flags.retain(|f| f != flag),
+        EventData::ReactionAdded { reaction, .. } => {
+            if !message.reactions.iter().any(|r| same(r, reaction)) {
+                message.reactions.push(reaction.clone());
+            }
+        }
+        EventData::ReactionRemoved { reaction, .. } => {
+            message.reactions.retain(|r| !same(r, reaction));
+        }
+        EventData::Submessage {
+            message_id,
+            submessage_id,
+            sender_id,
+            msg_type,
+            content,
+        } => {
+            let steps = &mut message.submessages;
+            if !steps.iter().any(|step| step.id == *submessage_id) {
+                steps.push(Submessage {
+                    id: *submessage_id,
+                    message_id: *message_id,
+                    sender_id: *sender_id,
+                    msg_type: msg_type.clone(),
+                    content: content.clone(),
+                });
+            }
+        }
+        _ => {}
+    }
 }
 
 /// The conversations that are somewhere else after this, for what was written there.
