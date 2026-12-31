@@ -549,10 +549,11 @@ async fn load(client: Client, live: Arc<Live>, id: u64, wanted: Arc<Notify>) {
             let is_ok = page.is_ok();
             state.finish(load.part, page.ok(), store);
             state.publish(store, &live.outbox);
-            if is_ok && state.is_complete() {
+            if is_ok && state.loaded && state.all == Idle {
                 let messages = state.items.iter().map(|item| &item.message);
                 let place = state.place(store);
-                live.cache.save(&place, messages, state.found_oldest, store);
+                let (oldest, newest) = (state.found_oldest, state.found_newest);
+                live.cache.save(&place, messages, oldest, newest, store);
             }
         }
     }
@@ -1060,11 +1061,6 @@ impl TimelineState {
 
     fn is_outdated(&self) -> bool {
         !self.loaded && !self.items.is_empty()
-    }
-
-    /// Everything from the first message here to the newest one is there.
-    fn is_complete(&self) -> bool {
-        self.loaded && self.all == Idle && self.found_newest
     }
 
     /// Tries again what failed.

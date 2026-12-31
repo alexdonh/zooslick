@@ -238,13 +238,14 @@ impl Cache {
         });
     }
 
-    /// `messages` is everything in the conversation from its first one on, by id. Before that
-    /// is nothing if `found_oldest`.
+    /// `messages` are those of the conversation from its first one to its last, by id, without a
+    /// gap. Nothing is before them if `found_oldest`, nor after them if `found_newest`.
     pub fn save<'a>(
         &mut self,
         place: &Conversation,
         messages: impl DoubleEndedIterator<Item = &'a Message>,
         found_oldest: bool,
+        found_newest: bool,
         store: &Store,
     ) {
         let Some(here) = Place::of(place) else {
@@ -263,27 +264,51 @@ impl Cache {
         let oldest = recent.last().filter(|_| !is_all);
         let oldest = oldest.map_or(0, |message| message.id);
         self.write(|db, account_id, generation| {
+            // New messages do not follow on those from the middle, so events must not extend
+            // them, and what reaches the end is worth more.
+            let range_generation = if found_newest { generation } else { 0 };
+            if !found_newest {
+                let sql = "SELECT 1 FROM cached_range
+                    WHERE account_id = ?1 AND place = ?2 AND generation = ?3";
+                if db
+                    .prepare(sql)?
+                    .exists(params![account_id, here.key, generation])?
+                {
+                    return Ok(());
+                }
+            }
+            let last = if found_newest {
+                i64::MAX as u64
+            } else {
+                newest
+            };
             db.execute(
-                &format!("DELETE FROM messages WHERE {HERE} AND id >= ?5"),
-                params![account_id, here.channel, here.topic, here.dm, oldest],
+                &format!("DELETE FROM messages WHERE {HERE} AND id BETWEEN ?5 AND ?6"),
+                params![account_id, here.channel, here.topic, here.dm, oldest, last],
             )?;
             for message in recent {
                 insert(db, account_id, generation, message, store.user_id)?;
             }
-            // more was there already if it is of the same generation
+            // More was there already if it is of the same generation. Those from the middle also
+            // join what is older, as both only count as possibly outdated.
             db.execute(
                 "INSERT INTO cached_range VALUES (?1, ?2, ?3, ?4, ?5, ?6)
                  ON CONFLICT (account_id, place) DO UPDATE SET
-                    oldest = iif(generation = excluded.generation,
+                    oldest = iif(generation = excluded.generation AND generation > 0
+                                    OR excluded.generation = 0 AND newest >= excluded.oldest
+                                        AND oldest <= excluded.newest,
                                  min(oldest, excluded.oldest), excluded.oldest),
-                    newest = excluded.newest, generation = excluded.generation",
+                    newest = iif(excluded.generation = 0 AND newest >= excluded.oldest
+                                    AND oldest <= excluded.newest,
+                                 max(newest, excluded.newest), excluded.newest),
+                    generation = excluded.generation",
                 params![
                     account_id,
                     here.key,
                     here.channel,
                     oldest,
                     newest,
-                    generation
+                    range_generation
                 ],
             )?;
             if let Some(channel) = here.channel {

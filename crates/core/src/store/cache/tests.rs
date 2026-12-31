@@ -49,7 +49,7 @@ fn saved(ids: std::ops::Range<u64>) -> (Arc<Session>, Cache, Store) {
     let mut cache = Cache::new(session.clone(), 1);
     cache.begin(save_snapshot(&session, 1, &snapshot()), &store);
     let messages: Vec<_> = ids.map(|id| message(id, "a", now())).collect();
-    cache.save(&channel(), messages.iter(), false, &store);
+    cache.save(&channel(), messages.iter(), false, true, &store);
     (session, cache, store)
 }
 
@@ -108,20 +108,53 @@ fn a_gap_ends_what_is_shown() {
     // the topic goes back further than the channel
     let topic = [message(5, "a", now()), message(20, "a", now())];
     let place = Conversation::topic(GENERAL, "A");
-    cache.save(&place, topic.iter(), false, &store);
+    cache.save(&place, topic.iter(), false, true, &store);
     assert_eq!(ids(&session, &place), [5, 20]);
     assert_eq!(ids(&session, &channel()), Vec::<u64>::new());
+}
+
+#[test]
+fn messages_from_the_middle_are_saved_without_what_comes_later() {
+    let (session, mut cache, store) = saved(100..103);
+    let middle = |ids: std::ops::Range<u64>| ids.map(|id| message(id, "a", now()));
+    let save = |cache: &mut Cache, ids| {
+        let messages: Vec<_> = middle(ids).collect();
+        cache.save(&channel(), messages.iter(), false, false, &store);
+    };
+    save(&mut cache, 10..13);
+    assert_eq!(
+        ids(&session, &channel()),
+        [100, 101, 102],
+        "these are newer"
+    );
+
+    cache.begin(save_snapshot(&session, 1, &snapshot()), &store);
+    save(&mut cache, 10..13);
+    cache.event(&news(message(110, "a", now())), &store);
+    assert_eq!(
+        ids(&session, &channel()),
+        [10, 11, 12],
+        "110 is after a gap"
+    );
+    save(&mut cache, 12..15);
+    assert_eq!(ids(&session, &channel()), [10, 11, 12, 13, 14]);
+    // they join what an earlier run left
+    let (session, mut cache, store) = saved(100..103);
+    cache.begin(save_snapshot(&session, 1, &snapshot()), &store);
+    let messages: Vec<_> = middle(98..101).collect();
+    cache.save(&channel(), messages.iter(), false, false, &store);
+    assert_eq!(ids(&session, &channel()), [98, 99, 100, 101, 102]);
 }
 
 #[test]
 fn a_new_conversation_is_saved_from_its_start() {
     let (session, mut cache, store) = saved(10..11);
     let place = Conversation::topic(GENERAL, "new");
-    cache.save(&place, [].iter(), true, &store);
+    cache.save(&place, [].iter(), true, true, &store);
     cache.event(&news(message(12, "new", now())), &store);
     assert_eq!(ids(&session, &place), [12]);
     // deleted while we were away
-    cache.save(&place, [].iter(), true, &store);
+    cache.save(&place, [].iter(), true, true, &store);
     assert!(ids(&session, &place).is_empty());
 }
 
@@ -167,7 +200,13 @@ fn a_channel_that_we_leave_is_forgotten() {
     cache.begin(save_snapshot(&session, 1, &snapshot()), &store);
     assert_eq!(count(&session, "messages"), 0);
     // no events come from there
-    cache.save(&channel(), [message(10, "a", now())].iter(), false, &store);
+    cache.save(
+        &channel(),
+        [message(10, "a", now())].iter(),
+        false,
+        true,
+        &store,
+    );
     assert_eq!(count(&session, "messages"), 0);
 }
 
@@ -175,7 +214,7 @@ fn a_channel_that_we_leave_is_forgotten() {
 fn old_messages_go_when_the_server_deletes_them() {
     let (session, mut cache, mut store) = saved(10..11);
     let messages = [message(10, "a", now() - 3 * DAY), message(11, "a", now())];
-    cache.save(&channel(), messages.iter(), false, &store);
+    cache.save(&channel(), messages.iter(), false, true, &store);
     let mut days = |channel, realm| {
         let here = store.channels.by_id.get_mut(&GENERAL).unwrap();
         here.message_retention_days = channel;
@@ -311,7 +350,7 @@ fn with_the_server_off_the_last_channel_opens() {
     let mut cache = Cache::new(core.session.clone(), 1);
     cache.begin(save_snapshot(&core.session, 1, &snapshot()), &store);
     let messages = [message(10, "", now()), message(11, "a", now())];
-    cache.save(&channel(), messages.iter(), false, &store);
+    cache.save(&channel(), messages.iter(), false, true, &store);
     drop((cache, core));
 
     let core = disk.core();

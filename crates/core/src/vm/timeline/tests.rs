@@ -334,11 +334,12 @@ impl App {
     fn done(&mut self, part: Part, page: Option<Page>) {
         let is_ok = page.is_some();
         self.state.finish(part, page, &mut self.store);
-        if is_ok && self.state.is_complete() {
+        if is_ok && self.state.loaded && self.state.all == Idle {
             let messages = self.state.items.iter().map(|item| &item.message);
             let place = self.state.place(&self.store);
-            let found_oldest = self.state.found_oldest;
-            self.cache.save(&place, messages, found_oldest, &self.store);
+            let (oldest, newest) = (self.state.found_oldest, self.state.found_newest);
+            self.cache
+                .save(&place, messages, oldest, newest, &self.store);
         }
         self.show();
     }
