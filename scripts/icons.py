@@ -15,7 +15,7 @@ from pathlib import Path
 ICONS = """
 adjustments-horizontal alarm alert-triangle arrow-bar-to-up arrow-down arrow-left at ball-football
 bell bell-filled bell-off bold bookmark bookmark-filled bookmark-off braces building bulb calendar calendar-time camera car
-chart-bar check checks chevron-down chevron-right chevron-up circle circle-check circle-check-filled circle-plus
+chart-bar check checks chevron-down chevron-left chevron-right chevron-up circle circle-check circle-check-filled circle-plus
 clock code copy corner-up-right device-mobile dots dots-vertical edit eye eye-off file file-text filter
 filter-filled flag folder gif hand-stop hash heart history home home-filled inbox info-circle italic key
 link list list-check list-numbers lock logout message message-2-plus message-circle message-circle-filled
@@ -23,9 +23,9 @@ message-forward messages mood-empty mood-plus mood-smile movie note palette pape
 phone photo photo-off pin pinned-off plant-2 player-play-filled plus quote refresh search send send-2
 settings slash source-code sparkles speakerphone square square-check square-check-filled strikethrough
 tools-kitchen-2 trash typography user user-circle user-plus user-question users users-group video volume-off
-world x
+world x zoom-in zoom-out zoom-reset
 """.split()
-MIRRORED = {"arrow-left", "chevron-right", "corner-up-right", "list", "list-check", "list-numbers", "logout",
+MIRRORED = {"arrow-left", "chevron-left", "chevron-right", "corner-up-right", "list", "list-check", "list-numbers", "logout",
             "message-forward", "send", "send-2"}
 
 ROOT = Path(__file__).resolve().parent.parent
