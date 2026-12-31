@@ -18,7 +18,8 @@ use std::{
 };
 
 use zooslick_core::{
-    Account, CallProvider, Core, CreatedCall, Error, GifPage, GifProvider, SecretStore,
+    Account, CallProvider, Core, CreatedCall, Error, GifPage, GifProvider, PushNotice, PushSetup,
+    PushState, SecretStore,
     content::{self, Block},
     gif_markdown,
     vm::{
@@ -43,8 +44,8 @@ use crate::{
     },
     types::{
         FfiAccountSettings, FfiAppLink, FfiChannelDetails, FfiColorOption, FfiEdit,
-        FfiInviteCapabilities, FfiInviteRole, FfiOpening, FfiReactionRow, FfiSearchPage,
-        FfiSearchQuery, FfiServerSettings, FfiTodoDraft,
+        FfiInviteCapabilities, FfiInviteRole, FfiOpening, FfiPushState, FfiReactionRow,
+        FfiSearchPage, FfiSearchQuery, FfiServerSettings, FfiTodoDraft,
     },
 };
 
@@ -155,6 +156,23 @@ impl SecretStore for SecretBridge {
     fn delete(&self, key: String) -> zooslick_core::Result<()> {
         self.0.delete(key).map_err(|e| Error::Secret(e.to_string()))
     }
+}
+
+/// Opens a notification without a [`ZooslickCore`], so in an extension too.
+#[uniffi::export]
+pub fn open_push_notice(
+    secrets: Arc<dyn SecretStoreCallback>,
+    push_key_id: u32,
+    encrypted_data: String,
+) -> FfiResult<PushNotice> {
+    catch_sync(|| {
+        let secrets = SecretBridge(secrets);
+        Ok(zooslick_core::open_push_notice(
+            &secrets,
+            push_key_id,
+            &encrypted_data,
+        )?)
+    })
 }
 
 /// Shared Zooslick core exposed to Swift and Kotlin.
@@ -371,6 +389,45 @@ impl ZooslickCore {
     pub async fn place_of(&self, account_id: i64, message_id: u64) -> FfiResult<TimelineTarget> {
         let core = self.core.clone();
         catch_async(async move { Ok(core.place_of(account_id, message_id).await?) }).await
+    }
+
+    /// Answers a message from its notification. Says why the answer was not sent.
+    pub async fn reply(
+        &self,
+        account_id: i64,
+        message_id: u64,
+        text: String,
+    ) -> FfiResult<Option<String>> {
+        let core = self.core.clone();
+        catch_async(async move { Ok(core.reply(account_id, message_id, text).await?) }).await
+    }
+
+    /// Those of the messages whose notifications can go.
+    pub fn no_longer_unread(&self, account_id: i64, message_ids: Vec<u64>) -> FfiResult<Vec<u64>> {
+        catch_sync(|| Ok(self.core.no_longer_unread(account_id, message_ids)?))
+    }
+
+    pub fn set_push_setup(&self, setup: Option<PushSetup>) {
+        let _ = catch_sync(|| {
+            self.core.set_push_setup(setup);
+            Ok(())
+        });
+    }
+
+    /// Whether the account's server sends notifications to this device, in words.
+    pub fn push_state(&self, account_id: i64) -> FfiResult<FfiPushState> {
+        catch_sync(|| {
+            let state = self.core.push_state(account_id)?;
+            Ok(FfiPushState {
+                is_on: state == PushState::On,
+                message: state.message().into(),
+            })
+        })
+    }
+
+    pub async fn send_test_push(&self, account_id: i64) -> FfiResult<()> {
+        let core = self.core.clone();
+        catch_async(async move { Ok(core.send_test_push(account_id).await?) }).await
     }
 
     // --- Device & account settings storage ---

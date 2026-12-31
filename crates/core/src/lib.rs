@@ -28,7 +28,7 @@ pub use call::{CallProvider, CreatedCall};
 pub use error::{Error, Result};
 pub use gif::{GifItem, GifPage, GifProvider, gif_markdown};
 pub use notify::Notice;
-pub use push::{PushNotification, PushSetup, PushState, open_push};
+pub use push::{PushNotice, PushNotification, PushSetup, PushState, open_push, open_push_notice};
 pub use secret::SecretStore;
 pub use session::Account;
 pub use sync::ConnectionState;

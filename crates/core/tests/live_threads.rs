@@ -401,6 +401,26 @@ fn live_two_people_start_one_thread() {
     }
 }
 
+/// As from a notification, right after the start.
+#[test]
+fn live_answers_start_a_thread_and_go_on_there() {
+    let Some(core) = core() else {
+        return;
+    };
+    let general = channel_id("general");
+    let text = unique("Answer");
+    let parent = post(general, &text);
+    let bob = account(&core, "bob");
+    for answer in ["one", "two"] {
+        let sent = block_on(core.reply(bob, parent, answer.into()));
+        assert_eq!(sent.unwrap(), None);
+    }
+    let there = in_topic(general, &text);
+    let senders: Vec<_> = there.iter().map(|m| m.1).collect();
+    assert_eq!((there[0].0, senders), (parent, vec![ALICE, BOB, BOB]));
+    delete(there.iter().map(|m| m.0));
+}
+
 #[test]
 fn live_replies_follow_their_thread() {
     let Some(core) = core() else {

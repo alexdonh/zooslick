@@ -61,8 +61,10 @@ impl Core {
         Ok(until.filter(|until| *until > Local::now().timestamp()))
     }
 
-    /// Where a message is now: people move messages and rename threads.
+    /// Where a message is now: people move messages and rename threads. Right after the start
+    /// this waits for the server.
     pub async fn place_of(&self, account_id: i64, message_id: u64) -> Result<TimelineTarget> {
+        self.wait_for_store(account_id).await?;
         let client = self.client(account_id)?;
         let self_id = self.session.user_id(account_id)?;
         self.run(async move {
@@ -72,6 +74,29 @@ impl Core {
             target.ok_or(Error::NoSuchMessage)
         })
         .await
+    }
+
+    /// Answers a message from its notification, in a thread if it is a main message. Waits
+    /// until the answer is sent, and says why it was not.
+    pub async fn reply(
+        &self,
+        account_id: i64,
+        message_id: u64,
+        text: String,
+    ) -> Result<Option<String>> {
+        let target = answer_to(self.place_of(account_id, message_id).await?, message_id);
+        self.send_message(account_id, target, text)?;
+        self.finish_sending(account_id).await
+    }
+
+    /// Those of the messages that nobody needs to hear about any more. Fails until the server
+    /// has told what is unread now.
+    pub fn no_longer_unread(&self, account_id: i64, message_ids: Vec<u64>) -> Result<Vec<u64>> {
+        self.read_live(account_id, |live| {
+            let store = live.current_store().ok_or(Error::NotConnected)?;
+            let is_read = |id: &u64| store.unreads.is_unread(*id) == Some(false);
+            Ok(message_ids.into_iter().filter(is_read).collect())
+        })?
     }
 }
 
@@ -117,6 +142,19 @@ impl LiveData {
                 message_ids,
             });
         }
+    }
+}
+
+fn answer_to(place: TimelineTarget, message_id: u64) -> TimelineTarget {
+    match place {
+        TimelineTarget::Topic { channel_id, topic } if topic.is_empty() => {
+            TimelineTarget::NewThread {
+                channel_id,
+                message_id,
+                name: String::new(),
+            }
+        }
+        place => place,
     }
 }
 

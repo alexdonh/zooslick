@@ -48,10 +48,30 @@ pub enum PushState {
     /// Not registered, or not yet.
     Off,
     On,
-    /// The relay refused. With `INVALID_BOUNCER_PUBLIC_KEY` the app needs an update.
+    /// The server or the relay refused.
     Failed {
         code: String,
     },
+}
+
+impl PushState {
+    /// For people.
+    pub fn message(&self) -> &'static str {
+        match self {
+            Self::Off => "This organization does not send notifications to this device yet.",
+            Self::On => "This organization sends notifications to this device.",
+            Self::Failed { code } => match code.as_str() {
+                // also from servers that use the push service of Zulip, which knows no other apps
+                "INVALID_BOUNCER_PUBLIC_KEY" => {
+                    "This server is not set up for notifications to Zooslick. Ask its administrator."
+                }
+                "REQUEST_EXPIRED" => {
+                    "The server cannot reach its notification service. It will be asked again."
+                }
+                _ => "The server could not turn on notifications for this device.",
+            },
+        }
+    }
 }
 
 /// An opened notification.
@@ -411,6 +431,9 @@ fn sealed(setup: &PushSetup, token_id: String, now: u64) -> Result<PushTokenFiel
         bouncer_public_key: setup.relay_public_key.clone(),
     })
 }
+
+mod notice;
+pub use notice::{PushNotice, open_push_notice};
 
 #[cfg(test)]
 mod tests;

@@ -787,3 +787,9 @@ pub struct FfiTodoDraft {
     pub task: String,
     pub desc: String,
 }
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct FfiPushState {
+    pub is_on: bool,
+    pub message: String,
+}

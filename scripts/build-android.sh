@@ -49,6 +49,7 @@ compute_stamp() {
             crates/ffi/Cargo.toml crates/ffi/uniffi.toml crates/ffi/src \
             crates/core/Cargo.toml crates/core/uniffi.toml crates/core/src \
             crates/zulip-api/Cargo.toml crates/zulip-api/src \
+            crates/push-proto/Cargo.toml crates/push-proto/src \
             -type f 2>/dev/null | sort | while IFS= read -r f; do
             shasum -a 256 "$f"
         done

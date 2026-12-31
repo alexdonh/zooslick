@@ -337,6 +337,36 @@ fn tells_once_and_takes_it_back() {
 }
 
 #[test]
+fn knows_which_notifications_can_go() {
+    let core = core_with(Default::default());
+    assert!(matches!(
+        core.no_longer_unread(1, vec![5000]),
+        Err(Error::NotConnected)
+    ));
+    let live = core.pretend(1, snapshot());
+    let mut message = message(dm(&[ME, BOB]), "<p>x</p>");
+    message["id"] = 5000.into();
+    live.lock()
+        .event(json!({"id": 1, "type": "message", "flags": [], "message": message}));
+    assert_eq!(core.no_longer_unread(1, vec![4999, 5000]).unwrap(), [4999]);
+}
+
+#[test]
+fn answers_a_main_message_in_a_thread() {
+    let topic = |topic: &str| TimelineTarget::Topic {
+        channel_id: 5,
+        topic: topic.into(),
+    };
+    assert_eq!(answer_to(topic("lunch"), 45), topic("lunch"));
+    let new = TimelineTarget::NewThread {
+        channel_id: 5,
+        message_id: 45,
+        name: String::new(),
+    };
+    assert_eq!(answer_to(topic(""), 45), new);
+}
+
+#[test]
 fn pauses_until_a_time() {
     let core = core_with(Default::default());
     let now = Local::now().timestamp();

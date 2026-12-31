@@ -496,6 +496,23 @@ impl Core {
         let Some((account_id, url)) = in_realm(&link, &accounts) else {
             return Ok(None);
         };
+        self.wait_for_store(account_id).await?;
+        let is_place = self.read_live(account_id, |live| {
+            let channels = &live.store.as_ref()?.channels;
+            destination(&url, live.realm(), channels)
+        })?;
+        let is_place = matches!(
+            is_place,
+            Some(Destination::Channel { .. } | Destination::Topic { .. } | Destination::Dm { .. })
+        );
+        if !is_place {
+            return Ok(None);
+        }
+        Ok(Some((account_id, self.open_link(account_id, url).await?)))
+    }
+
+    /// Right after the start nothing is known yet.
+    pub(crate) async fn wait_for_store(&self, account_id: i64) -> Result<()> {
         let connections = self.connections.clone();
         self.run(async move {
             // ponytail: asks again and again, as this runs for seconds at most
@@ -511,19 +528,7 @@ impl Core {
             }
             Err(Error::NotConnected)
         })
-        .await?;
-        let is_place = self.read_live(account_id, |live| {
-            let channels = &live.store.as_ref()?.channels;
-            destination(&url, live.realm(), channels)
-        })?;
-        let is_place = matches!(
-            is_place,
-            Some(Destination::Channel { .. } | Destination::Topic { .. } | Destination::Dm { .. })
-        );
-        if !is_place {
-            return Ok(None);
-        }
-        Ok(Some((account_id, self.open_link(account_id, url).await?)))
+        .await
     }
 
     /// The address of a channel, topic or direct message conversation, for others in the
