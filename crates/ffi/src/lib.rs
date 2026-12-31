@@ -1989,6 +1989,12 @@ pub fn image_full_url(image: content::Image) -> String {
     image.full_url().to_owned()
 }
 
+/// The images to swipe through when one of a message is opened.
+#[uniffi::export]
+pub fn album_of(blocks: Vec<Block>, image: content::Image) -> content::Album {
+    content::Album::new(&blocks, &image)
+}
+
 /// Parses Zulip message HTML into content blocks. Useful for gallery previews and unit tests.
 #[uniffi::export]
 pub fn parse_content_html(html: String, realm_url: String) -> FfiResult<Vec<Block>> {
