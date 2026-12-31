@@ -62,6 +62,8 @@ pub(crate) struct People {
     chosen: usize,
     scroll: UniformListScrollHandle,
     form: Option<GroupForm>,
+    /// Made here; opens when the server has told us about it.
+    created: Option<u64>,
     is_busy: bool,
     open: Open,
     _input: Subscription,
@@ -98,6 +100,7 @@ impl People {
             chosen: 0,
             scroll: UniformListScrollHandle::new(),
             form: None,
+            created: None,
             is_busy: false,
             open,
             _input: events,
@@ -115,14 +118,25 @@ impl People {
 
     /// Of the open tab. `None` if the group is gone.
     fn group(&self, cx: &App) -> Option<GroupRow> {
-        let Tab::Group { id, .. } = self.tab else {
-            return None;
-        };
+        match self.tab {
+            Tab::Group { id, .. } => self.find_group(id, cx),
+            _ => None,
+        }
+    }
+
+    fn find_group(&self, id: u64, cx: &App) -> Option<GroupRow> {
         let groups = core(cx).find_groups(self.account, "").ok()?;
         groups.into_iter().find(|group| group.id == id)
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
+        if let Some(id) = self.created
+            && self.form.is_none()
+            && self.find_group(id, cx).is_some()
+        {
+            self.created = None;
+            self.tab = Tab::Group { id, adding: false };
+        }
         let core = core(cx);
         let query = self.input.read(cx).value();
         let rows = match self.tab {
@@ -178,6 +192,7 @@ impl People {
     fn show_tab(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<Self>) {
         self.tab = tab;
         self.form = None;
+        self.created = None;
         self.input
             .update(cx, |input, cx| input.set_value("", window, cx));
         self.input.focus_handle(cx).focus(window, cx);
@@ -262,8 +277,9 @@ impl People {
                 this.is_busy = false;
                 match result {
                     Ok(id) => {
-                        this.form = None;
-                        this.show_tab(Tab::Group { id, adding: false }, window, cx);
+                        this.show_tab(Tab::Groups, window, cx);
+                        this.created = Some(id);
+                        this.refresh(cx);
                     }
                     Err(e) => {
                         Accounts::notify(&e, cx);
