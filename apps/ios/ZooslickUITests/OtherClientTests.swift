@@ -197,6 +197,13 @@ final class OtherClientTests: LiveTestCase {
         openSettings()
         app.buttons["My files"].firstMatch.tap()
         XCTAssertTrue(text(name).waitForExistence(timeout: 10), "not in the list")
+        text(name).tap()
+        let done = app.buttons["Done"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 5), "the picture did not open in the app")
+        shot("my file")
+        done.tap()
+        XCTAssertTrue(done.waitForNonExistence(timeout: 5))
+        shot("my files")
         text(name).press(forDuration: 1)
         app.buttons["Delete"].firstMatch.tap()
         let confirm = app.sheets.buttons["Delete"].firstMatch

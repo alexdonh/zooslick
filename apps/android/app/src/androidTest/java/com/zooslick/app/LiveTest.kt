@@ -138,16 +138,33 @@ abstract class LiveTest {
             .getLong("id")
 
     /** Asks the server itself, as `alice` or `bob`. */
-    fun call(user: String, method: String, path: String, fields: Map<String, String> = emptyMap()): JSONObject {
+    fun call(user: String, method: String, path: String, fields: Map<String, String> = emptyMap()): JSONObject =
+        raw(method, path, fields, auth(user))
+
+    fun upload(user: String, name: String, file: ByteArray): JSONObject {
+        val edge = "zooslick-test"
+        val head = "--$edge\r\nContent-Disposition: form-data; name=\"file\"; filename=\"$name\"\r\n" +
+            "Content-Type: image/png\r\n\r\n"
+        val body = head.toByteArray() + file + "\r\n--$edge--\r\n".toByteArray()
+        return raw("POST", "user_uploads", emptyMap(), auth(user), body, "multipart/form-data; boundary=$edge")
+    }
+
+    private fun auth(user: String): String {
         val email = "$user@zooslick.test"
         val key = logins.getOrPut(user) {
             raw("POST", "fetch_api_key", mapOf("username" to email, "password" to PASSWORD), null).getString("api_key")
         }
-        val auth = Base64.getEncoder().encodeToString("$email:$key".toByteArray())
-        return raw(method, path, fields, auth)
+        return Base64.getEncoder().encodeToString("$email:$key".toByteArray())
     }
 
-    private fun raw(method: String, path: String, fields: Map<String, String>, auth: String?): JSONObject {
+    private fun raw(
+        method: String,
+        path: String,
+        fields: Map<String, String>,
+        auth: String?,
+        body: ByteArray? = null,
+        type: String = "application/x-www-form-urlencoded",
+    ): JSONObject {
         val query = fields.entries.joinToString("&") { (k, v) -> "$k=${URLEncoder.encode(v, "UTF-8")}" }
         val url = "https://127.0.0.1:8443/api/v1/$path" + if (method == "GET" && query.isNotEmpty()) "?$query" else ""
         val conn = (URL(url).openConnection() as HttpsURLConnection).apply {
@@ -160,8 +177,8 @@ abstract class LiveTest {
             auth?.let { setRequestProperty("Authorization", "Basic $it") }
             if (method != "GET") {
                 doOutput = true
-                setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
-                outputStream.use { it.write(query.toByteArray()) }
+                setRequestProperty("Content-Type", type)
+                outputStream.use { it.write(body ?: query.toByteArray()) }
             }
         }
         val stream = if (conn.responseCode < 400) conn.inputStream else conn.errorStream

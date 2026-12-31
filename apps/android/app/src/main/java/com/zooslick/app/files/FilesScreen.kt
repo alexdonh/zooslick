@@ -72,6 +72,32 @@ import com.zooslick.ffi.formatBytesText
 import com.zooslick.ffi.localDayText
 import kotlinx.coroutines.launch
 
+@Composable
+private fun FileThumbnail(app: AppModel, accountId: Long, previewUrl: String?, isImage: Boolean) {
+    val thumb = Modifier.size(44.dp).clip(RoundedCornerShape(6.dp)).clearAndSetSemantics {}
+    if (previewUrl != null) {
+        ZooslickAsyncImage(app = app, accountId = accountId, url = previewUrl, modifier = thumb)
+    } else {
+        Box(modifier = thumb, contentAlignment = Alignment.Center) {
+            Icon(
+                if (isImage) R.drawable.tabler_photo else R.drawable.tabler_file_text,
+                contentDescription = null,
+                tint = ZooslickTheme.colors.textMuted,
+            )
+        }
+    }
+}
+
+private fun contentImage(name: String, url: String, previewUrl: String?) = ContentImage(
+    url = previewUrl ?: url,
+    original = url,
+    width = null,
+    height = null,
+    animated = false,
+    loading = false,
+    alt = name,
+)
+
 /** What was shared in a channel or thread. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -114,15 +140,7 @@ fun ConversationFiles(
 
     fun open(file: SharedFile) {
         if (file.isImage) {
-            image = ContentImage(
-                url = file.previewUrl ?: file.url,
-                original = file.url,
-                width = null,
-                height = null,
-                animated = false,
-                loading = false,
-                alt = file.name,
-            )
+            image = contentImage(file.name, file.url, file.previewUrl)
         } else {
             openLink(file.url, context, scope, app, accountId, onOpenConversation)
         }
@@ -226,19 +244,7 @@ private fun SharedFileRow(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val thumb = Modifier.size(44.dp).clip(RoundedCornerShape(6.dp)).clearAndSetSemantics {}
-            val preview = file.previewUrl
-            if (preview != null) {
-                ZooslickAsyncImage(app = app, accountId = accountId, url = preview, modifier = thumb)
-            } else {
-                Box(modifier = thumb, contentAlignment = Alignment.Center) {
-                    Icon(
-                        if (file.isImage) R.drawable.tabler_photo else R.drawable.tabler_file_text,
-                        contentDescription = null,
-                        tint = colors.textMuted,
-                    )
-                }
-            }
+            FileThumbnail(app, accountId, file.previewUrl, file.isImage)
             Column(modifier = Modifier.weight(1f)) {
                 Text(file.name, color = colors.textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(
@@ -276,6 +282,7 @@ fun MyFilesScreen(
     var mine by remember(accountId) { mutableStateOf<MyFiles?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf<MyFile?>(null) }
+    var image by remember { mutableStateOf<ContentImage?>(null) }
     var isRefreshing by remember { mutableStateOf(false) }
 
     suspend fun load() {
@@ -342,8 +349,16 @@ fun MyFilesScreen(
                     }
                     items(current.files, key = { it.id.toLong() }) { file ->
                         MyFileRow(
+                            app,
+                            accountId,
                             file,
-                            onOpen = { openLink(file.url, context, scope, app, accountId, onOpenConversation) },
+                            onOpen = {
+                                if (file.previewUrl != null) {
+                                    image = contentImage(file.name, file.url, file.previewUrl)
+                                } else {
+                                    openLink(file.url, context, scope, app, accountId, onOpenConversation)
+                                }
+                            },
                             onGoToMessage = if (file.messageIds.isEmpty()) null else ({ goToMessage(file) }),
                             onDelete = { deleting = file },
                         )
@@ -359,6 +374,8 @@ fun MyFilesScreen(
             )
         }
     }
+
+    image?.let { ImageLightboxDialog(app, accountId, it) { image = null } }
 
     deleting?.let { file ->
         AlertDialog(
@@ -391,7 +408,14 @@ fun MyFilesScreen(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MyFileRow(file: MyFile, onOpen: () -> Unit, onGoToMessage: (() -> Unit)?, onDelete: () -> Unit) {
+private fun MyFileRow(
+    app: AppModel,
+    accountId: Long,
+    file: MyFile,
+    onOpen: () -> Unit,
+    onGoToMessage: (() -> Unit)?,
+    onDelete: () -> Unit,
+) {
     val colors = ZooslickTheme.colors
     var showMenu by remember { mutableStateOf(false) }
     val use = when (val count = file.messageIds.size) {
@@ -400,7 +424,7 @@ private fun MyFileRow(file: MyFile, onOpen: () -> Unit, onGoToMessage: (() -> Un
         else -> "Used in $count messages"
     }
     Box {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
@@ -412,13 +436,18 @@ private fun MyFileRow(file: MyFile, onOpen: () -> Unit, onGoToMessage: (() -> Un
                     )
                 }
                 .padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(file.name, color = colors.textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(
-                "${formatBytesText(file.size)} · ${localDayText(file.createdAt)} · $use",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.textMuted,
-            )
+            FileThumbnail(app, accountId, file.previewUrl, isImage = false)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(file.name, color = colors.textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(
+                    "${formatBytesText(file.size)} · ${localDayText(file.createdAt)} · $use",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textMuted,
+                )
+            }
         }
         DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
             if (onGoToMessage != null) {

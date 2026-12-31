@@ -1,6 +1,39 @@
 import QuickLook
 import SwiftUI
 
+private struct FileThumbnail: View {
+    let accountId: Int64
+    let previewUrl: String?
+    let isImage: Bool
+
+    var body: some View {
+        Group {
+            if let previewUrl {
+                ZooslickAsyncImage(accountId: accountId, url: previewUrl)
+            } else {
+                Icon(isImage ? "photo" : "file", size: 22)
+            }
+        }
+        .frame(width: 44, height: 44)
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .accessibilityHidden(true)
+    }
+}
+
+private func contentImage(name: String, url: String, previewUrl: String?) -> ContentImage {
+    ContentImage(
+        url: previewUrl ?? url, original: url, width: nil, height: nil, animated: false, loading: false, alt: name
+    )
+}
+
+private extension View {
+    func imageSheet(_ image: Binding<ContentImage?>, accountId: Int64) -> some View {
+        sheet(isPresented: Binding(get: { image.wrappedValue != nil }, set: { if !$0 { image.wrappedValue = nil } })) {
+            if let image = image.wrappedValue { ImageSheet(accountId: accountId, image: image) }
+        }
+    }
+}
+
 /// What was shared in a channel or thread.
 struct ConversationFilesView: View {
     @EnvironmentObject private var app: AppModel
@@ -42,25 +75,14 @@ struct ConversationFilesView: View {
         .task(id: filter) { await load(before: nil) }
         .refreshable { await load(before: nil) }
         .quickLookPreview($opened)
-        .sheet(isPresented: Binding(get: { image != nil }, set: { if !$0 { image = nil } })) {
-            if let image { ImageSheet(accountId: accountId, image: image) }
-        }
+        .imageSheet($image, accountId: accountId)
         .accessibilityIdentifier("files")
     }
 
     private func row(_ file: SharedFile) -> some View {
         Button { open(file) } label: {
             HStack(spacing: 10) {
-                Group {
-                    if let preview = file.previewUrl {
-                        ZooslickAsyncImage(accountId: accountId, url: preview)
-                    } else {
-                        Icon(file.isImage ? "photo" : "file", size: 22)
-                    }
-                }
-                .frame(width: 44, height: 44)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-                .accessibilityHidden(true)
+                FileThumbnail(accountId: accountId, previewUrl: file.previewUrl, isImage: file.isImage)
                 VStack(alignment: .leading) {
                     Text(file.name).lineLimit(2)
                     Text(
@@ -85,10 +107,7 @@ struct ConversationFilesView: View {
 
     private func open(_ file: SharedFile) {
         if file.isImage {
-            image = ContentImage(
-                url: file.previewUrl ?? file.url, original: file.url, width: nil, height: nil, animated: false,
-                loading: false, alt: file.name
-            )
+            image = contentImage(name: file.name, url: file.url, previewUrl: file.previewUrl)
         } else {
             openLink(file.url, core: app.core, accountId: accountId, conversation: openConversation) { opened = $0 }
         }
@@ -123,6 +142,7 @@ struct MyFilesView: View {
     @State private var mine: MyFiles?
     @State private var problem: String?
     @State private var deleting: MyFile?
+    @State private var image: ContentImage?
     @State private var opened: URL?
 
     var body: some View {
@@ -147,6 +167,7 @@ struct MyFilesView: View {
         .task { await load() }
         .refreshable { await load() }
         .quickLookPreview($opened)
+        .imageSheet($image, accountId: accountId)
         .confirmationDialog(
             "Delete \(deleting?.name ?? "")?",
             isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
@@ -174,12 +195,19 @@ struct MyFilesView: View {
         case let count: "Used in \(count) messages"
         }
         return Button {
-            openLink(file.url, core: app.core, accountId: accountId, conversation: open) { opened = $0 }
+            if file.previewUrl != nil {
+                image = contentImage(name: file.name, url: file.url, previewUrl: file.previewUrl)
+            } else {
+                openLink(file.url, core: app.core, accountId: accountId, conversation: open) { opened = $0 }
+            }
         } label: {
-            VStack(alignment: .leading) {
-                Text(file.name).lineLimit(2)
-                Text("\(formatBytesText(bytes: file.size)) · \(localDayText(seconds: file.createdAt)) · \(use)")
-                    .font(.caption).foregroundStyle(.secondary)
+            HStack(spacing: 10) {
+                FileThumbnail(accountId: accountId, previewUrl: file.previewUrl, isImage: false)
+                VStack(alignment: .leading) {
+                    Text(file.name).lineLimit(2)
+                    Text("\(formatBytesText(bytes: file.size)) · \(localDayText(seconds: file.createdAt)) · \(use)")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
         }
         .tint(.primary)

@@ -1,5 +1,7 @@
 package com.zooslick.app
 
+import android.graphics.Bitmap
+import android.graphics.Color
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
@@ -14,6 +16,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.io.ByteArrayOutputStream
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -127,6 +130,35 @@ class ScreenTest : LiveTest() {
             back()
             compose.waitUntilAtLeastOneExists(hasTestTag("settings"), 5_000)
         }
+    }
+
+    @Test
+    fun myFilesOpenPicturesInTheApp() {
+        val name = "phone-${java.util.UUID.randomUUID().toString().take(6)}.png"
+        val picture = ByteArrayOutputStream().also {
+            val bitmap = Bitmap.createBitmap(300, 200, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) }
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
+        val path = upload("bob", name, picture.toByteArray()).getString("url")
+        cleanUp += {
+            val files = call("bob", "GET", "attachments").getJSONArray("attachments")
+            val mine = (0 until files.length()).map(files::getJSONObject).filter { path.endsWith(it.getString("path_id")) }
+            mine.forEach { call("bob", "DELETE", "attachments/${it.getLong("id")}") }
+        }
+        compose.onNode(hasTestTag("tab_home")).performClick()
+        compose.waitUntilAtLeastOneExists(hasTestTag("me"), 10_000)
+        compose.onNode(hasTestTag("me")).performClick()
+        compose.waitUntilAtLeastOneExists(hasTestTag("settings"), 5_000)
+        compose.onAllNodes(hasText("My files")).onFirst().performScrollTo().performClick()
+        waitFor(name)
+        Thread.sleep(1_000)
+        shot("my files")
+        waitFor(name).performClick()
+        compose.waitUntilAtLeastOneExists(hasContentDescription("Close"), 5_000)
+        Thread.sleep(1_000)
+        shot("my file")
+        compose.onNode(hasContentDescription("Close")).performClick()
+        waitFor(name)
     }
 
     @Test
