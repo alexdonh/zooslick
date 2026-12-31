@@ -4,6 +4,7 @@ import SwiftUI
 struct ChannelsSheet: View {
     @EnvironmentObject private var app: AppModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
     let accountId: Int64
     let open: (ConversationDestination) -> Void
 
@@ -22,6 +23,7 @@ struct ChannelsSheet: View {
                             perform { try await app.core.joinChannel(accountId: accountId, channelId: channel.id) }
                         }
                         .buttonStyle(.bordered)
+                        .tint(ZooslackTheme.accent(scheme))
                         .disabled(channel.cannotJoin != nil)
                         .accessibilityLabel("Join \(channel.name)")
                     }
@@ -214,13 +216,14 @@ struct ChannelDetailsSheet: View {
             Text(channel.creator.map { "Created by \($0) · \(day)" } ?? "Created · \(day)")
         }
         if let level = channel.level {
-            Section {
+            Section("Notify me about") {
                 Picker("Notify me about", selection: Binding(get: { level }, set: set)) {
                     Text("All new messages").tag(ChannelLevel.all)
                     Text("Mentions").tag(ChannelLevel.mentions)
                     Text("Nothing (mute channel)").tag(ChannelLevel.muted)
                 }
                 .pickerStyle(.inline)
+                .labelsHidden()
             }
         }
         Section {

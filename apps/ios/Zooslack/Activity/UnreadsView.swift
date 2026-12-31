@@ -57,6 +57,7 @@ struct UnreadsView: View {
             )
         }
         .navigationTitle("Unreads")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             Button("Mark all read") { isConfirming = true }.disabled((overview?.total ?? 0) == 0)
         }
@@ -85,7 +86,7 @@ struct UnreadsView: View {
                 collapsed.formSymmetricDifference([key])
             } label: {
                 HStack {
-                    Icon(collapsed.contains(key) ? "chevron.right" : "chevron.down", size: 13)
+                    Icon(collapsed.contains(key) ? "chevron-right" : "chevron-down", size: 13)
                     Text(name).font(.subheadline.weight(.bold)).lineLimit(1)
                     BadgePill(count: unread, highlight: false)
                     Spacer(minLength: 0)

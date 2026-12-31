@@ -8,6 +8,7 @@ struct Icon: View {
     @ScaledMetric private var size: CGFloat
 
     init(_ name: String, size: CGFloat = 22, label: String? = nil) {
+        assert(UIImage(named: "tabler-\(name)") != nil, "no icon \(name)")
         self.name = name
         self.label = label
         _size = ScaledMetric(wrappedValue: size)
@@ -24,6 +25,7 @@ struct Icon: View {
 
 extension Label where Title == Text, Icon == Image {
     init(_ title: String, icon: String) {
+        assert(UIImage(named: "tabler-\(icon)") != nil, "no icon \(icon)")
         // a decorative image would hide the whole item of a menu from VoiceOver
         self.init(title, image: "tabler-\(icon)")
     }

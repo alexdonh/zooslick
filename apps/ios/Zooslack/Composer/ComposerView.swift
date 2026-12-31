@@ -63,7 +63,7 @@ struct ComposerView: View {
             if state?.canCopyToChannel == true {
                 Toggle("Also send to channel", isOn: $model.alsoInChannel)
                     .font(.footnote)
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, 16)
                     .padding(.bottom, 8)
                     .accessibilityIdentifier("also_in_channel")
             }

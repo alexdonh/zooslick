@@ -36,6 +36,8 @@ final class ComposerTextView: UITextView {
         didSet {
             hint.text = placeholder
             accessibilityLabel = placeholder
+            // it can come after the first layout, which gave the empty text no height
+            setNeedsLayout()
         }
     }
 

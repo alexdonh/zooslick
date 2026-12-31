@@ -482,12 +482,15 @@ private struct MoveSheet: View {
                 ForEach(proposals, id: \.self) { name in Button(name) { topic = name } }
             }
             if !options.topic.isEmpty {
-                Picker("What to move", selection: $scope) {
-                    Text("Only this message").tag(MoveScope.message)
-                    Text("This message and all after it in the thread").tag(MoveScope.later)
-                    Text("The whole thread").tag(MoveScope.thread)
+                Section("What to move") {
+                    Picker("What to move", selection: $scope) {
+                        Text("Only this message").tag(MoveScope.message)
+                        Text("This message and all after it in the thread").tag(MoveScope.later)
+                        Text("The whole thread").tag(MoveScope.thread)
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
                 }
-                .pickerStyle(.inline)
             }
         }
         .task(id: channel) {
