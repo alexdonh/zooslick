@@ -1,7 +1,7 @@
 //! Shared files of a channel or thread (`has:attachment`, `has:image`) and the user's own
 //! uploaded files (`/attachments`).
 
-use std::collections::HashSet;
+use std::{collections::HashSet, ops::Range};
 
 use gpui_kit::{
     component::{
@@ -392,7 +392,7 @@ pub struct MyFilesView {
     deleting: HashSet<u64>,
     failed: Option<String>,
     focus: FocusHandle,
-    scroll: ScrollHandle,
+    scroll: UniformListScrollHandle,
     _load: Task<()>,
 }
 
@@ -408,7 +408,7 @@ impl MyFilesView {
                 deleting: HashSet::new(),
                 failed: None,
                 focus: cx.focus_handle(),
-                scroll: ScrollHandle::new(),
+                scroll: UniformListScrollHandle::new(),
                 _load: Task::ready(()),
             };
             this.load(cx);
@@ -558,6 +558,8 @@ impl MyFilesView {
                     )
                     .child(
                         h_flex()
+                            // rows of the list must be equally high, with and without the button
+                            .h_5()
                             .gap_2()
                             .text_size(px(12.))
                             .text_color(theme.muted_foreground)
@@ -665,21 +667,28 @@ impl Render for MyFilesView {
             if data.files.is_empty() {
                 nothing("You have not uploaded any files yet.", cx).into_any_element()
             } else {
-                let mut list = v_flex()
+                let rows = cx.processor(|this, range: Range<usize>, _, cx| {
+                    let files = this.data.as_ref().and_then(|d| d.files.get(range));
+                    files
+                        .unwrap_or_default()
+                        .iter()
+                        .map(|file| div().w_full().px_5().pb_2().child(this.row(file, cx)))
+                        .collect::<Vec<_>>()
+                });
+                div()
                     .id("my-files-list")
                     .test_support()
                     .role(Role::List)
                     .aria_label("My uploaded files")
-                    .track_scroll(&self.scroll)
                     .size_full()
-                    .overflow_y_scroll()
-                    .px_5()
-                    .py_3()
-                    .gap_2();
-                for file in &data.files {
-                    list = list.child(self.row(file, cx));
-                }
-                list.into_any_element()
+                    .child(
+                        uniform_list("my-files-rows", data.files.len(), rows)
+                            .track_scroll(&self.scroll)
+                            .size_full()
+                            .pt_3()
+                            .pb_1(),
+                    )
+                    .into_any_element()
             }
         } else {
             nothing("Loading…", cx).into_any_element()
@@ -700,5 +709,70 @@ impl Render for MyFilesView {
                     .child(body)
                     .vertical_scrollbar(&self.scroll),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::prelude::v1::test; // not the one of gpui_kit
+
+    use gpui_kit::{base::Root, test::TestWindowExt};
+
+    use super::*;
+
+    #[gpui_kit::test]
+    fn draws_only_my_files_in_sight(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            crate::theme::init(cx);
+        });
+        let count = 2000;
+        let file = |id: u64| MyFile {
+            id,
+            name: format!("{id}.txt"),
+            url: String::new(),
+            upload_path: String::new(),
+            size: 1,
+            created_at: 0,
+            message_ids: if id.is_multiple_of(2) {
+                vec![]
+            } else {
+                vec![1]
+            },
+        };
+        let mut view = None;
+        let window = cx.add_window(|window, cx| {
+            let files = cx.new(|cx| MyFilesView {
+                account: 1,
+                data: Some(MyFiles {
+                    files: (0..count).map(file).collect(),
+                    own_space_used: count,
+                    org_space_used: count,
+                }),
+                loading: false,
+                deleting: HashSet::new(),
+                failed: None,
+                focus: cx.focus_handle(),
+                scroll: UniformListScrollHandle::new(),
+                _load: Task::ready(()),
+            });
+            view = Some(files.clone());
+            Root::new(files, window, cx)
+        });
+        let view = view.unwrap();
+        cx.update_window(window.into(), |_, window, cx| {
+            window.render_frame(cx);
+            let height = |id: u64| window.find(("my-file", id)).bounds().size.height;
+            assert_eq!(height(0), height(1), "unused and used");
+            assert!(window.try_find(("my-file", count - 1)).is_none());
+
+            let scroll = view.read(cx).scroll.clone();
+            scroll.scroll_to_item(count as usize - 1, ScrollStrategy::Top);
+            view.update(cx, |_, cx| cx.notify());
+            window.render_frame(cx);
+            assert!(window.try_find(("my-file", count - 1)).is_some());
+            assert!(window.try_find(("my-file", 0u64)).is_none());
+        })
+        .unwrap();
     }
 }
