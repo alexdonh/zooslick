@@ -158,6 +158,7 @@ private struct NotificationSettingsView: View {
         AccountSettings(accountId: accountId, title: "Notifications") { data in
             let on = data.notifications
             Section("Phone") {
+                PushStatus(accountId: accountId)
                 toggle("Notify this phone when I am not active", .pushOffline, on.pushOffline)
                 toggle("Also while I am active on a computer", .pushOnline, on.pushOnline)
                 toggle("All channel messages", .pushChannels, on.pushChannels)

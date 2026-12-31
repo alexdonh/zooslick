@@ -54,6 +54,12 @@
             </array>
         </dict>
     </array>
+    <key>UIBackgroundModes</key>
+    <array>
+        <string>remote-notification</string>
+    </array>
+    <key>RelayPublicKey</key>
+    <string>$(RELAY_PUBLIC_KEY)</string>
     <key>NSCameraUsageDescription</key>
     <string>Take photos to share in channels and direct messages.</string>
     <key>NSPhotoLibraryUsageDescription</key>

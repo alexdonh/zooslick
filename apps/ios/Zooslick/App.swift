@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct ZooslickApp: App {
+    @UIApplicationDelegateAdaptor private var delegate: AppDelegate
     @StateObject private var app = AppModel()
 
     init() {
@@ -17,7 +18,8 @@ struct ZooslickApp: App {
                 .onOpenURL { url in
                     app.handleIncomingURL(url)
                 }
-                .modifier(Lifecycle(core: app.core))
+                .modifier(Lifecycle(app: app))
+                .onAppear { delegate.app = app }
         }
     }
 }
@@ -31,7 +33,7 @@ struct RootView: View {
             if app.accounts.isEmpty, app.activeAccountId == nil {
                 LoginView(isModal: false)
             } else {
-                MainTabView()
+                MainTabView().modifier(AskForNotifications())
             }
         }
         .sheet(isPresented: $app.showAddAccountSheet) {

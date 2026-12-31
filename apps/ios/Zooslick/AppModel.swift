@@ -281,7 +281,9 @@ final class AppModel: ObservableObject {
     func ensureConnected(_ accountId: Int64) {
         if connectionSubs[accountId] != nil { return }
         let listener = MainConnectionListener { [weak self] state in
-            guard let self, self.activeAccountId == accountId else { return }
+            guard let self else { return }
+            if state == .live { Task { await self.tidyNotifications(accountId) } }
+            guard self.activeAccountId == accountId else { return }
             self.connectionState = state
         }
         if let sub = try? core.connect(accountId: accountId, listener: listener) {
@@ -329,7 +331,27 @@ final class AppModel: ObservableObject {
         selectAccount(account.id)
     }
 
+    /// Takes away those whose messages were read, as the system may not tell us.
+    func tidyNotifications(_ accountId: Int64) async {
+        let shown = await Delivered.messageIds(accountId: accountId)
+        // fails before the connection, after which this comes again
+        guard !shown.isEmpty, let gone = try? core.noLongerUnread(accountId: accountId, messageIds: shown) else { return }
+        await Delivered.remove(accountId: accountId, messageIds: gone)
+    }
+
+    func openNotice(accountId: Int64, messageId: UInt64) {
+        guard let accounts = try? core.accounts(), accounts.contains(where: { $0.id == accountId }) else { return }
+        selectAccount(accountId)
+        selectedTab = .home
+        perform { [weak self] in
+            guard let self else { return }
+            let target = try await core.placeOf(accountId: accountId, messageId: messageId)
+            pendingNavigation = ConversationDestination(accountId: accountId, target: target, nearMessageId: messageId)
+        }
+    }
+
     func signOut(_ accountId: Int64) {
+        Task { await Delivered.removeAll(accountId: accountId) }
         connectionSubs[accountId]?.stop()
         connectionSubs.removeValue(forKey: accountId)
         if activeAccountId == accountId {

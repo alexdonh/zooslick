@@ -4,7 +4,8 @@ import SwiftUI
 /// happened meanwhile when it comes back.
 struct Lifecycle: ViewModifier {
     @Environment(\.scenePhase) private var phase
-    let core: ZooslickCore
+    let app: AppModel
+    private var core: ZooslickCore { app.core }
     @State private var sending: Task<Void, Never>?
 
     func body(content: Content) -> some View {
@@ -30,8 +31,9 @@ struct Lifecycle: ViewModifier {
             work = .invalid
         }
         sending?.cancel()
-        let sending = Task { [core] in
+        let sending = Task { [app, core] in
             for account in (try? core.accounts()) ?? [] {
+                await app.tidyNotifications(account.id)
                 _ = try? await core.finishSending(accountId: account.id)
             }
             end()
