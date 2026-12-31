@@ -59,7 +59,10 @@ gpui_kit::assets::icon_assets!(
         User,
         ZoomIn,
         ZoomOut,
-        Scan
+        Scan,
+        Pause,
+        Volume,
+        VolumeX
     ]
 );
 

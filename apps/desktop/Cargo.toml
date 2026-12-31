@@ -27,6 +27,10 @@ zooslick-core.workspace = true
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2.workspace = true
 objc2-app-kit.workspace = true
+objc2-av-foundation.workspace = true
+objc2-core-foundation.workspace = true
+objc2-core-media.workspace = true
+objc2-core-video.workspace = true
 objc2-foundation.workspace = true
 
 [target.'cfg(target_os = "windows")'.build-dependencies]

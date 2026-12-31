@@ -1191,7 +1191,7 @@ pub(crate) fn open_link<V: EventEmitter<E>, E: 'static>(
         let opening = core.open_link(account, url).await;
         let _ = this.update(cx, |_, cx| match opening {
             Ok(Opening::Browser(url)) => cx.open_url(&url),
-            Ok(Opening::File(path)) => cx.open_with_system(&path),
+            Ok(Opening::File(path)) => open_file(&path, cx),
             Ok(Opening::Timeline { target, near }) => {
                 let start = near.map_or(TimelineStart::FirstUnread, TimelineStart::Message);
                 cx.emit(event(target, start));
@@ -1200,6 +1200,16 @@ pub(crate) fn open_link<V: EventEmitter<E>, E: 'static>(
         });
     })
     .detach();
+}
+
+/// Videos play here where we can, all else in the player of the system.
+fn open_file(path: &std::path::Path, cx: &mut App) {
+    // ponytail: GPUI draws video frames on macOS only; Windows and Linux need a player library
+    #[cfg(target_os = "macos")]
+    if crate::video::open(path, cx) {
+        return;
+    }
+    cx.open_with_system(path);
 }
 
 /// Seconds since 1970.

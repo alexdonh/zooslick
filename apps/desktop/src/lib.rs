@@ -44,6 +44,8 @@ mod thread_pane;
 mod threads_view;
 pub mod timeline;
 mod unreads;
+#[cfg(target_os = "macos")]
+mod video;
 mod when;
 mod window_bounds;
 pub mod workspace;
@@ -197,6 +199,8 @@ pub fn init(core: Arc<Core>, cx: &mut App) {
     emoji_picker::init(cx);
     gif_picker::init(cx);
     lightbox::init(cx);
+    #[cfg(target_os = "macos")]
+    video::init(cx);
     message_row::init(cx);
     threads_view::init(cx);
     feed::init(cx);
@@ -226,9 +230,19 @@ fn image_dir(data: &Path) -> PathBuf {
     }
 }
 
+/// Not that of a video.
+fn main_window(cx: &App) -> Option<AnyWindowHandle> {
+    #[cfg(target_os = "macos")]
+    let video = video::window(cx);
+    #[cfg(not(target_os = "macos"))]
+    let video = None;
+    let mut windows = cx.windows().into_iter();
+    windows.find(|window| Some(*window) != video)
+}
+
 /// Opens the window, or brings it to the front.
 fn show_window(cx: &mut App) {
-    if let Some(window) = cx.windows().first() {
+    if let Some(window) = main_window(cx) {
         let _ = window.update(cx, |_, window, _| window.activate_window());
         return;
     }
