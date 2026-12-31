@@ -1,16 +1,16 @@
 //! Channels and direct messages of one account.
 
-use std::ops::Range;
+use std::{ops::Range, rc::Rc};
 
 use async_channel::Receiver;
 use gpui_kit::{
     component::{
-        ActiveTheme, Icon, Sizable,
+        ActiveTheme, Icon, Sizable, VirtualListScrollHandle,
         button::{Button, ButtonCustomVariant, ButtonVariants},
         h_flex,
         input::{Input, InputEvent, InputState},
         menu::{ContextMenuExt, DropdownMenu, PopupMenu, PopupMenuItem},
-        v_flex,
+        v_flex, v_virtual_list,
     },
     prelude::*,
     *,
@@ -37,6 +37,7 @@ use crate::{
 actions!(sidebar, [Previous, Next, Open, Collapse, Expand]);
 
 const CONTEXT: &str = "Sidebar";
+const ROW_HEIGHT: Pixels = px(28.);
 
 pub(crate) fn init(cx: &mut App) {
     let keys = [
@@ -77,7 +78,7 @@ pub struct Sidebar {
     /// Where the arrow keys are.
     cursor: Option<SidebarKey>,
     focus: FocusHandle,
-    scroll: UniformListScrollHandle,
+    scroll: VirtualListScrollHandle,
     me: Option<PersonRow>,
     _filter: Subscription,
     _updates: Task<()>,
@@ -138,7 +139,7 @@ impl Sidebar {
             open: None,
             cursor: None,
             focus: cx.focus_handle(),
-            scroll: UniformListScrollHandle::new(),
+            scroll: VirtualListScrollHandle::new(),
             me: None,
             _filter: filter_sub,
             _updates: updates,
@@ -508,7 +509,7 @@ impl Sidebar {
                 .role(Role::TreeItem)
                 .aria_label(label)
                 .aria_selected(is_open)
-                .h(px(28.))
+                .h(ROW_HEIGHT)
                 .px_2()
                 .gap_2()
                 .rounded(px(6.))
@@ -548,7 +549,12 @@ impl Sidebar {
                 _ => item.into_any_element(),
             };
             // the frame of a list row has to be as wide as the list, so the gaps are inside
-            div().w_full().px_2().child(wrapped).into_any_element()
+            div()
+                .w_full()
+                .px_2()
+                .pt(gap_above(row))
+                .child(wrapped)
+                .into_any_element()
         };
         range.map(draw).collect()
     }
@@ -725,6 +731,14 @@ fn section_name(section: &Section) -> SharedString {
     }
 }
 
+/// Sets a group apart from the rows of the one before.
+fn gap_above(row: &SidebarRow) -> Pixels {
+    match row {
+        SidebarRow::Section { .. } => px(14.),
+        _ => px(0.),
+    }
+}
+
 /// What a screen reader says.
 fn label(name: &str, unread: u32, mentions: u32, is_muted: bool) -> SharedString {
     let mut label = name.to_owned();
@@ -748,9 +762,10 @@ fn section_content(section: &Section, is_collapsed: bool) -> Div {
     h_flex()
         .size_full()
         .gap_2()
-        .text_size(px(14.))
+        .text_size(px(12.))
+        .font_weight(FontWeight::BOLD)
         .child(Icon::new(icon).small())
-        .child(name(section_name(section)))
+        .child(name(section_name(section).to_uppercase()))
 }
 
 fn inactive_content(title: String, is_expanded: bool) -> Div {
@@ -921,10 +936,13 @@ impl Render for Sidebar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let has_focus = self.focus.is_focused(window);
         let theme = cx.theme();
-        let list = uniform_list(
+        let heights = self.rows.iter().map(gap_above);
+        let sizes = heights.map(|gap| size(px(0.), ROW_HEIGHT + gap)).collect();
+        let list = v_virtual_list(
+            cx.entity(),
             "rows",
-            self.rows.len(),
-            cx.processor(move |this, range, _, cx| this.rows(range, has_focus, cx)),
+            Rc::new(sizes),
+            move |this, range, _, cx| this.rows(range, has_focus, cx),
         );
         let empty =
             self.rows.is_empty() && (!self.filter.query.is_empty() || self.filter.unread_only);

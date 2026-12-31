@@ -257,10 +257,13 @@ struct HomeView: View {
                 HStack(spacing: 6) {
                     Icon(isCollapsed ? "chevron-right" : "chevron-down", size: 13)
                     Text(sectionTitle(section))
-                        .font(.subheadline.weight(.semibold))
+                        .font(.footnote.weight(.bold))
+                        .textCase(.uppercase)
+                        .accessibilityLabel(sectionTitle(section))
                     Spacer()
                 }
                 .foregroundStyle(ZooslickTheme.textMuted(scheme))
+                .padding(.top, 14)
             }
             .buttonStyle(.plain)
 

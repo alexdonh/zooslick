@@ -482,6 +482,7 @@ private fun SidebarItemView(
             }
             Row(
                 modifier = Modifier
+                    .padding(top = 14.dp)
                     .fillMaxWidth()
                     .clickable {
                         if (accountId != null) {
@@ -501,9 +502,11 @@ private fun SidebarItemView(
                     modifier = Modifier.size(16.dp),
                 )
                 Text(
-                    title,
-                    style = MaterialTheme.typography.titleSmall,
+                    title.uppercase(),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
                     color = colors.textMuted,
+                    modifier = Modifier.semantics { contentDescription = title },
                 )
             }
         }
