@@ -10,18 +10,20 @@ use std::{
 
 use tokio::{runtime::Runtime, sync::Notify};
 use url::Url;
-use zooslack_api::{Anchor, Client, EventData, Message, Narrow, Range};
+use zooslack_api::{Anchor, Client, EventData, Message, MessagePage, Narrow, Range};
 
 use super::{
-    ListDiff, ReactionRow, SearchHit,
+    ListDiff, ReactionRow, SearchHit, ThreadLevel,
     diff::Listener,
     search::hit_with,
+    threads::level,
     timeline::{fetch, reactions, waiting_out_limits},
+    topic_move,
 };
 use crate::{
     AbortOnDrop, Core, Error, Result,
     content::{Block, parse},
-    store::{Conversation, Store, has_mention, is_mention},
+    store::{Conversation, Store, TopicKey, has_mention, is_mention},
     sync::Live,
 };
 
@@ -40,12 +42,28 @@ pub enum MessageScope {
     Mentions,
     /// Our own that others reacted to.
     Reactions,
+    /// What others wrote in threads that we follow.
+    Followed,
+    /// [`Self::Mentions`], [`Self::Followed`] and [`Self::Reactions`] together.
+    Activity,
+    /// Those of [`Self::Activity`] that we did not read.
+    UnreadActivity,
     /// Those that we saved for later. Zulip calls them starred.
     Saved,
     /// Those that we wrote.
     Sent,
     /// Messages sent by one specific person.
     Sender(u64),
+}
+
+/// Why a message is in [`MessageScope::Activity`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
+pub enum ActivityKind {
+    Mention,
+    /// In a thread that we follow.
+    Thread,
+    Reaction,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -63,6 +81,8 @@ pub struct ListedMessage {
     pub message: SearchHit,
     pub is_unread: bool,
     pub reactions: Vec<ReactionRow>,
+    /// `None` in lists that have only one kind.
+    pub kind: Option<ActivityKind>,
 }
 
 impl MessageListRow {
@@ -106,7 +126,7 @@ pub(crate) struct MessageListState {
     realm: Url,
     known: BTreeMap<u64, Known>,
     next: Option<u64>,
-    /// How many saved ones to show; their ids are all known.
+    /// How many to show of a list whose ids are all known.
     limit: usize,
     wanted: Option<Part>,
     /// Events say that these changed, or may belong here now.
@@ -122,7 +142,65 @@ pub(crate) struct MessageListState {
     listener: Listener<MessageListRow>,
 }
 
-fn belongs(scope: MessageScope, self_id: u64, message: &Message) -> bool {
+impl MessageScope {
+    fn has_mentions(self) -> bool {
+        matches!(self, Self::Mentions | Self::Activity)
+    }
+
+    fn has_reactions(self) -> bool {
+        matches!(self, Self::Reactions | Self::Activity)
+    }
+
+    fn has_followed(self) -> bool {
+        matches!(self, Self::Followed | Self::Activity)
+    }
+
+    /// The store knows the ids of all of them.
+    fn is_listed(self) -> bool {
+        matches!(self, Self::Saved | Self::UnreadActivity)
+    }
+
+    /// The newest first; empty unless [`Self::is_listed`].
+    fn listed(self, store: &Store) -> Vec<u64> {
+        match self {
+            Self::Saved => store.starred.iter().rev().copied().collect(),
+            Self::UnreadActivity => {
+                let places = store.unreads.places().map(|(place, _)| place);
+                let followed = places.filter(|place| is_followed(store, place));
+                let followed = followed.flat_map(|place| store.unreads.messages(place));
+                let ids: BTreeSet<_> = followed.chain(store.unreads.mentioning()).collect();
+                ids.into_iter().rev().collect()
+            }
+            _ => vec![],
+        }
+    }
+}
+
+fn is_followed(store: &Store, place: &Conversation) -> bool {
+    match place {
+        Conversation::Topic(id, topic) => level(store, *id, topic) == ThreadLevel::Followed,
+        _ => false,
+    }
+}
+
+fn is_in_followed(store: &Store, self_id: u64, message: &Message) -> bool {
+    Conversation::of(message, self_id).is_ok_and(|place| is_followed(store, &place))
+}
+
+fn kind(self_id: u64, message: &Message, is_followed: bool) -> Option<ActivityKind> {
+    let is_ours = message.sender_id == self_id;
+    if has_mention(&message.flags) {
+        Some(ActivityKind::Mention)
+    } else if is_ours && message.reactions.iter().any(|r| r.user_id != self_id) {
+        Some(ActivityKind::Reaction)
+    } else if !is_ours && is_followed {
+        Some(ActivityKind::Thread)
+    } else {
+        None
+    }
+}
+
+fn belongs(scope: MessageScope, self_id: u64, message: &Message, is_followed: bool) -> bool {
     match scope {
         MessageScope::All => true,
         MessageScope::Mentions => has_mention(&message.flags),
@@ -130,18 +208,29 @@ fn belongs(scope: MessageScope, self_id: u64, message: &Message) -> bool {
             let by_others = message.reactions.iter().any(|r| r.user_id != self_id);
             message.sender_id == self_id && by_others
         }
+        MessageScope::Followed => message.sender_id != self_id && is_followed,
+        MessageScope::Activity => kind(self_id, message, is_followed).is_some(),
         // the store knows
-        MessageScope::Saved => true,
+        MessageScope::Saved | MessageScope::UnreadActivity => true,
         MessageScope::Sent => message.sender_id == self_id,
         MessageScope::Sender(user_id) => message.sender_id == user_id,
     }
 }
 
+/// What can change without an event for the message itself.
 fn is_visible(scope: MessageScope, self_id: u64, store: &Store, message: &Message) -> bool {
-    if scope != MessageScope::All {
-        return true;
+    match scope {
+        MessageScope::All => {
+            Conversation::of(message, self_id).is_ok_and(|place| !store.is_muted(&place))
+        }
+        MessageScope::Followed | MessageScope::Activity => belongs(
+            scope,
+            self_id,
+            message,
+            is_in_followed(store, self_id, message),
+        ),
+        _ => true,
     }
-    Conversation::of(message, self_id).is_ok_and(|place| !store.is_muted(&place))
 }
 
 impl MessageListState {
@@ -185,8 +274,8 @@ impl MessageListState {
     fn more(&mut self, store: &Store) {
         if self.failed {
             self.retry();
-        } else if self.scope == MessageScope::Saved {
-            if store.starred.len() > self.limit {
+        } else if self.scope.is_listed() {
+            if self.scope.listed(store).len() > self.limit {
                 self.limit += PAGE;
             }
         } else if self.next.is_some() && !self.is_running {
@@ -195,11 +284,10 @@ impl MessageListState {
     }
 
     /// Of those to show, the ones that we do not have.
-    fn missing<'a>(&'a self, store: &'a Store) -> impl Iterator<Item = u64> + 'a {
-        let is_saved = self.scope == MessageScope::Saved;
-        let shown = store.starred.iter().rev().copied();
-        shown
-            .take(if is_saved { self.limit } else { 0 })
+    fn missing(&self, store: &Store) -> impl Iterator<Item = u64> {
+        let listed = self.scope.listed(store).into_iter();
+        listed
+            .take(self.limit)
             .filter(|id| !self.known.contains_key(id) && !self.others.contains(id))
     }
 
@@ -209,7 +297,7 @@ impl MessageListState {
         }
         match self.wanted {
             Some(Part::More) => return Some(Job::Page(Part::More, self.next)),
-            Some(Part::All) if self.scope != MessageScope::Saved => {
+            Some(Part::All) if !self.scope.is_listed() => {
                 return Some(Job::Page(Part::All, None));
             }
             _ => {}
@@ -238,7 +326,7 @@ impl MessageListState {
                 self.stale.retain(|id| !ids.contains(id));
             }
             None => {
-                // nothing is saved
+                // nothing is listed
                 self.wanted = self.wanted.filter(|_| self.is_running || self.failed);
                 return None;
             }
@@ -248,7 +336,7 @@ impl MessageListState {
         job
     }
 
-    fn finish(&mut self, job: Job, answer: Option<Answer>) {
+    fn finish(&mut self, job: Job, answer: Option<Answer>, store: &Store) {
         self.is_running = false;
         let Some(answer) = answer else {
             // unless a new snapshot wants everything anyway
@@ -280,12 +368,16 @@ impl MessageListState {
             }
         }
         for message in answer.messages {
-            self.add(message);
+            self.add(message, store);
         }
     }
 
-    fn add(&mut self, message: Message) {
-        if self.deleted.contains(&message.id) || !belongs(self.scope, self.self_id, &message) {
+    fn add(&mut self, message: Message, store: &Store) {
+        let is_followed =
+            self.scope.has_followed() && is_in_followed(store, self.self_id, &message);
+        if self.deleted.contains(&message.id)
+            || !belongs(self.scope, self.self_id, &message, is_followed)
+        {
             return;
         }
         let content = Arc::new(parse(&message.content, &self.realm));
@@ -299,11 +391,11 @@ impl MessageListState {
             EventData::Message { message, flags, .. } => {
                 let mut message = (*message).clone();
                 message.flags.clone_from(flags);
-                if self.scope != MessageScope::Saved
-                    && is_visible(self.scope, self.self_id, store, &message)
+                // a list by ids asks for what it misses
+                if !self.scope.is_listed() && is_visible(self.scope, self.self_id, store, &message)
                 {
                     self.fresh.insert(message.id);
-                    self.add(message);
+                    self.add(message, store);
                 }
             }
             EventData::UpdateMessage {
@@ -312,11 +404,21 @@ impl MessageListState {
                 flags,
                 ..
             } => {
-                let is_new = self.scope == MessageScope::Mentions && has_mention(flags);
+                let is_new = self.scope.has_mentions() && has_mention(flags);
                 let changed = message_ids.iter().chain([message_id]);
                 let known = changed.filter(|id| self.known.contains_key(id));
                 self.stale.extend(known);
                 self.stale.extend(is_new.then_some(message_id));
+                if self.scope.has_followed() && topic_move(event).is_some() {
+                    self.reload();
+                }
+            }
+            EventData::UserTopic { user_topic } => {
+                let topic = TopicKey::new(&*user_topic.topic_name);
+                let place = Conversation::Topic(user_topic.stream_id, topic);
+                if self.scope.has_followed() && is_followed(store, &place) {
+                    self.reload();
+                }
             }
             EventData::DeleteMessage { message_ids, .. } => {
                 self.known.retain(|id, _| !message_ids.contains(id));
@@ -325,7 +427,7 @@ impl MessageListState {
             }
             EventData::FlagsAdded { flag, messages, .. }
             | EventData::FlagsRemoved { flag, messages, .. } => {
-                if self.scope == MessageScope::Mentions && is_mention(flag) {
+                if self.scope.has_mentions() && is_mention(flag) {
                     self.stale.extend(messages);
                 }
                 if self.scope == MessageScope::Saved && flag == "starred" {
@@ -338,8 +440,7 @@ impl MessageListState {
             // the event does not say whose message it is
             EventData::ReactionAdded { message_id, .. }
             | EventData::ReactionRemoved { message_id, .. } => {
-                let is_ours =
-                    self.scope == MessageScope::Reactions && !self.others.contains(message_id);
+                let is_ours = self.scope.has_reactions() && !self.others.contains(message_id);
                 if is_ours || self.known.contains_key(message_id) {
                     self.stale.insert(*message_id);
                 }
@@ -349,24 +450,33 @@ impl MessageListState {
     }
 
     fn rows(&self, store: &Store) -> Vec<MessageListRow> {
-        let is_saved = self.scope == MessageScope::Saved;
+        let listed = self.scope.listed(store);
+        let shown: HashSet<_> = listed.iter().copied().collect();
         let known = self.known.iter().rev();
         let known = known.filter(|(id, known)| {
-            (!is_saved || store.starred.contains(id))
+            (!self.scope.is_listed() || shown.contains(id))
                 && is_visible(self.scope, self.self_id, store, &known.message)
         });
         let rows = known.filter_map(|(id, known)| {
             let Known { message, content } = known;
+            let kind = match self.scope {
+                MessageScope::Activity | MessageScope::UnreadActivity => {
+                    let is_followed = is_in_followed(store, self.self_id, message);
+                    kind(self.self_id, message, is_followed)
+                }
+                _ => None,
+            };
             Some(MessageListRow::Message(Box::new(ListedMessage {
                 message: hit_with(store, &self.realm, message, content.clone())?,
                 is_unread: store.unreads.is_unread(*id) == Some(true),
                 reactions: reactions(&self.realm, &message.reactions, store),
+                kind,
             })))
         });
         let mut rows: Vec<_> = rows.collect();
         let is_missing = self.missing(store).next().is_some();
-        let has_more = match is_saved {
-            true => store.starred.len() > self.limit,
+        let has_more = match self.scope.is_listed() {
+            true => listed.len() > self.limit,
             false => self.next.is_some(),
         };
         if self.failed {
@@ -489,7 +599,7 @@ async fn load(client: Client, live: Arc<Live>, id: u64, wake: Arc<Notify>) {
         }
         let live = &mut *live.lock();
         if let (Some(state), Some(store)) = (live.message_lists.get_mut(&id), &live.store) {
-            state.finish(job, answer.ok());
+            state.finish(job, answer.ok(), store);
             state.publish(store);
         }
     }
@@ -501,14 +611,22 @@ async fn page(
     self_id: u64,
     before: Option<u64>,
 ) -> zooslack_api::Result<Answer> {
-    let narrow = Narrow::default();
-    let narrow = match scope {
-        MessageScope::All => narrow.term("in", "home"),
-        MessageScope::Mentions => narrow.term("is", "mentioned"),
-        MessageScope::Reactions => narrow.term("sender", self_id).term("has", "reaction"),
-        MessageScope::Saved => narrow.term("is", "starred"),
-        MessageScope::Sent => narrow.term("sender", self_id),
-        MessageScope::Sender(user_id) => narrow.term("sender", user_id),
+    let narrow = Narrow::default;
+    let mentions = || narrow().term("is", "mentioned");
+    let followed = || narrow().term("is", "followed");
+    let reactions = || narrow().term("sender", self_id).term("has", "reaction");
+    // Zulip cannot look for one or the other in one request
+    let narrows = match scope {
+        MessageScope::All => vec![narrow().term("in", "home")],
+        MessageScope::Mentions => vec![mentions()],
+        MessageScope::Reactions => vec![reactions()],
+        MessageScope::Followed => vec![followed()],
+        MessageScope::Activity => vec![mentions(), followed(), reactions()],
+        MessageScope::Saved => vec![narrow().term("is", "starred")],
+        // the store knows them all
+        MessageScope::UnreadActivity => vec![],
+        MessageScope::Sent => vec![narrow().term("sender", self_id)],
+        MessageScope::Sender(user_id) => vec![narrow().term("sender", user_id)],
     };
     let mut answer = Answer {
         messages: vec![],
@@ -521,18 +639,42 @@ async fn page(
             num_before: PAGE as u32,
             num_after: 0,
         };
-        let page = fetch(client, &narrow, &range).await?;
-        let oldest = page.messages.first().map(|message| message.id);
-        answer.next = oldest.filter(|_| !page.found_oldest);
-        let messages = page.messages.into_iter();
+        let pages = match &narrows[..] {
+            [a, b, c] => {
+                let (a, b, c) = tokio::try_join!(
+                    fetch(client, a, &range),
+                    fetch(client, b, &range),
+                    fetch(client, c, &range)
+                )?;
+                vec![a, b, c]
+            }
+            [one] => vec![fetch(client, one, &range).await?],
+            _ => vec![],
+        };
+        let (messages, next) = merge(pages);
+        answer.next = next;
+        let messages = messages.into_iter();
         answer
             .messages
-            .extend(messages.filter(|m| belongs(scope, self_id, m)));
+            .extend(messages.filter(|m| belongs(scope, self_id, m, true)));
         if answer.next.is_none() || answer.messages.len() >= PAGE / 2 {
             break;
         }
     }
     Ok(answer)
+}
+
+/// One page of several, and where the next one starts. Leaves out what is older than the end of
+/// one that goes on: its own messages from that time are not known yet.
+fn merge(pages: Vec<MessagePage>) -> (Vec<Message>, Option<u64>) {
+    let unfinished = pages.iter().filter(|page| !page.found_oldest);
+    let next = unfinished
+        .filter_map(|page| page.messages.first().map(|m| m.id))
+        .max();
+    let messages = pages.into_iter().flat_map(|page| page.messages);
+    let messages = messages.filter(|m| next.is_none_or(|next| m.id >= next));
+    let messages: BTreeMap<_, _> = messages.map(|m| (m.id, m)).collect();
+    (messages.into_values().collect(), next)
 }
 
 #[cfg(test)]

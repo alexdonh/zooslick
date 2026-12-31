@@ -285,6 +285,8 @@ impl Render for MessagesView {
             let text = match self.scope {
                 MessageScope::All => "No messages yet.",
                 MessageScope::Mentions => "Messages that mention you show up here.",
+                MessageScope::Followed => "New messages in threads that you follow show up here.",
+                MessageScope::Activity | MessageScope::UnreadActivity => "Nothing new for you.",
                 MessageScope::Reactions => "Reactions to your messages show up here.",
                 MessageScope::Saved => "Save a message with its bookmark button to find it here.",
                 MessageScope::Sent => "Messages you send show up here.",

@@ -2,7 +2,7 @@
 
 use std::{
     cmp::Reverse,
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{
         Arc,
         atomic::{AtomicU64, Ordering},
@@ -14,8 +14,14 @@ use url::Url;
 use zooslack_api::{Anchor, Client, EventData, Message, Narrow, Range};
 
 use super::{
-    Availability, ListDiff, StatusEmoji, TimelineTarget, diff::Listener, people::status_emoji,
-    person, sidebar::dm_name, threads::split_name, timeline::fetch, topic_move,
+    Availability, ListDiff, StatusEmoji, TimelineTarget,
+    diff::Listener,
+    people::status_emoji,
+    person,
+    sidebar::dm_name,
+    threads::split_name,
+    timeline::{fetch, waiting_out_limits},
+    topic_move,
 };
 use crate::{
     AbortOnDrop, Core, Error, Result, content,
@@ -26,6 +32,8 @@ use crate::{
 /// Conversations per page of recent conversations.
 const PAGE: usize = 30;
 const MESSAGES: u32 = 100;
+/// Messages per request when their ids are known.
+const IDS: usize = 100;
 /// Requests for one page when one busy conversation dominates the timeline.
 const TRIES: u32 = 5;
 /// Characters of the latest message shown in recent conversations.
@@ -292,8 +300,11 @@ pub struct RecentConversation {
     pub unread: u32,
     pub mentions: u32,
     pub last_message_id: u64,
+    /// In [`Core::recent_dms`], "You", or empty if the name of the place says it.
     pub sender_name: String,
+    /// Of the sender.
     pub avatar_url: String,
+    /// Empty if it is not known, like `timestamp` 0.
     pub text: String,
     pub timestamp: i64,
 }
@@ -379,7 +390,15 @@ struct Page {
     next: Option<u64>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RecentScope {
+    All,
+    /// The store knows all of them, but not what was written last.
+    Dms,
+}
+
 pub(crate) struct RecentListState {
+    scope: RecentScope,
     self_id: u64,
     realm: Url,
     known: HashMap<Conversation, Last>,
@@ -388,14 +407,21 @@ pub(crate) struct RecentListState {
     running: Option<Part>,
     failed: Option<Part>,
     during_load: Vec<(Conversation, Last)>,
+    /// Last messages that the server does not have, as they were deleted.
+    gone: HashSet<u64>,
     wake: Arc<Notify>,
     listener: Listener<RecentRow>,
 }
 
 impl RecentListState {
-    fn new(self_id: u64, realm: Url) -> (Self, async_channel::Receiver<Vec<ListDiff<RecentRow>>>) {
+    fn new(
+        scope: RecentScope,
+        self_id: u64,
+        realm: Url,
+    ) -> (Self, async_channel::Receiver<Vec<ListDiff<RecentRow>>>) {
         let (listener, updates) = Listener::new();
         let state = Self {
+            scope,
             self_id,
             realm,
             known: HashMap::new(),
@@ -404,6 +430,7 @@ impl RecentListState {
             running: None,
             failed: None,
             during_load: vec![],
+            gone: HashSet::new(),
             wake: Arc::default(),
             listener,
         };
@@ -413,6 +440,42 @@ impl RecentListState {
     pub fn reload(&mut self) {
         self.wanted = Some(Part::All);
         self.failed = None;
+        self.gone.clear();
+    }
+
+    /// Direct messages, the latest first, with the ids of their last messages.
+    fn dms<'a>(&self, store: &'a Store) -> Vec<(&'a Vec<u64>, u64)> {
+        let dms = store.recent_dms.iter().map(|(ids, last)| (ids, *last));
+        let mut dms: Vec<_> = dms.filter(|(ids, _)| !store.is_dm_muted(ids)).collect();
+        dms.sort_by_key(|(_, last)| Reverse(*last));
+        dms
+    }
+
+    /// Last messages of direct messages to ask for.
+    fn missing(&self, store: &Store, part: Part) -> Vec<u64> {
+        let dms = self.dms(store).into_iter().filter(|(ids, last)| {
+            let known = self.known.get(&Conversation::Dm((*ids).clone()));
+            let is_known = part == Part::More && known.is_some_and(|known| known.id >= *last);
+            !is_known && !self.gone.contains(last)
+        });
+        dms.map(|(_, last)| last).take(IDS).collect()
+    }
+
+    fn finish_dms(&mut self, asked: &[u64], messages: Option<Vec<Message>>, store: &Store) {
+        let page = messages.map(|messages| {
+            let found: HashSet<_> = messages.iter().map(|m| m.id).collect();
+            let gone = asked.iter().filter(|id| !found.contains(id));
+            self.gone.extend(gone);
+            let messages = messages.iter();
+            let items = messages.filter_map(|m| entry(m, self.self_id, &self.realm));
+            Page {
+                items: items.collect(),
+                next: None,
+            }
+        });
+        self.finish(page);
+        // any id will do
+        self.next = self.missing(store, Part::More).first().copied();
     }
 
     pub fn retry(&mut self) {
@@ -467,6 +530,9 @@ impl RecentListState {
                 let Some((place, last)) = entry(message, self.self_id, &self.realm) else {
                     return;
                 };
+                if self.scope == RecentScope::Dms && !matches!(place, Conversation::Dm(_)) {
+                    return;
+                }
                 if !store.is_muted(&place) {
                     if self.running.is_some() {
                         self.during_load.push((place.clone(), last.clone()));
@@ -507,16 +573,31 @@ impl RecentListState {
     }
 
     fn rows(&self, store: &Store) -> Vec<RecentRow> {
-        let mut items: Vec<_> = self
-            .known
-            .iter()
-            .filter(|(place, _)| !store.is_muted(place))
-            .collect();
-        items.sort_by_key(|(_, last)| Reverse(last.id));
+        let items: Vec<(Conversation, u64, Option<&Last>)> = match self.scope {
+            RecentScope::All => {
+                let known = self.known.iter();
+                let known = known.filter(|(place, _)| !store.is_muted(place));
+                let mut items: Vec<_> = known.collect();
+                items.sort_by_key(|(_, last)| Reverse(last.id));
+                let items = items.into_iter();
+                items
+                    .map(|(place, last)| (place.clone(), last.id, Some(last)))
+                    .collect()
+            }
+            RecentScope::Dms => {
+                let dms = self.dms(store).into_iter().map(|(ids, last)| {
+                    let place = Conversation::Dm(ids.clone());
+                    let known = self.known.get(&place);
+                    (place, last, known)
+                });
+                dms.collect()
+            }
+        };
 
         let mut rows: Vec<_> = items
             .into_iter()
-            .filter_map(|(place, last)| {
+            .filter_map(|(place, last_message_id, last)| {
+                let place = &place;
                 let place_row = match place {
                     Conversation::Topic(channel_id, topic) => {
                         let channel = store.channels.by_id.get(channel_id)?;
@@ -553,19 +634,39 @@ impl RecentListState {
                     Conversation::NewThread(_) => return None,
                 };
                 let Count { unread, mentions } = store.unreads.count(place);
-                let (sender_name, avatar_url) = person(
+                let Some(last) = last else {
+                    return Some(RecentRow::Conversation(Box::new(RecentConversation {
+                        place: place_row,
+                        unread,
+                        mentions,
+                        last_message_id,
+                        sender_name: String::new(),
+                        avatar_url: String::new(),
+                        text: String::new(),
+                        timestamp: 0,
+                    })));
+                };
+                let (mut sender_name, avatar_url) = person(
                     store,
                     &self.realm,
                     last.sender_id,
                     &last.sender_name,
                     last.avatar_url.as_deref(),
                 );
+                if self.scope == RecentScope::Dms {
+                    if last.sender_id == store.user_id {
+                        sender_name = "You".into();
+                    } else if matches!(place, Conversation::Dm(others) if others.len() < 2) {
+                        // the row has their name already
+                        sender_name.clear();
+                    }
+                }
                 let is_hidden = store.users.muted.contains(&last.sender_id);
                 Some(RecentRow::Conversation(Box::new(RecentConversation {
                     place: place_row,
                     unread,
                     mentions,
-                    last_message_id: last.id,
+                    last_message_id,
                     sender_name: if is_hidden {
                         "Muted person".into()
                     } else {
@@ -611,10 +712,16 @@ pub struct RecentList {
 }
 
 impl RecentList {
-    fn open(rt: &Runtime, client: Client, live: Arc<Live>, self_id: u64) -> Self {
+    fn open(
+        rt: &Runtime,
+        client: Client,
+        live: Arc<Live>,
+        scope: RecentScope,
+        self_id: u64,
+    ) -> Self {
         static NEXT_ID: AtomicU64 = AtomicU64::new(0);
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let (mut state, updates) = RecentListState::new(self_id, client.realm().clone());
+        let (mut state, updates) = RecentListState::new(scope, self_id, client.realm().clone());
         let wake = state.wake.clone();
         {
             let live = &mut *live.lock();
@@ -658,12 +765,31 @@ async fn load(client: Client, live: Arc<Live>, id: u64, self_id: u64, wake: Arc<
             let Some(state) = live.recent_lists.get_mut(&id) else {
                 return;
             };
-            live.store.as_ref().and_then(|_| state.next_load())
+            live.store.as_ref().and_then(|store| {
+                let (part, before) = state.next_load()?;
+                let is_dms = state.scope == RecentScope::Dms;
+                Some((before, is_dms.then(|| state.missing(store, part))))
+            })
         };
-        let Some((_, before)) = next else {
+        let Some((before, dms)) = next else {
             wake.notified().await;
             continue;
         };
+        if let Some(ids) = dms {
+            let messages = match &ids[..] {
+                [] => Ok(vec![]),
+                ids => waiting_out_limits(|| client.messages_by_id(ids)).await,
+            };
+            if let Err(e) = &messages {
+                tracing::warn!("cannot load the last direct messages: {e}");
+            }
+            let live = &mut *live.lock();
+            if let (Some(state), Some(store)) = (live.recent_lists.get_mut(&id), &live.store) {
+                state.finish_dms(&ids, messages.ok(), store);
+                state.publish(store);
+            }
+            continue;
+        }
         let page = fetch_recent(&client, self_id, before).await;
         if let Err(e) = &page {
             tracing::warn!("cannot load recent conversations: {e}");
@@ -727,11 +853,21 @@ impl Core {
 
     /// Live list of recent conversations (channel topics and DMs), newest first.
     pub fn recent_conversations(&self, account_id: i64) -> Result<RecentList> {
+        self.recent(account_id, RecentScope::All)
+    }
+
+    /// Live list of all direct messages, the latest first. What was written last comes a moment
+    /// later.
+    pub fn recent_dms(&self, account_id: i64) -> Result<RecentList> {
+        self.recent(account_id, RecentScope::Dms)
+    }
+
+    fn recent(&self, account_id: i64, scope: RecentScope) -> Result<RecentList> {
         let self_id = self.session.user_id(account_id)?;
         let connections = self.connections.lock();
         let connection = connections.get(&account_id).ok_or(Error::NotConnected)?;
         let (client, live) = (connection.client.clone(), connection.live.clone());
-        Ok(RecentList::open(&self.rt, client, live, self_id))
+        Ok(RecentList::open(&self.rt, client, live, scope, self_id))
     }
 }
 
@@ -889,7 +1025,7 @@ mod tests {
         let mut s = snapshot();
         s.unread_msgs = Default::default();
         let mut store = Store::new(s);
-        let (mut state, updates) = RecentListState::new(ME, realm());
+        let (mut state, updates) = RecentListState::new(RecentScope::All, ME, realm());
         let (part, before) = state.next_load().unwrap();
         assert_eq!((part, before), (Part::All, None));
 
@@ -954,6 +1090,76 @@ mod tests {
                 "#general/ALPHA (3)",
             ]
         );
+    }
+
+    #[test]
+    fn dms_show_at_once_and_get_their_last_messages() {
+        let mut s = snapshot();
+        s.unread_msgs = Default::default();
+        let mut store = Store::new(s);
+        store.recent_dms.clear();
+        store.recent_dms.insert(vec![BOB], 5);
+        store.recent_dms.insert(vec![CAROL], 7);
+        store.recent_dms.insert(vec![BOB, CAROL], 6);
+        let (mut state, updates) = RecentListState::new(RecentScope::Dms, ME, realm());
+        let mut list = vec![];
+        let mut shown = |state: &mut RecentListState, store: &Store| -> Vec<String> {
+            state.publish(store);
+            while let Ok(diffs) = updates.try_recv() {
+                super::super::apply(&mut list, diffs);
+            }
+            let rows = list.iter().map(|row| match row {
+                RecentRow::Conversation(c) => match &c.place {
+                    RecentPlace::Dm { name, .. } => format!("{name}|{}|{}", c.sender_name, c.text),
+                    RecentPlace::Topic { .. } => "topic".into(),
+                },
+                RecentRow::Loading => "loading".into(),
+                RecentRow::LoadMore { failed } => format!("more {failed}"),
+            });
+            rows.collect()
+        };
+        assert_eq!(
+            shown(&mut state, &store),
+            ["Carol||", "Bob, Carol||", "Bob||"]
+        );
+
+        let (part, _) = state.next_load().unwrap();
+        let ids = state.missing(&store, part);
+        assert_eq!(ids, [7, 6, 5]);
+        let message = |id, dm: &[u64], sender: u64| -> Message {
+            let mut json = msg(id, None, Some(dm), &[])["message"].clone();
+            json["sender_id"] = sender.into();
+            serde_json::from_value(json).unwrap()
+        };
+        // 7 was deleted
+        let found = vec![message(6, &[BOB, CAROL], BOB), message(5, &[BOB], ME)];
+        state.finish_dms(&ids, Some(found), &store);
+        assert_eq!(state.next, None);
+        assert_eq!(
+            shown(&mut state, &store),
+            ["Carol||", "Bob, Carol|Bob|message 6", "Bob|You|message 5"]
+        );
+
+        for event in [
+            msg(8, None, Some(&[BOB]), &[]),
+            msg(9, Some((GENERAL, "")), None, &[]),
+        ] {
+            let mut event = event;
+            event["id"] = 0.into();
+            let data = Event::from_json(event).unwrap().data;
+            store.apply(data.clone()).unwrap();
+            state.apply(&data, &store);
+        }
+        assert_eq!(
+            shown(&mut state, &store),
+            ["Bob||message 8", "Carol||", "Bob, Carol|Bob|message 6"]
+        );
+        // offline the names stay
+        state.reload();
+        let (part, _) = state.next_load().unwrap();
+        let ids = state.missing(&store, part);
+        state.finish_dms(&ids, None, &store);
+        assert_eq!(shown(&mut state, &store).last().unwrap(), "more true");
     }
 
     #[test]

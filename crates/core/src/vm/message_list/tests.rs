@@ -69,7 +69,8 @@ impl List {
 
     fn finish(&mut self, job: Job, messages: Vec<Value>, next: Option<u64>) {
         let messages = serde_json::from_value(messages.into()).unwrap();
-        self.state.finish(job, Some(Answer { messages, next }));
+        let answer = Answer { messages, next };
+        self.state.finish(job, Some(answer), &self.store);
     }
 
     fn shown(&mut self) -> Vec<String> {
@@ -106,6 +107,113 @@ fn mine(id: u64, reactions: &[u64]) -> Value {
     message["sender_id"] = ME.into();
     message["reactions"] = reactions.iter().map(|user| reaction(*user)).collect();
     message
+}
+
+fn follow(topic: &str, policy: u8) -> Value {
+    json!({"type": "user_topic", "stream_id": GENERAL, "topic_name": topic,
+        "last_updated": 0, "visibility_policy": policy})
+}
+
+fn kinds(list: &List) -> Vec<(u64, Option<ActivityKind>)> {
+    let rows = list.rows.iter().filter_map(|row| match row {
+        MessageListRow::Message(row) => Some((row.message.message_id, row.kind)),
+        _ => None,
+    });
+    rows.collect()
+}
+
+#[test]
+fn activity_has_all_kinds() {
+    let mut list = List::new(MessageScope::Activity, &[]);
+    list.event(follow("a", 3));
+    let found = vec![
+        message(13, "in a thread", &[]),
+        message(12, "for me", &["mentioned"]),
+        mine(11, &[BOB]),
+        // of ours nobody needs to tell us
+        mine(10, &[ME]),
+    ];
+    list.answer(found, None);
+    list.shown();
+    let (mention, thread, reaction) = (
+        Some(ActivityKind::Mention),
+        Some(ActivityKind::Thread),
+        Some(ActivityKind::Reaction),
+    );
+    assert_eq!(kinds(&list), [(13, thread), (12, mention), (11, reaction)]);
+
+    list.event(json!({"type": "message", "flags": [], "message": message(20, "new", &[])}));
+    let mut elsewhere = message(21, "elsewhere", &[]);
+    elsewhere["subject"] = "b".into();
+    list.event(json!({"type": "message", "flags": [], "message": elsewhere}));
+    list.shown();
+    assert_eq!(kinds(&list)[0], (20, thread));
+
+    // no longer followed
+    list.event(follow("a", 0));
+    list.shown();
+    assert_eq!(kinds(&list), [(12, mention), (11, reaction)]);
+    // followed again: asks for what it does not have
+    list.event(follow("a", 3));
+    assert_eq!(list.start(), Job::Page(Part::All, None));
+}
+
+#[test]
+fn unread_activity_goes_when_it_is_read() {
+    let mut list = List::new(MessageScope::UnreadActivity, &[]);
+    assert!(list.shown().is_empty());
+    list.event(follow("a", 3));
+    let mut elsewhere = message(21, "elsewhere", &[]);
+    elsewhere["subject"] = "b".into();
+    let mut mention = elsewhere.clone();
+    mention["id"] = 22.into();
+    let thread = message(20, "in a thread", &[]);
+    list.event(json!({"type": "message", "flags": [], "message": thread}));
+    list.event(json!({"type": "message", "flags": [], "message": elsewhere}));
+    list.event(json!({"type": "message", "flags": ["mentioned"], "message": mention}));
+    mention["flags"] = json!(["mentioned"]);
+    assert_eq!(list.shown(), ["loading"]);
+    let job = list.answer(vec![thread, mention], None);
+    assert_eq!(job, Job::Ids(vec![22, 20]));
+    list.shown();
+    let shown = [
+        (22, Some(ActivityKind::Mention)),
+        (20, Some(ActivityKind::Thread)),
+    ];
+    assert_eq!(kinds(&list), shown);
+    list.flags("add", "read", &[22]);
+    list.shown();
+    assert_eq!(kinds(&list), shown[1..]);
+}
+
+#[test]
+fn pages_of_several_kinds_end_together() {
+    let page = |ids: &[u64], found_oldest| MessagePage {
+        messages: ids
+            .iter()
+            .map(|id| serde_json::from_value(message(*id, "x", &[])).unwrap())
+            .collect(),
+        anchor: 0,
+        found_anchor: false,
+        found_oldest,
+        found_newest: true,
+        history_limited: false,
+    };
+    let ids = |pages| {
+        let (messages, next) = merge(pages);
+        (messages.iter().map(|m| m.id).collect::<Vec<_>>(), next)
+    };
+    // between 5 and 20 the first may have more
+    let pages = vec![
+        page(&[20, 30], false),
+        page(&[5, 25, 30], false),
+        page(&[1, 28], true),
+    ];
+    assert_eq!(ids(pages), (vec![20, 25, 28, 30], Some(20)));
+    assert_eq!(
+        ids(vec![page(&[3], true), page(&[], true)]),
+        (vec![3], None)
+    );
 }
 
 #[test]
@@ -160,7 +268,7 @@ fn a_new_snapshot_loads_again_but_keeps_what_is_newer() {
     // one that fails waits until something changes
     list.state.reload();
     let job = list.start();
-    list.state.finish(job, None);
+    list.state.finish(job, None, &list.store);
     assert_eq!(list.state.start(&list.store), None);
     assert_eq!(list.shown(), ["20 new 0", "9 a 0", "more true"]);
     list.state.more(&list.store);

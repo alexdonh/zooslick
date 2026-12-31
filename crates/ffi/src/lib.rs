@@ -22,14 +22,14 @@ use zooslack_core::{
     content::{self, Block},
     gif_markdown,
     vm::{
-        CHANNEL_COLORS, ChannelItem, ChannelLevel, CodePlayground, Completion, DraftId,
+        self, CHANNEL_COLORS, ChannelItem, ChannelLevel, CodePlayground, Completion, DraftId,
         EmojiSection, FileFilter, FilePage, Format, GroupRow, InviteRow, MessageScope, MoveScope,
-        MyFiles, PersonRow, Poll, PollOption, Profile, ReportOption, STATUS_CHOICES, Section,
-        ServerBoolSetting, SidebarFilter, SnippetRow, SwitcherRow, ThreadLevel, ThreadScope,
-        ThreadState, TimeChoice, TimelineStart, TimelineTarget, Title, TodoList, UnreadOverview,
-        UploadError, VersionRow, format_bytes, format_poll, format_todo, global_time,
-        html_to_markdown, link_over_selection, local_timestamp, next_morning, time_choices,
-        timezones, toggle_format,
+        MyFiles, PersonRow, Poll, PollOption, Profile, ReportOption, STATUS_CHOICES, SearchFilter,
+        SearchFilterKind, Section, ServerBoolSetting, SidebarFilter, SnippetRow, SwitcherRow,
+        ThreadLevel, ThreadScope, ThreadState, TimeChoice, TimelineStart, TimelineTarget, Title,
+        TodoList, UnreadOverview, UploadError, VersionRow, format_bytes, format_poll, format_todo,
+        global_time, html_to_markdown, link_over_selection, local_timestamp, next_morning,
+        time_choices, timezones, toggle_format,
     },
 };
 
@@ -469,6 +469,22 @@ impl ZooslackCore {
     ) -> FfiResult<Arc<FfiRecentList>> {
         catch_sync(|| {
             let list = self.core.recent_conversations(account_id)?;
+            Ok(FfiRecentList::new(
+                &self.core.runtime_handle(),
+                list,
+                listener,
+            ))
+        })
+    }
+
+    /// All direct messages with what was written last.
+    pub fn open_recent_dms(
+        &self,
+        account_id: i64,
+        listener: Arc<dyn RecentListener>,
+    ) -> FfiResult<Arc<FfiRecentList>> {
+        catch_sync(|| {
+            let list = self.core.recent_dms(account_id)?;
             Ok(FfiRecentList::new(
                 &self.core.runtime_handle(),
                 list,
@@ -967,6 +983,23 @@ impl ZooslackCore {
             Ok(core.search(account_id, &query.into(), before).await?.into())
         })
         .await
+    }
+
+    pub fn recent_searches(&self, account_id: i64) -> FfiResult<Vec<String>> {
+        catch_sync(|| Ok(self.core.recent_searches(account_id)?))
+    }
+
+    pub fn forget_searches(&self, account_id: i64) -> FfiResult<()> {
+        catch_sync(|| Ok(self.core.forget_searches(account_id)?))
+    }
+
+    pub fn with_search_filter(
+        &self,
+        account_id: i64,
+        text: String,
+        filter: SearchFilter,
+    ) -> FfiResult<String> {
+        catch_sync(|| Ok(self.core.with_search_filter(account_id, &text, &filter)?))
     }
 
     // --- Drafts, scheduled messages, reminders ---
@@ -1864,6 +1897,22 @@ pub fn channel_colors() -> Vec<FfiColorOption> {
             name: (*name).to_owned(),
         })
         .collect()
+}
+
+/// `color` as it is seen well on `background`, for the symbols of channels.
+#[uniffi::export]
+pub fn legible_color(color: String, background: String) -> String {
+    vm::legible_color(&color, &background)
+}
+
+#[uniffi::export]
+pub fn search_filters(text: String) -> Vec<SearchFilterKind> {
+    vm::search_filters(&text)
+}
+
+#[uniffi::export]
+pub fn without_search_filter(text: String, kind: SearchFilterKind) -> String {
+    vm::without_search_filter(&text, kind)
 }
 
 #[uniffi::export]

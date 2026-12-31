@@ -26,7 +26,7 @@ pub(crate) mod unreads;
 use url::Url;
 
 pub use accounts::AccountRow;
-pub use channels::{CHANNEL_COLORS, ChannelDetails, ChannelItem, ChannelLevel};
+pub use channels::{CHANNEL_COLORS, ChannelDetails, ChannelItem, ChannelLevel, legible_color};
 pub use composer::{
     Attachment, AttachmentState, Blocked, Completion, CompletionKind, Completions, Composer,
     ComposerState, Edit, Format, MAX_SNIPPET_TITLE, SnippetRow, UploadError, format_poll,
@@ -39,7 +39,7 @@ pub use emoji::{EmojiCategory, EmojiSection};
 pub use files::{FileFilter, FilePage, MyFile, MyFiles, SharedFile, format_bytes};
 pub(crate) use message::title;
 pub use message::{CodePlayground, MoveOptions, MoveScope, Opening, ReportOption, Title};
-pub use message_list::{ListedMessage, MessageList, MessageListRow, MessageScope};
+pub use message_list::{ActivityKind, ListedMessage, MessageList, MessageListRow, MessageScope};
 pub use people::{
     Availability, GroupRow, InviteCapabilities, InviteRole, InviteRow, MAX_STATUS, PersonRow,
     Profile, ProfileRow, STATUS_CHOICES, StatusEmoji,
@@ -48,7 +48,10 @@ pub use planned::{
     ReminderRow, ScheduledRow, TimeChoice, local_timestamp, next_morning, time_choices,
 };
 pub use poll::{Poll, PollOption};
-pub use search::{SearchHit, SearchPage, SearchQuery};
+pub use search::{
+    SearchFilter, SearchFilterKind, SearchHit, SearchPage, SearchQuery, search_filters,
+    without_search_filter,
+};
 pub use settings::{
     AccountSettings, EditableProfileField, MutedPerson, NotificationSettings, PrivacySettings,
     ServerBoolSetting, timezones,

@@ -349,3 +349,72 @@ fn live_each_filter_finds_seeded_messages() {
 fn tomorrow() -> NaiveDate {
     Utc::now().date_naive() + Days::new(2)
 }
+
+#[test]
+fn chosen_filters_are_written_and_found_again() {
+    let store = store(&[(BOB, "Bob B"), (CAROL, "bob b")]);
+    let today = NaiveDate::from_ymd_opt(2026, 12, 25).unwrap();
+    let with = |text: &str, filter| with_filter(&store, text, &filter, today);
+    // others have this name too
+    let from = with("a  \"b c\" from:me", SearchFilter::From { user_id: BOB });
+    assert_eq!(from, "a \"b c\" from:\"Bob B|9\"");
+    let find = |text: &str| wanted(&store, text, None).unwrap();
+    assert_eq!(
+        find(&from).narrow,
+        all().term("sender", BOB).term("search", "a \"b c\"")
+    );
+    let topic = TimelineTarget::Topic {
+        channel_id: GENERAL,
+        topic: String::new(),
+    };
+    let place = with("", SearchFilter::In { target: topic });
+    assert_eq!(find(&place).narrow, all().channel(GENERAL));
+    let person = TimelineTarget::Dm {
+        user_ids: vec![CAROL],
+    };
+    let place = with(&place, SearchFilter::In { target: person });
+    assert_eq!(find(&place).narrow, all().dm(&[CAROL]));
+    let has = with(
+        "x",
+        SearchFilter::Has {
+            what: "file".into(),
+        },
+    );
+    assert_eq!(has, "x has:file");
+    let days = with("x before:today", SearchFilter::Days { count: 1 });
+    assert_eq!(days, "x after:2026-12-24");
+    // the start of today
+    assert_eq!(find(&days).from, Some(DAY + 86_400));
+
+    assert_eq!(search_filters(&from), [SearchFilterKind::From]);
+    assert_eq!(
+        search_filters("after:today before:today in:#x"),
+        [SearchFilterKind::Date, SearchFilterKind::In]
+    );
+    assert_eq!(
+        without_search_filter(&from, SearchFilterKind::From),
+        "a \"b c\""
+    );
+    assert_eq!(
+        without_search_filter("in:#\"a b\" c", SearchFilterKind::Has),
+        "in:#\"a b\" c"
+    );
+}
+
+#[test]
+fn searches_are_remembered() {
+    let core = core_with(Default::default());
+    let sql = "INSERT INTO accounts VALUES (1, 'https://a.example/', '', '', 8, '', 517, '', 0)";
+    core.session.db.lock().execute(sql, []).unwrap();
+    let account = 1;
+    for text in ["a", "b", "a"] {
+        core.remember_search(account, text).unwrap();
+    }
+    assert_eq!(core.recent_searches(account).unwrap(), ["a", "b"]);
+    for n in 0..20 {
+        core.remember_search(account, &n.to_string()).unwrap();
+    }
+    assert_eq!(core.recent_searches(account).unwrap().len(), RECENT);
+    core.forget_searches(account).unwrap();
+    assert!(core.recent_searches(account).unwrap().is_empty());
+}

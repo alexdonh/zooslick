@@ -240,6 +240,12 @@ impl Unreads {
             .copied()
     }
 
+    /// Those that mention us, in no order.
+    pub fn mentioning(&self) -> impl Iterator<Item = u64> + '_ {
+        let ids = self.mentions.iter().copied();
+        ids.filter(|id| self.places.contains_key(id))
+    }
+
     /// Also of muted places.
     pub fn count(&self, place: &Conversation) -> Count {
         let ids = self.by_conversation.get(place).into_iter().flatten();

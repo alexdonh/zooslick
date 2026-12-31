@@ -99,6 +99,45 @@ fn is_valid_hex_color(color: &str) -> bool {
     (hex.len() == 3 || hex.len() == 6) && hex.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
+/// The colour, darker or lighter if a symbol in it would be hard to see on `background`.
+pub fn legible_color(color: &str, background: &str) -> String {
+    fn channels(color: &str) -> Option<[f64; 3]> {
+        let hex = color
+            .strip_prefix('#')
+            .filter(|_| is_valid_hex_color(color))?;
+        let digit = |i: usize| u8::from_str_radix(&hex[i..=i], 16).map_or(0., f64::from);
+        Some(match hex.len() {
+            3 => [0, 1, 2].map(|i| digit(i) * 17.),
+            _ => [0, 2, 4].map(|i| digit(i) * 16. + digit(i + 1)),
+        })
+    }
+    // as WCAG measures it
+    fn luminance(color: [f64; 3]) -> f64 {
+        let [r, g, b] = color.map(|c| match c / 255. {
+            c if c <= 0.04045 => c / 12.92,
+            c => ((c + 0.055) / 1.055).powf(2.4),
+        });
+        0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+    let (Some(from), Some(background)) = (channels(color), channels(background)) else {
+        return color.to_owned();
+    };
+    let behind = luminance(background);
+    let contrast = |color| {
+        let own = luminance(color);
+        (own.max(behind) + 0.05) / (own.min(behind) + 0.05)
+    };
+    // where 3 : 1 is possible at all: with black or with white
+    let end = if behind > 0.18 { 0. } else { 255. };
+    let steps = (0..=20).map(|step| {
+        let part = f64::from(step) / 20.;
+        from.map(|c| (c + (end - c) * part).round())
+    });
+    let mut steps = steps.skip_while(|color| contrast(*color) < 3.);
+    let [r, g, b] = steps.next().unwrap_or([end; 3]).map(|c| c as u8);
+    format!("#{r:02x}{g:02x}{b:02x}")
+}
+
 const ARCHIVED: &str = "This channel is archived.";
 
 fn refuse(is_allowed: bool, why: &str) -> Refusal {

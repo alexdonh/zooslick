@@ -5,12 +5,12 @@ use zooslack_core::{
     CallProvider, GifProvider,
     content::Block,
     vm::{
-        AccountSettings, Attachment, Blocked, ChannelDetails, ChannelLevel, Completion,
-        Completions, ComposerState, Edit, EditableProfileField, InviteCapabilities, ListedMessage,
-        MessageListRow, MessageRow, MoveOptions, MutedPerson, NotificationSettings, Opening,
-        OutboxRow, Poll, PrivacySettings, ReactionRow, RecentConversation, RecentRow, ReminderRow,
-        Row, ScheduledRow, SearchHit, SearchPage, SearchQuery, StatusEmoji, ThreadLevel, ThreadRow,
-        TimelineTarget, TimelineUpdate, Title, TodoList,
+        AccountSettings, ActivityKind, Attachment, Blocked, ChannelDetails, ChannelLevel,
+        Completion, Completions, ComposerState, Edit, EditableProfileField, InviteCapabilities,
+        ListedMessage, MessageListRow, MessageRow, MoveOptions, MutedPerson, NotificationSettings,
+        Opening, OutboxRow, Poll, PrivacySettings, ReactionRow, RecentConversation, RecentRow,
+        ReminderRow, Row, ScheduledRow, SearchHit, SearchPage, SearchQuery, StatusEmoji,
+        ThreadLevel, ThreadRow, TimelineTarget, TimelineUpdate, Title, TodoList,
     },
 };
 
@@ -408,6 +408,7 @@ pub struct FfiListedMessage {
     pub message: FfiSearchHit,
     pub is_unread: bool,
     pub reactions: Vec<FfiReactionRow>,
+    pub kind: Option<ActivityKind>,
 }
 
 impl From<ListedMessage> for FfiListedMessage {
@@ -416,6 +417,7 @@ impl From<ListedMessage> for FfiListedMessage {
             message: m.message.into(),
             is_unread: m.is_unread,
             reactions: m.reactions.into_iter().map(Into::into).collect(),
+            kind: m.kind,
         }
     }
 }

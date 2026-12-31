@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use chrono::{DateTime, Local, NaiveDate, TimeZone};
+use chrono::{DateTime, Days, Local, NaiveDate, TimeZone};
 use url::Url;
 use zooslack_api::{Anchor, Client, Message, MessagePage, Narrow, Range};
 
@@ -17,6 +17,9 @@ use crate::{
 };
 
 const PAGE: u32 = 30;
+/// Searches to offer again.
+const RECENT: usize = 8;
+const RECENT_KEY: &str = "recent_searches";
 /// Names to tell when several match.
 const NAMES: usize = 5;
 const HAS: [(&str, &str); 5] = [
@@ -82,14 +85,153 @@ impl Core {
         let (messages, next) = self
             .run(async move { Ok(find(&client, &wanted, before).await?) })
             .await?;
-        self.read_live(account_id, |live| {
+        let page = self.read_live(account_id, |live| {
             let store = live.store.as_ref().ok_or(Error::NotConnected)?;
-            let hits = messages
+            let hits: Vec<_> = messages
                 .iter()
                 .filter_map(|message| hit(store, live.realm(), message))
                 .collect();
-            Ok(SearchPage { hits, next })
+            Ok::<_, Error>(SearchPage { hits, next })
+        })??;
+        if before.is_none()
+            && let Err(e) = self.remember_search(account_id, query.text.trim())
+        {
+            tracing::warn!("cannot remember the search: {e}");
+        }
+        Ok(page)
+    }
+
+    /// The latest first.
+    pub fn recent_searches(&self, account_id: i64) -> crate::Result<Vec<String>> {
+        let saved = self.account_setting(account_id, RECENT_KEY)?;
+        let saved = saved.and_then(|json| serde_json::from_str(&json).ok());
+        Ok(saved.unwrap_or_default())
+    }
+
+    pub fn forget_searches(&self, account_id: i64) -> crate::Result<()> {
+        self.set_account_setting(account_id, RECENT_KEY, "[]")
+    }
+
+    fn remember_search(&self, account_id: i64, text: &str) -> crate::Result<()> {
+        let mut all = self.recent_searches(account_id)?;
+        all.retain(|old| old != text);
+        all.insert(0, text.to_owned());
+        all.truncate(RECENT);
+        let all = serde_json::Value::from(all).to_string();
+        self.set_account_setting(account_id, RECENT_KEY, &all)
+    }
+
+    /// `text` with this filter, in place of others of its kind.
+    pub fn with_search_filter(
+        &self,
+        account_id: i64,
+        text: &str,
+        filter: &SearchFilter,
+    ) -> crate::Result<String> {
+        self.read_live(account_id, |live| {
+            let store = live.store.as_ref().ok_or(Error::NotConnected)?;
+            Ok(with_filter(store, text, filter, Local::now().date_naive()))
         })?
+    }
+}
+
+/// What a person can choose instead of writing it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
+pub enum SearchFilter {
+    From {
+        user_id: u64,
+    },
+    /// A channel, or a person with whom we talk.
+    In {
+        target: TimelineTarget,
+    },
+    /// `link`, `file`, `image` or `reaction`.
+    Has {
+        what: String,
+    },
+    /// The last days with today; 1 is only today.
+    Days {
+        count: u32,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "uniffi", derive(uniffi::Enum))]
+pub enum SearchFilterKind {
+    From,
+    In,
+    Has,
+    Date,
+}
+
+/// The kinds of filters in a text.
+pub fn search_filters(text: &str) -> Vec<SearchFilterKind> {
+    let mut kinds = vec![];
+    for kind in split(text).iter().filter_map(|(f, _)| f.map(Filter::kind)) {
+        if !kinds.contains(&kind) {
+            kinds.push(kind);
+        }
+    }
+    kinds
+}
+
+pub fn without_search_filter(text: &str, kind: SearchFilterKind) -> String {
+    let parts = split(text).into_iter();
+    let parts = parts.filter(|(filter, _)| filter.is_none_or(|f| f.kind() != kind));
+    let parts = parts.map(|(filter, value)| match filter {
+        Some(filter) => filter.written(&value),
+        None => value,
+    });
+    parts.collect::<Vec<_>>().join(" ")
+}
+
+fn with_filter(store: &Store, text: &str, filter: &SearchFilter, today: NaiveDate) -> String {
+    // a name that others have too, or that cannot be in quotes, needs the id
+    let person = |id: &u64| {
+        let users = store.users.by_id.values();
+        let users = users.map(|user| (user.user_id, &*user.full_name));
+        exact(users, *id)
+    };
+    let (filter, value) = match filter {
+        SearchFilter::From { user_id } => (Filter::From, person(user_id)),
+        SearchFilter::In {
+            target:
+                TimelineTarget::Topic { channel_id, .. } | TimelineTarget::NewThread { channel_id, .. },
+        } => {
+            let channels = store.channels.by_id.values();
+            let channels = channels.map(|c| (c.stream_id, &*c.name));
+            (Filter::In, format!("#{}", exact(channels, *channel_id)))
+        }
+        SearchFilter::In {
+            target: TimelineTarget::Dm { user_ids },
+        } => {
+            let id = user_ids.first().unwrap_or(&store.user_id);
+            (Filter::In, format!("@{}", person(id)))
+        }
+        SearchFilter::Has { what } => (Filter::Has, what.clone()),
+        SearchFilter::Days { count } => {
+            let before = Days::new(u64::from((*count).max(1)));
+            let day = today.checked_sub_days(before).unwrap_or(today);
+            (Filter::After, day.to_string())
+        }
+    };
+    let rest = without_search_filter(text, filter.kind());
+    let written = filter.written(&value);
+    format!("{rest} {written}").trim_start().to_owned()
+}
+
+/// A name that finds only this one.
+fn exact<'a>(all: impl Iterator<Item = (u64, &'a str)>, id: u64) -> String {
+    let all: Vec<_> = all.collect();
+    let name = all.iter().find(|(theirs, _)| *theirs == id);
+    let name = name.map_or("", |(_, name)| *name);
+    let same = all.iter().filter(|(_, n)| fold(n) == fold(name)).count();
+    let start = name.split(['"', '“', '”', '„']).next().unwrap_or_default();
+    if same > 1 || start != name {
+        format!("{}|{id}", start.trim())
+    } else {
+        name.to_owned()
     }
 }
 
@@ -122,6 +264,33 @@ impl Filter {
             "after" => Self::After,
             _ => return None,
         })
+    }
+
+    fn kind(self) -> SearchFilterKind {
+        match self {
+            Self::From => SearchFilterKind::From,
+            Self::In => SearchFilterKind::In,
+            Self::Has => SearchFilterKind::Has,
+            Self::Before | Self::After => SearchFilterKind::Date,
+        }
+    }
+
+    /// The way back from [`split`].
+    fn written(self, value: &str) -> String {
+        let name = match self {
+            Self::From => "from",
+            Self::In => "in",
+            Self::Has => "has",
+            Self::Before => "before",
+            Self::After => "after",
+        };
+        let sign = usize::from(value.starts_with(['#', '@']));
+        let (sign, value) = value.split_at(sign);
+        if value.contains(char::is_whitespace) {
+            format!("{name}:{sign}\"{value}\"")
+        } else {
+            format!("{name}:{sign}{value}")
+        }
     }
 }
 

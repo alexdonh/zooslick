@@ -233,3 +233,21 @@ fn live_channel_of_ones_own() {
     }
     panic!("not archived");
 }
+
+#[test]
+fn symbols_of_channels_can_be_seen() {
+    let light = |hex: &str| legible_color(hex, "#ffffff");
+    let dark = |hex: &str| legible_color(hex, "#1a1d21");
+    // enough already
+    assert_eq!(light("#c2726a"), "#c2726a");
+    assert_eq!(dark("#fae589"), "#fae589");
+    assert_ne!(light("#fae589"), "#fae589");
+    assert_eq!(light("#ffffff"), light("#fff"));
+    assert_ne!(dark("#000000"), "#000000");
+    assert_eq!(light("blue"), "blue");
+    for (hex, name) in CHANNEL_COLORS {
+        // stays as it is when it is asked for again
+        assert_eq!(light(&light(hex)), light(hex), "{name}");
+        assert_eq!(dark(&dark(hex)), dark(hex), "{name}");
+    }
+}
