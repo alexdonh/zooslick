@@ -348,7 +348,8 @@ fn knows_which_notifications_can_go() {
     message["id"] = 5000.into();
     live.lock()
         .event(json!({"id": 1, "type": "message", "flags": [], "message": message}));
-    assert_eq!(core.no_longer_unread(1, vec![4999, 5000]).unwrap(), [4999]);
+    let gone = core.no_longer_unread(1, vec![4999, 5000, 5001]);
+    assert_eq!(gone.unwrap(), [4999]);
 }
 
 #[test]

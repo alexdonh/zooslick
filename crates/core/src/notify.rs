@@ -94,7 +94,9 @@ impl Core {
     pub fn no_longer_unread(&self, account_id: i64, message_ids: Vec<u64>) -> Result<Vec<u64>> {
         self.read_live(account_id, |live| {
             let store = live.current_store().ok_or(Error::NotConnected)?;
-            let is_read = |id: &u64| store.unreads.is_unread(*id) == Some(false);
+            // after a while in the background, one may have come that we have not heard of
+            let is_read =
+                |id: &u64| *id <= live.newest && store.unreads.is_unread(*id) == Some(false);
             Ok(message_ids.into_iter().filter(is_read).collect())
         })?
     }

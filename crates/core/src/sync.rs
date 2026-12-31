@@ -122,6 +122,8 @@ pub(crate) struct LiveData {
     pub to_follow: Vec<(u64, String)>,
     /// Unread messages that the person was told about.
     pub noticed: Vec<u64>,
+    /// The newest message that the server has told of. Of later ones we know nothing.
+    pub newest: u64,
     emoji_url: String,
     emoji_wanted: Arc<Notify>,
     /// Empty until it has come.
@@ -174,6 +176,7 @@ impl Live {
             outbox,
             to_follow: vec![],
             noticed: vec![],
+            newest: 0,
             emoji_url: String::new(),
             emoji_wanted: Arc::default(),
             emoji: Arc::default(),
@@ -237,6 +240,8 @@ impl LiveData {
                 new.thread_roots = old.unwrap_or_default().doubted();
                 *store = Some(new);
                 self.is_saved = false;
+                // -1 without any
+                self.newest = u64::try_from(snapshot.max_message_id).unwrap_or(0);
                 self.queue_id.clone_from(&snapshot.queue_id);
                 self.emoji_url.clone_from(&snapshot.server_emoji_data_url);
                 self.emoji_wanted.notify_one();
@@ -269,6 +274,9 @@ impl LiveData {
                     list.apply(&event.data, store);
                 }
                 self.cache.event(&event.data, store);
+                if let EventData::Message { message, .. } = &event.data {
+                    self.newest = self.newest.max(message.id);
+                }
                 self.notify(&event.data);
                 self.look_for_ours(&event.data);
                 if emoji_depend_on(&event.data) {
