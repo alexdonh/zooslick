@@ -12,6 +12,7 @@ pub mod gif;
 mod images;
 mod notify;
 mod presence;
+mod push;
 mod secret;
 mod session;
 mod store;
@@ -27,10 +28,12 @@ pub use call::{CallProvider, CreatedCall};
 pub use error::{Error, Result};
 pub use gif::{GifItem, GifPage, GifProvider, gif_markdown};
 pub use notify::Notice;
+pub use push::{PushNotification, PushSetup, PushState, open_push};
 pub use secret::SecretStore;
 pub use session::Account;
 pub use sync::ConnectionState;
 pub use zooslick_api as api;
+pub use zooslick_push_proto as push_proto;
 
 use db::Db;
 use images::ImageCache;
@@ -49,6 +52,7 @@ pub struct Core {
     images: Option<Arc<ImageCache>>,
     last_input: presence::LastInput,
     suspended: watch::Sender<bool>,
+    push_setup: watch::Sender<Option<PushSetup>>,
     /// Off for a share extension, which would delete or duplicate the drafts of the app.
     has_drafts: bool,
 }
@@ -77,6 +81,7 @@ impl Core {
             images: None,
             last_input: presence::LastInput::new(None),
             suspended: watch::Sender::new(false),
+            push_setup: watch::Sender::new(None),
             has_drafts: true,
         }
     }

@@ -78,6 +78,10 @@ pub enum Error {
     WrongRealm,
     #[error("not a valid sign-in link")]
     InvalidLoginLink,
+    #[error("notification: {0}")]
+    Push(#[from] zooslick_push_proto::Error),
+    #[error("no key for this notification")]
+    NoPushKey,
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -154,6 +158,7 @@ impl Error {
             }
             Self::EmptyThread => "This thread has no messages any more.",
             Self::InvalidLoginLink => "This is not a sign-in link. It starts with zulip://login.",
+            Self::Push(_) | Self::NoPushKey => "This notification cannot be read.",
         };
         text.into()
     }

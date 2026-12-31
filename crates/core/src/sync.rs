@@ -16,7 +16,7 @@ use url::Url;
 use zooslick_api::{Client, Effect, Error, Event, EventData, PresenceUpdate, Result, Snapshot};
 
 use crate::{
-    AbortOnDrop, Core, content, presence,
+    AbortOnDrop, Core, content, presence, push,
     session::Session,
     store::{
         Conversation, EmojiNames, Store, TopicKey,
@@ -64,7 +64,7 @@ pub enum ConnectionState {
 }
 
 pub(crate) struct Connection {
-    _tasks: [AbortOnDrop<()>; 6],
+    _tasks: [AbortOnDrop<()>; 7],
     wake: Arc<Notify>,
     pub client: Client,
     pub live: Arc<Live>,
@@ -131,6 +131,8 @@ pub(crate) struct LiveData {
     pub emoji_watchers: Vec<async_channel::Sender<()>>,
     /// For [`presence::keep`].
     presence_wanted: Arc<Notify>,
+    /// For [`push::keep`].
+    push_wanted: Arc<Notify>,
     /// See [`Core::changes`].
     watchers: Vec<async_channel::Sender<()>>,
     /// The open ones, by a number of our own.
@@ -178,6 +180,7 @@ impl Live {
             emoji_use: EmojiUse::default(),
             emoji_watchers: vec![],
             presence_wanted: Arc::default(),
+            push_wanted: Arc::default(),
             watchers: vec![],
             timelines: HashMap::new(),
             thread_lists: HashMap::new(),
@@ -238,6 +241,7 @@ impl LiveData {
                 self.emoji_url.clone_from(&snapshot.server_emoji_data_url);
                 self.emoji_wanted.notify_one();
                 self.presence_wanted.notify_one();
+                self.push_wanted.notify_one();
                 outbox.new_queue();
                 timelines.values_mut().for_each(TimelineState::reload);
                 thread_lists.values_mut().for_each(ThreadListState::reload);
@@ -269,6 +273,12 @@ impl LiveData {
                 self.look_for_ours(&event.data);
                 if emoji_depend_on(&event.data) {
                     self.emoji_changed();
+                }
+                if matches!(
+                    event.data,
+                    EventData::DeviceRemoved { .. } | EventData::DeviceChanged { .. }
+                ) {
+                    self.push_wanted.notify_one();
                 }
                 self.after_sending();
             }
@@ -689,8 +699,16 @@ impl Core {
             suspended_presence,
         );
         let presence = self.rt.spawn(presence);
+        let push = push::keep(
+            client.clone(),
+            live.clone(),
+            live.lock().push_wanted.clone(),
+            self.push_setup.subscribe(),
+            self.suspended.subscribe(),
+        );
+        let push = self.rt.spawn(push);
         let connection = Connection {
-            _tasks: [task, sender, emoji, follow, drafts, presence].map(AbortOnDrop),
+            _tasks: [task, sender, emoji, follow, drafts, presence, push].map(AbortOnDrop),
             wake,
             client,
             live,
@@ -812,7 +830,7 @@ impl Core {
         data.update(&Update::State(ConnectionState::Live)).unwrap();
         drop(data);
         let connection = Connection {
-            _tasks: [(); 6].map(|()| AbortOnDrop(self.rt.spawn(async {}))),
+            _tasks: [(); 7].map(|()| AbortOnDrop(self.rt.spawn(async {}))),
             wake: Arc::default(),
             client: Client::new(realm, None).unwrap(),
             live: live.clone(),

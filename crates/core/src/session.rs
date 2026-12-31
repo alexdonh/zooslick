@@ -10,7 +10,7 @@ use tokio::sync::watch;
 use url::Url;
 use zooslick_api::{Client, Credentials, ServerSettings, Snapshot};
 
-use crate::{Core, Error, Result, SecretStore, db::Db, secret};
+use crate::{Core, Error, Result, SecretStore, db::Db, push, secret};
 
 /// Zulip's API keys are 32 letters and digits. The one-time pad is that long in hex.
 const API_KEY_LEN: usize = 32;
@@ -78,7 +78,11 @@ impl Core {
     /// Forgets the account and its key on this device.
     pub fn remove_account(&self, id: i64) -> Result<()> {
         self.disconnect(id);
+        let device = self.push_device(id);
         self.session.remove_account(id)?;
+        if let Some((client, device_id)) = device {
+            self.forget_device(client, device_id);
+        }
         if let Some(images) = &self.images {
             images.forget(id);
         }
@@ -92,7 +96,7 @@ pub(crate) struct Session {
     pub db: Db,
     /// Tells of every change of drafts in the database, of any account.
     pub drafts_changed: watch::Sender<()>,
-    secrets: Arc<dyn SecretStore>,
+    pub secrets: Arc<dyn SecretStore>,
     pending: Mutex<Option<PendingLogin>>,
     /// Debug-only local mock base URL for GIF providers.
     gif_override: Mutex<Option<String>>,
@@ -300,6 +304,7 @@ impl Session {
         // the key first: if that fails the account stays, and removing it can be tried again
         self.secrets.delete(secret::api_key(id))?;
         let db = self.db.lock();
+        push::delete_secrets(&db, &*self.secrets, id)?;
         db.execute("DELETE FROM accounts WHERE id = ?1", [id])?;
         // nor in the log beside it
         db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;

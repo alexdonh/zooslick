@@ -9,6 +9,7 @@ Licensed under the Apache License, Version 2.0: https://www.apache.org/licenses/
 - crates/core/src/content/ast.rs, crates/core/src/content/link.rs, crates/core/src/content/parse.rs
 - crates/core/src/vm/composer/complete.rs, crates/core/src/vm/composer/complete/tests.rs
 - crates/core/src/vm/timeline.rs
+- crates/core/src/push.rs
 
 Zulip, https://github.com/zulip/zulip
 Copyright Kandra Labs, Inc., and contributors

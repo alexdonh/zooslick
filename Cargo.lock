@@ -10633,6 +10633,7 @@ dependencies = [
  "url",
  "wiremock",
  "zooslick-api",
+ "zooslick-push-proto",
 ]
 
 [[package]]

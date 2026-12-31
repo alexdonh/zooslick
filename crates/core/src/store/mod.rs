@@ -19,8 +19,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use zooslick_api::{
-    Changes, Draft, EventData, PresenceUpdate, Reminder, SavedSnippet, ScheduledMessage, Snapshot,
-    UserSettings,
+    Changes, Device, Draft, EventData, PresenceUpdate, Reminder, SavedSnippet, ScheduledMessage,
+    Snapshot, UserSettings,
 };
 
 pub(crate) use channels::{Channels, TopicKey};
@@ -60,6 +60,8 @@ pub(crate) struct Store {
     pub scheduled: BTreeMap<u64, ScheduledMessage>,
     pub reminders: BTreeMap<u64, Reminder>,
     pub saved_snippets: BTreeMap<u64, SavedSnippet>,
+    /// Those that get notifications, by id.
+    pub devices: HashMap<u64, Device>,
 }
 
 impl Store {
@@ -125,6 +127,7 @@ impl Store {
             scheduled: BTreeMap::new(),
             reminders: BTreeMap::new(),
             saved_snippets: BTreeMap::new(),
+            devices: s.devices,
         };
         store.add_drafts(s.drafts);
         store.add_scheduled(s.scheduled_messages);
@@ -283,6 +286,16 @@ impl Store {
             }
 
             Presence { presences } => self.presences.add(presences),
+
+            DeviceAdded { device_id } => {
+                self.devices.insert(device_id, Device::default());
+            }
+            DeviceRemoved { device_id } => drop(self.devices.remove(&device_id)),
+            DeviceChanged { device_id, changes } => {
+                if let Some(device) = self.devices.get_mut(&device_id) {
+                    patch(device, changes)?;
+                }
+            }
 
             _ => {}
         }

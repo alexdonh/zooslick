@@ -32,6 +32,7 @@ uniffi = { workspace = true, optional = true }
 unicode-segmentation.workspace = true
 url.workspace = true
 zooslick-api.workspace = true
+zooslick-push-proto.workspace = true
 
 [dev-dependencies]
 futures-executor.workspace = true

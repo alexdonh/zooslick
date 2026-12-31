@@ -9,7 +9,8 @@ pub trait SecretStore: Send + Sync {
 }
 
 impl Account {
-    /// The only name under which the [`SecretStore`] has something for this account.
+    /// The name under which the [`SecretStore`] has the key of this account. On phones it also
+    /// has keys for notifications.
     pub fn secret_key(&self) -> String {
         api_key(self.id)
     }
@@ -17,4 +18,9 @@ impl Account {
 
 pub(crate) fn api_key(account_id: i64) -> String {
     format!("account/{account_id}/api_key")
+}
+
+/// Without the account, because a notification names only the key.
+pub(crate) fn push_key(id: u32) -> String {
+    format!("push_key/{id}")
 }
