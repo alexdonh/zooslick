@@ -899,9 +899,9 @@ impl TimelineView {
     ) {
         match event {
             ContentEvent::OpenLink(url) => self.follow(url, cx),
-            ContentEvent::OpenImage(image) => {
+            ContentEvent::OpenImage(album) => {
                 let account = Some(self.account);
-                let lightbox = cx.new(|cx| Lightbox::new(account, image, window, cx));
+                let lightbox = cx.new(|cx| Lightbox::new(account, album, window, cx));
                 let events = cx.subscribe(&lightbox, |this, _, event, cx| {
                     match event {
                         LightboxEvent::OpenLink(url) => this.follow(url.clone(), cx),

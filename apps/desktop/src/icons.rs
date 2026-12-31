@@ -56,7 +56,10 @@ gpui_kit::assets::icon_assets!(
         BellOff,
         Calendar,
         Paperclip,
-        User
+        User,
+        ZoomIn,
+        ZoomOut,
+        Scan
     ]
 );
 

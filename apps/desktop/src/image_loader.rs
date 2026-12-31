@@ -122,7 +122,7 @@ fn bytes(image: &RenderImage) -> usize {
         .sum()
 }
 
-fn load(key: Key, window: &Window, cx: &mut App) -> Option<Arc<RenderImage>> {
+pub(crate) fn load(key: Key, window: &Window, cx: &mut App) -> Option<Arc<RenderImage>> {
     let (image, wanted) = cx
         .default_global::<Images>()
         .get(&key, window.current_view());

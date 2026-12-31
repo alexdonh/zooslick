@@ -16,7 +16,7 @@ use gpui_kit::{
     *,
 };
 use zooslick_core::{
-    content::{Image, local_day},
+    content::{Album, Image, local_day},
     vm::{FileFilter, MyFile, MyFiles, SharedFile, TimelineStart, TimelineTarget, format_bytes},
 };
 
@@ -62,7 +62,8 @@ fn open_image<V: Focusable + EventEmitter<FilesEvent>>(
         loading: false,
         alt: Some(name),
     };
-    let lightbox = cx.new(|cx| Lightbox::new(Some(account), image, window, cx));
+    let album = Album::single(image);
+    let lightbox = cx.new(|cx| Lightbox::new(Some(account), album, window, cx));
     let events = cx.subscribe_in(&lightbox, window, move |this, _, event, window, cx| {
         match event {
             LightboxEvent::OpenLink(url) => {

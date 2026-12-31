@@ -122,6 +122,59 @@ fn images_open_and_close(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn images_turn_zoom_and_move(cx: &mut TestAppContext) {
+    start(cx);
+    let (window, _) = open(cx, Gallery::new);
+    let label = |cx: &mut TestAppContext| {
+        act(cx, window, |window, _| {
+            window.find("lightbox").label().unwrap().to_string()
+        })
+    };
+    let picture = |cx: &mut TestAppContext| {
+        act(cx, window, |window, _| {
+            window.find("lightbox-picture").bounds()
+        })
+    };
+    scroll_to(cx, window, "images/0/1");
+    act(cx, window, |window, cx| window.click("images/0/1", cx));
+    let tall = label(cx);
+    act(cx, window, |window, cx| window.press("left", cx));
+    let first = label(cx);
+    assert_ne!(first, tall);
+    // it stops at the first one
+    act(cx, window, |window, cx| window.press("left", cx));
+    assert_eq!(label(cx), first);
+    act(cx, window, |window, cx| window.click("next-image", cx));
+    assert_eq!(label(cx), tall);
+
+    let fit = picture(cx);
+    act(cx, window, |window, cx| window.click("zoom-in", cx));
+    assert!(picture(cx).size.height > fit.size.height);
+    // the arrows move a zoomed picture, and do not turn
+    act(cx, window, |window, cx| window.press("right", cx));
+    assert_eq!(label(cx), tall);
+    act(cx, window, |window, cx| window.press("0", cx));
+    assert_eq!(picture(cx), fit);
+
+    act(cx, window, |window, cx| {
+        window.double_click("lightbox-picture", cx);
+    });
+    let zoomed = picture(cx);
+    assert!(zoomed.size.height > fit.size.height);
+    act(cx, window, |window, cx| {
+        window.drag_to("lightbox-picture", "close-image", cx);
+    });
+    assert_ne!(picture(cx).origin, zoomed.origin, "the picture moved");
+    act(cx, window, |window, cx| {
+        window.click_at("lightbox", point(px(8.), px(300.)), cx);
+    });
+    assert!(
+        !act(cx, window, has("lightbox")),
+        "a click next to it closes"
+    );
+}
+
+#[gpui_kit::test]
 fn math_and_code_copy_render(cx: &mut TestAppContext) {
     start(cx);
     let (window, _) = open(cx, Gallery::new);

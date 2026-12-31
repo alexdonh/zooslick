@@ -14,7 +14,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use zooslick_core::content::{Align, Block, CodeSpan, Image, Inline, TableRow};
+use zooslick_core::content::{Album, Align, Block, CodeSpan, Image, Inline, TableRow};
 
 use crate::{icons::IconName, image_loader::Picture, settings::Density, theme::ContentColors};
 use flatten::{Piece, StyledRuns, flatten};
@@ -22,7 +22,7 @@ use text::RichText;
 
 pub enum ContentEvent {
     OpenLink(String),
-    OpenImage(Image),
+    OpenImage(Album),
     /// Pass its key in `open_spoilers` from now on, or no longer.
     ToggleSpoiler(SharedString),
 }
@@ -43,6 +43,7 @@ pub fn message_content(
     cx: &App,
 ) -> Div {
     let drawing = Drawing {
+        message: blocks,
         account,
         open_spoilers,
         handler,
@@ -57,6 +58,8 @@ pub fn message_content(
 }
 
 struct Drawing<'a> {
+    /// All of it, also while a part is drawn.
+    message: &'a [Block],
     account: Option<i64>,
     open_spoilers: &'a HashSet<SharedString>,
     handler: Handler,
@@ -387,7 +390,8 @@ impl Drawing<'_> {
             _ => place.into_any_element(),
         };
         let size = fit(image.width, image.height);
-        let (handler, ring, image) = (self.handler.clone(), theme.ring, image.clone());
+        let (handler, ring) = (self.handler.clone(), theme.ring);
+        let album = Album::new(self.message, image);
         div()
             .id(ElementId::Name(path.into()))
             .test_support()
@@ -406,7 +410,7 @@ impl Drawing<'_> {
             .cursor_pointer()
             .focus_visible(move |style| style.border_color(ring))
             .on_click(move |_, window, cx| {
-                handler(ContentEvent::OpenImage(image.clone()), window, cx);
+                handler(ContentEvent::OpenImage(album.clone()), window, cx);
             })
             .child(picture)
             .into_any_element()

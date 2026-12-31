@@ -59,8 +59,8 @@ impl Gallery {
     fn handle(&mut self, event: ContentEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event {
             ContentEvent::OpenLink(url) => self.opened = Some(url),
-            ContentEvent::OpenImage(image) => {
-                let lightbox = cx.new(|cx| Lightbox::new(None, image, window, cx));
+            ContentEvent::OpenImage(album) => {
+                let lightbox = cx.new(|cx| Lightbox::new(None, album, window, cx));
                 let events = cx.subscribe(&lightbox, |this, _, event, cx| {
                     match event {
                         LightboxEvent::OpenLink(url) => this.opened = Some(url.clone()),
