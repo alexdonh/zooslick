@@ -236,6 +236,7 @@ class LiveTestCase: XCTestCase {
         // one outside the screen cannot be asked whether it is hittable
         let screen = app.windows.firstMatch.frame
         for _ in 0..<6 where tile.frame.midX > screen.maxX { app.scrollViews["home_tiles"].swipeLeft() }
+        for _ in 0..<6 where tile.frame.midX < screen.minX { app.scrollViews["home_tiles"].swipeRight() }
         tile.tap()
     }
 

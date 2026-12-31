@@ -387,7 +387,7 @@ struct ChannelSidebarRowView: View {
         HStack(spacing: 8) {
             Icon(channel.isPrivate ? "lock" : "hash", size: 15)
                 .foregroundStyle(channel.color.isEmpty ? ZooslackTheme.textMuted(scheme) : Color(hex: channel.color))
-                .frame(width: 18)
+                .frame(minWidth: 18)
             Text(channel.name)
                 .fontWeight(channel.unread > 0 && !channel.isMuted ? .semibold : .regular)
                 .foregroundStyle(channel.isMuted ? ZooslackTheme.textMuted(scheme) : ZooslackTheme.textPrimary(scheme))
@@ -418,7 +418,7 @@ struct DmSidebarRowView: View {
                     RoundedRectangle(cornerRadius: 6)
                         .fill(ZooslackTheme.secondaryBackground(scheme))
                         .frame(width: 28, height: 28)
-                        .overlay(Icon("users").font(.system(size: 11)).foregroundStyle(.secondary))
+                        .overlay(Icon("users", size: 16).foregroundStyle(.secondary).dynamicTypeSize(.large))
                 }
                 if let availability = dm.availability {
                     Circle()
